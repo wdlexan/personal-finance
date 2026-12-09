@@ -1,0 +1,13 @@
+# Personal financial data never leaves this machine.
+statements/
+data/
+*.csv
+*.pdf
+scenarios.json
+portfolio_snapshot.json
+
+# Python / OS clutter
+__pycache__/
+*.pyc
+.DS_Store
+~$*.xlsx

@@ -58,6 +58,7 @@ from openpyxl.workbook.properties import CalcProperties
 from openpyxl.worksheet.datavalidation import DataValidation
 
 HERE = Path(__file__).resolve().parent
+SNAPSHOT = HERE / "data" / "portfolio_snapshot.json"      # auto-loaded when present (git-ignored)
 
 # --------------------------------------------------------------------------------------
 # Styling helpers
@@ -1064,7 +1065,7 @@ def build_instructions(wb):
 
 # ======================================================================================
 def load_balances(path):
-    """Read data/balances.json written by parse_statements.py and return input overrides."""
+    """Read balances JSON (parse_statements.py or import_csv_portfolio.py) and return input overrides."""
     data = json.loads(Path(path).read_text())
     totals = data.get("totals", data)
     out = {}
@@ -1103,9 +1104,13 @@ def build_workbook(out_path, overrides=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Generate the BC retirement & estate calculator workbook.")
     ap.add_argument("output", nargs="?", help="output .xlsx path")
-    ap.add_argument("--balances", help="balances JSON from parse_statements.py (e.g. data/balances.json)")
+    ap.add_argument("--balances", help="balances JSON from parse_statements.py or import_csv_portfolio.py")
+    ap.add_argument("--no-snapshot", action="store_true",
+                    help="ignore data/portfolio_snapshot.json and build the placeholder workbook")
     args = ap.parse_args(argv)
     overrides = {}
+    if not args.balances and not args.no_snapshot and SNAPSHOT.exists():
+        args.balances = str(SNAPSHOT)              # written by import_csv_portfolio.py (git-ignored)
     if args.balances:
         overrides = load_balances(args.balances)
         print("Using balances from", args.balances)
