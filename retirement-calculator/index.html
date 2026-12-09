@@ -32,6 +32,7 @@
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
   .csvOnly { display: none; }   /* in the CSV download only */
+  .text-red-600 { color: #DC2626; } .text-slate-400 { color: #94a3b8; } .font-medium { font-weight: 500; }
   table.mini td, table.mini th { padding: 4px 8px; font-size: 12px; text-align: right; white-space: nowrap; }
   table.mini th:first-child, table.mini td:first-child { text-align: left; }
   #drop.drag { background: #eef4ff; border-color: #2f5597; }
@@ -979,6 +980,9 @@ if (typeof document !== "undefined") {
 // ============================ UI ============================
 const $ = id => document.getElementById(id);
 const fmt$ = v => { v = num(v); return (v < 0 ? "-" : "") + "$" + Math.round(Math.abs(v)).toLocaleString("en-CA"); };
+// Shared colour rule: negatives and non-zero tax outflows are red; zero tax cells are muted.
+const getCellColorClass = (v, isTax) => { v = num(v); return v < -0.5 ? "text-red-600 font-medium" : isTax ? (v > 0.5 ? "text-red-600 font-medium" : "text-slate-400") : ""; };
+const TAX_COLS = new Set(["Personal tax", "Corporate tax", "OAS clawback", "Total tax paid", "Federal tax", "BC tax", "Estate tax"]);
 const fmtK = v => { v = num(v); return (v < 0 ? "-" : "") + (Math.abs(v) >= 1e6 ? "$" + (Math.abs(v) / 1e6).toFixed(2) + "M" : "$" + Math.round(Math.abs(v) / 1000) + "k"); };
 const pct = (v, d = 1) => (num(v) * 100).toFixed(d) + "%";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -1105,33 +1109,33 @@ function render() {
   // KPIs
   const lastRow = rows[rows.length - 1];
   const kpis = [
-    ["Portfolio depletion age", sm.depletion ? String(sm.depletion) : `Not depleted by ${lastRow.age}`, sm.depletion ? "text-red-700" : "text-emerald-700"],
+    ["Portfolio depletion age", sm.depletion ? String(sm.depletion) : `Not depleted by ${lastRow.age}`, sm.depletion ? "text-red-600 font-medium" : "text-emerald-700"],
     [`Net after-tax estate at ${lastRow.age}`, fmtK(sm.estateEnd)],
-    ["Lifetime taxes + clawback", fmtK(sm.lifeTax)],
+    ["Lifetime taxes + clawback", fmtK(sm.lifeTax), "text-red-600 font-medium"],
     ["OAS clawback avoided vs. Standard", fmtK(sm.clawAvoided), sm.clawAvoided > 0 ? "text-emerald-700" : ""],
     [`Liquid portfolio at ${lastRow.age}`, fmtK(sm.liqEnd)],
-    [`Estate tax at ${lastRow.age}`, fmtK(sm.etEnd)],
+    [`Estate tax at ${lastRow.age}`, fmtK(sm.etEnd), "text-red-600 font-medium"],
     [`WL Estate (CDA), tax-free, at ${lastRow.age}`, fmtK(lastRow.wlCda / lastRow.de), lastRow.wlCda > 0 ? "text-emerald-700" : ""],
     [`Taxable corporate retained earnings at ${lastRow.age}`, fmtK(lastRow.corpRet / lastRow.de)],
     ["Avg tax rate in retirement", pct(sm.avgEff)],
-    ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-700" : ""],
+    ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-600 font-medium" : ""],
   ];
   const T = lastRow.term, de = lastRow.de, k$ = v => fmt$(v / de);
   const estateCard = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-emerald-700">
     <div class="text-xs text-slate-500">Final Estate / Net Worth at second death (age ${lastRow.age}), with post-mortem planning</div>
     <table class="w-full text-sm num mt-1"><tbody>
       <tr><td>1. Gross Estate Value (incl. WL Death Benefit ${k$(T.wlDb)})</td><td class="text-right font-semibold">${k$(T.gross)}</td></tr>
-      <tr><td>2. Less: Terminal Deemed Disposition Tax <span class="text-xs text-slate-500">(RRIF ${k$(T.rrif)} · personal / real estate gains ${k$(T.persCg)} · corporate share gains ${k$(T.corpCg)})</span></td><td class="text-right font-semibold text-red-700">-${k$(T.tax)}</td></tr>
+      <tr><td>2. Less: Terminal Deemed Disposition Tax <span class="text-xs text-slate-500">(RRIF ${k$(T.rrif)} · personal / real estate gains ${k$(T.persCg)} · corporate share gains ${k$(T.corpCg)})</span></td><td class="text-right font-medium text-red-600">-${k$(T.tax)}</td></tr>
       <tr><td>3. Memo: Tax-Free Corporate Extraction via WL CDA (0% dividend tax) <span class="text-xs text-slate-500">(death benefit less ACB ${k$(lastRow.wlAcb)}; saves ${k$(T.cda * TAX.Windup_N)} of ~48.89% dividend tax)</span></td><td class="text-right font-semibold text-emerald-700">${k$(T.cda)}</td></tr>
-      <tr class="border-t"><td class="font-semibold">4. Net After-Tax Estate to Heirs</td><td class="text-right font-bold text-[#1f3864]">${k$(T.net)}</td></tr>
+      <tr class="border-t"><td class="font-semibold">4. Net After-Tax Estate to Heirs</td><td class="text-right font-bold ${T.net < 0 ? "text-red-600" : "text-[#1f3864]"}">${k$(T.net)}</td></tr>
     </tbody></table>
-    <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about ${k$(T.unplannedDiv)} (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
+    <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about <span class="text-red-600 font-medium">${k$(T.unplannedDiv)}</span> (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
     <p class="text-xs text-slate-500 mt-1">Under ITA s. 70(5.3) only the policy's cash surrender value (${k$(T.wlCsv)}), not the death benefit, is included in the corporate share value on the terminal return. A post-mortem pipeline / ITA s. 164(6) loss carryback with a CPA is needed within the Graduated Rate Estate window (first 3 taxation years) to avoid double taxation.</p></div>`;
   const nw0 = startingNW(state);
   const combined = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#1f3864]"><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
     <div class="text-2xl font-bold num text-[#1f3864]">${fmt$(nw0.total)}</div>
     <div class="text-xs text-slate-600 num">Personal ${fmt$(nw0.pers)} + Corporate ${fmt$(nw0.corp)} · Liquid ${fmt$(nw0.liquid)} · Real estate net equity ${fmt$(nw0.re)}${nw0.other ? ` · Other (whole life CSV) ${fmt$(nw0.other)}` : ""}</div></div>`;
-  $("kpis").innerHTML = combined + estateCard + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || "text-slate-800"}">${v}</div></div>`).join("");
+  $("kpis").innerHTML = combined + estateCard + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
 
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
@@ -1186,8 +1190,9 @@ function render() {
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   $("thead").innerHTML = "<tr>" + cols.map(c => `<th${c[3] ? ' class="csvOnly"' : ""}>${c[0]}</th>`).join("") + "</tr>";
-  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([, fn, t, h]) => {
-    const v = num(fn(r)); return `<td${h ? ' class="csvOnly"' : ""}>${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
+  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h]) => {
+    const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
+    return `<td class="${[h ? "csvOnly" : "", cc].filter(Boolean).join(" ")}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>").join("");
   publishSchedule();
 
@@ -1548,7 +1553,7 @@ button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12
 table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;width:100%}
 th{position:sticky;top:46px;background:#1f3864;color:#fff;font-weight:600}
 td,th{padding:4px 8px;white-space:nowrap;text-align:right;font-size:12px}
-tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly{display:none}
+tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly{display:none}.text-red-600{color:#DC2626}.text-slate-400{color:#94a3b8}.font-medium{font-weight:500}
 @media print{.bar{display:none}th{position:static}@page{size:landscape;margin:8mm}td,th{font-size:8px;padding:2px 4px}th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body><div class="bar"><h1>Year-by-year schedule <span id="note"></span></h1><button id="print">Print / Save PDF</button><button id="csv">Download CSV</button><span id="stamp">Waiting for data…</span></div>
 <table id="t"><thead id="h"></thead><tbody id="b"></tbody></table>
