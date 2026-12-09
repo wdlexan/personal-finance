@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BC Retirement Calculator (2026 tax rules)</title>
+<title>BC Retirement &amp; Estate Calculator (2026 tax rules)</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <style>
   :root {
     --surface: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e6e6e6;
@@ -16,25 +18,51 @@
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
   input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
   .num { font-variant-numeric: tabular-nums; }
-  .adv input, .adv select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
-  .adv label { font-size: 12px; color: var(--text-secondary); }
+  .fld input, .fld select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
+  .fld label { font-size: 12px; color: var(--text-secondary); }
+  .btn { border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #fff; }
+  .btn:hover { background: #f1f5f9; }
+  .btn-primary { background: #1f3864; color: #fff; border-color: #1f3864; }
+  .btn-primary:hover { background: #2f5597; }
+  .seg button { flex: 1; padding: 6px 8px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #fff; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; } .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .seg button.on { background: #1f3864; color: #fff; border-color: #1f3864; }
   table.sched th { position: sticky; top: 0; background: #1f3864; color: #fff; font-weight: 600; }
   table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
+  table.mini td, table.mini th { padding: 4px 8px; font-size: 12px; text-align: right; white-space: nowrap; }
+  table.mini th:first-child, table.mini td:first-child { text-align: left; }
+  #drop.drag { background: #eef4ff; border-color: #2f5597; }
 </style>
 </head>
 <body class="bg-slate-50">
 <div class="max-w-7xl mx-auto px-4 py-6">
   <header class="mb-6">
-    <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement Calculator</h1>
-    <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, OAS clawback, corporate dividends and pension splitting.
-      Same engine as <code>bc_retirement_calculator.xlsx</code>. Planning estimates only, not tax advice.</p>
+    <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
+    <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
+      Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
   </header>
 
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
     <!-- ===================== Controls ===================== -->
     <aside class="lg:col-span-4 space-y-4">
+      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+        <h2 class="font-semibold text-slate-800">Drawdown strategy</h2>
+        <div class="seg flex" id="stratSeg">
+          <button data-s="1">Standard</button><button data-s="2">RRSP Meltdown</button><button data-s="3">Custom</button>
+        </div>
+        <p class="text-xs text-slate-500" id="stratNote"></p>
+        <div id="customBox" class="fld grid grid-cols-5 gap-2 hidden">
+          <div><label for="pri_CDA">CDA</label><select id="pri_CDA"></select></div>
+          <div><label for="pri_Div">Corp div</label><select id="pri_Div"></select></div>
+          <div><label for="pri_NR">Non-reg</label><select id="pri_NR"></select></div>
+          <div><label for="pri_RRSP">RRSP</label><select id="pri_RRSP"></select></div>
+          <div><label for="pri_TFSA">TFSA</label><select id="pri_TFSA"></select></div>
+          <p id="priWarn" class="col-span-5 text-xs text-red-700 hidden">Each bucket needs a different rank (1 to 5).</p>
+        </div>
+      </section>
+
       <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Key levers</h2>
         <div>
@@ -42,7 +70,16 @@
           <input id="sl_spend" type="range" min="50000" max="300000" step="2500" value="120000">
         </div>
         <div>
-          <div class="flex justify-between text-sm"><label for="sl_ret" class="font-medium">Portfolio return</label><span id="v_ret" class="num font-semibold text-[#1f3864]"></span></div>
+          <div class="flex justify-between text-sm"><label for="sl_melt" class="font-medium">RRSP meltdown ceiling (taxable income)</label><span id="v_melt" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_melt" type="range" min="50000" max="200000" step="1" value="95323">
+          <div class="flex gap-2 mt-2">
+            <button class="btn text-xs" data-melt="95323">$95,323 OAS threshold</button>
+            <button class="btn text-xs" data-melt="115648">$115,648 BC bracket</button>
+          </div>
+          <p class="text-xs text-slate-500 mt-1">Used by the RRSP Meltdown strategy. 2026 dollars, indexed with CPI.</p>
+        </div>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_ret" class="font-medium">Expected return</label><span id="v_ret" class="num font-semibold text-[#1f3864]"></span></div>
           <input id="sl_ret" type="range" min="2" max="10" step="0.1" value="6.0">
           <p class="text-xs text-slate-500 mt-1" id="v_ret_note"></p>
         </div>
@@ -56,16 +93,44 @@
         </div>
         <div>
           <div class="flex justify-between text-sm"><label for="sl_oas" class="font-medium">OAS start age</label><span id="v_oas" class="num font-semibold text-[#1f3864]"></span></div>
-          <input id="sl_oas" type="range" min="60" max="70" step="1" value="65">
-          <p class="text-xs text-slate-500 mt-1">OAS cannot begin before 65; ages 60-64 are treated as 65.</p>
+          <input id="sl_oas" type="range" min="65" max="70" step="1" value="65">
+          <p class="text-xs text-slate-500 mt-1" id="deferNote"></p>
         </div>
-        <div class="flex flex-wrap gap-4 text-sm pt-1">
+        <div class="flex flex-wrap gap-x-4 gap-y-2 text-sm pt-1">
           <label class="flex items-center gap-2"><input id="tg_real" type="checkbox" checked class="accent-[#1f3864]"> Today's dollars (real)</label>
           <label class="flex items-center gap-2"><input id="tg_split" type="checkbox" checked class="accent-[#1f3864]"> Pension splitting (65+)</label>
+          <label class="flex items-center gap-2"><input id="tg_defer" type="checkbox" checked class="accent-[#1f3864]"> Meltdown defers CPP/OAS to 70</label>
         </div>
       </section>
 
-      <details class="bg-white rounded-xl shadow-sm p-5 adv">
+      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+        <h2 class="font-semibold text-slate-800">Import statements</h2>
+        <div id="drop" class="border-2 border-dashed border-slate-300 rounded-lg p-5 text-center text-sm text-slate-600 cursor-pointer">
+          Drop Wealthsimple, TD WebBroker, IBKR or Quicken <b>.csv</b> / <b>.pdf</b> exports here, or click to choose.
+          <input id="fileIn" type="file" accept=".csv,.pdf" multiple class="hidden">
+        </div>
+        <div class="fld flex items-center gap-2"><label for="fx" class="whitespace-nowrap">USD to CAD rate</label><input id="fx" type="number" step="0.0001" value="1.38" class="max-w-[7rem]"></div>
+        <div id="importOut" class="text-xs"></div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+        <h2 class="font-semibold text-slate-800">Scenario manager</h2>
+        <div class="flex gap-2"><input id="scName" placeholder="Scenario name" class="flex-1 border border-slate-300 rounded-md px-2 py-1 text-sm"><button id="scSave" class="btn btn-primary">Save</button></div>
+        <ul id="scList" class="text-sm divide-y border rounded-md max-h-48 overflow-auto"></ul>
+        <div class="flex gap-2">
+          <button id="scExport" class="btn flex-1">Export scenarios.json</button>
+          <button id="scImportBtn" class="btn flex-1">Import</button>
+          <input id="scImport" type="file" accept=".json,application/json" class="hidden">
+        </div>
+        <div class="grid grid-cols-2 gap-2 fld">
+          <div><label for="cmpA">Compare A</label><select id="cmpA"></select></div>
+          <div><label for="cmpB">with B</label><select id="cmpB"></select></div>
+        </div>
+        <button id="scCompare" class="btn w-full">Overlay A vs. B</button>
+        <p class="text-xs text-slate-500">Saved in this browser only (localStorage). Export to keep a local backup.</p>
+      </section>
+
+      <details class="bg-white rounded-xl shadow-sm p-5 fld">
         <summary class="font-semibold text-slate-800 cursor-pointer">All inputs (same as the Dashboard tab)</summary>
         <div id="advGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4"></div>
       </details>
@@ -77,10 +142,31 @@
 
       <section class="bg-white rounded-xl shadow-sm p-5">
         <div class="flex items-baseline justify-between mb-2">
-          <h2 class="font-semibold text-slate-800">Liquid portfolio vs. combined net worth</h2>
-          <span class="text-xs text-slate-500" id="unitNote"></span>
+          <h2 class="font-semibold text-slate-800">Liquid portfolio, net worth and net after-tax estate</h2>
+          <span class="text-xs text-slate-500 unitNote"></span>
         </div>
-        <div class="relative h-72"><canvas id="chBal" aria-label="Line chart of liquid portfolio and net worth by age"></canvas></div>
+        <div class="relative h-72"><canvas id="chBal" aria-label="Line chart of liquid portfolio, net worth and after-tax estate by age"></canvas></div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex items-baseline justify-between mb-2">
+          <h2 class="font-semibold text-slate-800">Strategy comparison: same inputs, three drawdowns</h2>
+          <span class="text-xs text-slate-500 unitNote"></span>
+        </div>
+        <div class="relative h-64"><canvas id="chStrat" aria-label="Net after-tax estate by age for each strategy"></canvas></div>
+        <div class="overflow-auto mt-3"><table class="mini num w-full" id="stratTable"></table></div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5 hidden" id="cmpSection">
+        <div class="flex items-baseline justify-between mb-2">
+          <h2 class="font-semibold text-slate-800" id="cmpTitle">Saved scenarios</h2>
+          <button id="cmpClose" class="btn text-xs">Close</button>
+        </div>
+        <div class="grid md:grid-cols-5 gap-4">
+          <div class="md:col-span-3 relative h-64"><canvas id="chCmpLine" aria-label="Net estate and liquid portfolio by age, scenario A vs B"></canvas></div>
+          <div class="md:col-span-2 relative h-64"><canvas id="chCmpBar" aria-label="Lifetime taxes, OAS clawback avoided and net estate for scenario A vs B"></canvas></div>
+        </div>
+        <div class="overflow-auto mt-3"><table class="mini num w-full" id="cmpTable"></table></div>
       </section>
 
       <section class="bg-white rounded-xl shadow-sm p-5">
@@ -89,20 +175,21 @@
       </section>
 
       <section class="bg-white rounded-xl shadow-sm p-5">
-        <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule</h2>
+        <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule <span class="text-sm font-normal text-slate-500" id="schedNote"></span></h2>
         <div class="overflow-auto max-h-[28rem] border rounded-lg">
           <table class="sched num w-full"><thead id="thead"></thead><tbody id="tbody"></tbody></table>
         </div>
       </section>
     </main>
   </div>
-  <footer class="text-xs text-slate-500 mt-8">Assumptions and simplifications are listed in README.md. Federal brackets index with CPI; BC brackets are frozen 2027-2030 and index from 2031.</footer>
+  <footer class="text-xs text-slate-500 mt-8">Assumptions and simplifications are listed in README.md. Federal brackets index with CPI; BC brackets are frozen 2027-2030 and index from 2031.
+    Net after-tax estate assumes death at the end of each year with no spousal rollover.</footer>
 </div>
 
 <script>
 // ============================ ENGINE-START ============================
-// Line-for-line port of the Calc_Engine tab in bc_retirement_calculator.xlsx.
-// Every constant below matches the Tax_Rates_2026 tab.
+// Line-for-line port of the Calc_Standard / Calc_Meltdown / Calc_Custom tabs of
+// bc_retirement_calculator.xlsx. Every constant below matches the Tax_Rates_2026 tab.
 const TAX = {
   TaxYear: 2026, BC_Pause_End: 2030,
   Fed_Thr: [0, 58523, 117045, 181440, 258482],
@@ -122,9 +209,16 @@ const TAX = {
 TAX.Fed_BPA_Lo = TAX.Fed_Thr[3]; TAX.Fed_BPA_Hi = TAX.Fed_Thr[4];
 const deltas = r => r.map((v, i) => i === 0 ? v : v - r[i - 1]);
 TAX.Fed_dRate = deltas(TAX.Fed_Rate); TAX.BC_dRate = deltas(TAX.BC_Rate);
+// Terminal (deemed-disposition) rates, derived exactly as on Tax_Rates_2026
+const FED_TOP = Math.max(...TAX.Fed_Rate), BC_TOP = Math.max(...TAX.BC_Rate);
+TAX.Top_Rate = FED_TOP + BC_TOP;                                                  // 53.50%
+TAX.Estate_CG = TAX.CG_Incl * TAX.Top_Rate;                                       // 26.75%
+TAX.Windup_E = (FED_TOP - TAX.Fed_DTC_E + BC_TOP - TAX.BC_DTC_E) * (1 + TAX.GU_E); // 36.54%
+TAX.Windup_N = (FED_TOP - TAX.Fed_DTC_N + BC_TOP - TAX.BC_DTC_N) * (1 + TAX.GU_N); // 48.89%
 
 const DEFAULTS = {
-  CurAge: 56, RetAge: 65, StartYear: 2026, Infl: 0.022, DisplayMode: "Real", Spend: 120000,
+  CurAge: 56, RetAge: 65, StartYear: 2026, Infl: 0.022, DisplayMode: "Real", Spend: 120000, Strategy: "Standard",
+  Melt_Ceiling: 95323, Melt_Start: 65, Melt_Defer: "Yes",
   RRSP_Bal: 950000, RRSP_Ret: 0.06, RRSP_Contrib: 15000, EarlyRRIF: "No",
   TFSA_Bal: 109000, TFSA_Ret: 0.065, TFSA_Room: 7000,
   NR_MV: 400000, NR_ACB: 260000, NR_Yield: 0.025, NR_Appr: 0.035,
@@ -134,8 +228,12 @@ const DEFAULTS = {
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
-  Pri_Corp: 1, Pri_NR: 2, Pri_RRSP: 3, Pri_TFSA: 4,
+  Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
 };
+const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom"];
+const BUCKETS = ["nr", "cda", "div", "rr", "tf"];
+const STANDARD_ORDER = { nr: 1, cda: 2, div: 3, rr: 4, tf: 5 };   // Non-reg -> Corp -> RRSP/RRIF -> TFSA last
+const MELTDOWN_ORDER = { nr: 1, cda: 2, div: 4, rr: 3, tf: 5 };   // Non-reg -> CDA -> RRSP/RRIF -> dividends -> TFSA
 const YEARS = 40, N_EVAL = 8;
 
 function bracketTax(ti, thr, dRate, idx) {           // = SUMPRODUCT((TI>thr*idx)*(TI-thr*idx)*dRate)
@@ -161,22 +259,37 @@ function rrifFactor(age) {
   const a = Math.min(95, Math.max(50, age));
   return a < 71 ? 1 / (90 - a) : TAX.RRIF_CRA[a];
 }
+// Row 3 of each Calc_ sheet: strategy-dependent parameters.
+function strategyParams(I, S) {
+  const melt = S === 2, defer = melt && I.Melt_Defer === "Yes";
+  return {
+    S,
+    cppS: defer ? 70 : I.CPP_Start,
+    oasS: defer ? 70 : Math.max(65, I.OAS_Start),
+    convAge: melt ? Math.min(TAX.RRIF_Age, I.Melt_Start) : (I.EarlyRRIF === "Yes" ? Math.min(TAX.RRIF_Age, I.RetAge) : TAX.RRIF_Age),
+    rank: S === 1 ? STANDARD_ORDER : S === 2 ? MELTDOWN_ORDER
+        : { nr: I.Pri_NR, cda: I.Pri_CDA, div: I.Pri_Div, rr: I.Pri_RRSP, tf: I.Pri_TFSA },
+  };
+}
 
-function runProjection(inp) {
+// S = 1 Standard, 2 RRSP Meltdown, 3 Custom. Returns one object per year (nominal dollars).
+function runProjection(inp, S) {
   const I = Object.assign({}, DEFAULTS, inp);
+  if (!S) S = Math.max(1, STRATEGIES.indexOf(I.Strategy) + 1);
+  const PR = strategyParams(I, S), rank = PR.rank;
   const rows = [];
   let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
             pr: I.PR_Val, rp: I.Rent_Val, mo: I.Rent_Mort };
-  const pri = { co: I.Pri_Corp, nr: I.Pri_NR, rr: I.Pri_RRSP, tf: I.Pri_TFSA };
   for (let i = 0; i < YEARS; i++) {
     const age = I.CurAge + i, year = I.StartYear + i;
     const f = Math.pow(1 + I.Infl, i), fe = f * (1 + I.Infl);
+    const df = I.DisplayMode === "Real" ? f : 1, de = I.DisplayMode === "Real" ? fe : 1;
     const idxF = Math.pow(1 + I.Infl, Math.max(0, year - TAX.TaxYear));
     const idxB = Math.pow(1 + I.Infl, Math.max(0, year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
     const ret = age >= I.RetAge ? 1 : 0;
     const spend = ret * I.Spend * f;
-    const cpp = age >= I.CPP_Start ? I.CPP_Mo * 12 * (1 + (I.CPP_Start - 65) * 12 * (I.CPP_Start < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
-    const oas = age >= Math.max(65, I.OAS_Start) ? I.OAS_Mo * 12 * (1 + Math.max(0, I.OAS_Start - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
+    const cpp = age >= PR.cppS ? I.CPP_Mo * 12 * (1 + (PR.cppS - 65) * 12 * (PR.cppS < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
+    const oas = age >= PR.oasS ? I.OAS_Mo * 12 * (1 + Math.max(0, PR.oasS - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
     // real estate events
     const sale = (I.Rent_SaleAge > 0 && age === I.Rent_SaleAge && b.rp > 0) ? 1 : 0;
     const holding = b.rp > 0 && sale === 0;
@@ -186,31 +299,37 @@ function runProjection(inp) {
     const saleCg = sale * TAX.CG_Incl * Math.max(0, salePx - I.Rent_ACB);
     const saleCash = sale * Math.max(0, salePx - b.mo);
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
-    // RRIF & guaranteed cash
-    const conv = (age >= TAX.RRIF_Age || (I.EarlyRRIF === "Yes" && age >= I.RetAge)) ? 1 : 0;
+    // RRIF status, splitting, meltdown
+    const conv = age >= PR.convAge ? 1 : 0;
     const rrifMin = conv * b.rr * rrifFactor(age);
     const nrDiv = b.nr * I.NR_Yield;
-    const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
-    const G = cpp + oas + rent - prin + rrifMin + nrDiv;
-    const av = { co: I.Corp_Cap > 0 ? Math.min(b.co, I.Corp_Cap * f) : b.co, nr: nrA, rr: b.rr - rrifMin, tf: b.tf };
-    const avTot = av.co + av.nr + av.rr + av.tf;
-    const gfrac = nrA > 0 ? Math.max(0, 1 - acbA / nrA) : 0;
     const penOk = (age >= 65 && conv === 1) ? 1 : 0;
     const splitR = (I.Split === "Yes" && penOk === 1) ? Math.min(0.5, I.SplitPct) : 0;
+    const meltOn = (S === 2 && age >= I.Melt_Start && conv === 1) ? 1 : 0;
+    const meltBase = cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E);
+    const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
+    const rrBase = Math.max(rrifMin, meltTgt);
+    // guaranteed cash & buckets
+    const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
+    const G = cpp + oas + rent - prin + rrBase + nrDiv;
+    const avCda = Math.min(b.cda, b.co);
+    const av = { nr: nrA, cda: avCda, div: I.Corp_Cap > 0 ? Math.min(b.co - avCda, I.Corp_Cap * f) : b.co - avCda,
+                 rr: b.rr - rrBase, tf: b.tf };
+    const avTot = av.nr + av.cda + av.div + av.rr + av.tf;
+    const gfrac = nrA > 0 ? Math.max(0, 1 - acbA / nrA) : 0;
     const spInc = I.Spouse_Inc * f;
     const spFed0 = fedTax(spInc, 0, 0, 0, age, idxF), spBc0 = bcTax(spInc, 0, 0, 0, age, idxB);
     const baseO = cpp + oas + rent + saleCg;
 
     const evalW = (W) => {
       const a = {};
-      for (const k of ["co", "nr", "rr", "tf"]) {
+      for (const k of BUCKETS) {
         let ahead = 0;
-        for (const j of ["co", "nr", "rr", "tf"]) if (j !== k && pri[j] < pri[k]) ahead += av[j];
+        for (const j of BUCKETS) if (j !== k && rank[j] < rank[k]) ahead += av[j];
         a[k] = Math.min(av[k], Math.max(0, W - ahead));
       }
-      const cda = Math.min(a.co, b.cda);
-      const E = nrDiv + (a.co - cda) * I.Corp_Elig, N = (a.co - cda) * (1 - I.Corp_Elig);
-      const rrif = rrifMin + a.rr, spl = splitR * rrif;
+      const E = nrDiv + a.div * I.Corp_Elig, N = a.div * (1 - I.Corp_Elig);
+      const rrif = rrBase + a.rr, spl = splitR * rrif;
       const O = baseO + rrif - spl + a.nr * gfrac * TAX.CG_Incl;
       const P = penOk * (rrif - spl);
       const NI = O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N);
@@ -220,12 +339,11 @@ function runProjection(inp) {
       const sTI = spInc + spl;
       const sfed = fedTax(sTI, 0, 0, spl, age, idxF), sbc = bcTax(sTI, 0, 0, spl, age, idxB);
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
-      return { W, a, cda, E, N, rrif, spl, NI, cl, TI, fed, bc, sfed, sbc, tax, g: G + W - tax - spend };
+      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + W - tax - spend };
     };
     // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
     const clamp = w => Math.min(avTot, Math.max(0, w));
-    const ev = [];
-    ev.push(evalW(clamp(spend - G)));
+    const ev = [evalW(clamp(spend - G))];
     ev.push(evalW(clamp(ev[0].W - ev[0].g)));
     for (let k = 2; k < N_EVAL; k++) {
       const p1 = ev[k - 1], p2 = ev[k - 2];
@@ -233,6 +351,8 @@ function runProjection(inp) {
       ev.push(evalW(clamp(w)));
     }
     const R = ev[N_EVAL - 1];
+    const corp = R.a.cda + R.a.div;
+    const gti = R.NI + R.spl;
     const surplus = Math.max(0, R.g), short = Math.max(0, -R.g);
     const tfRoom = I.TFSA_Room * f;
     const tfIn = ret === 0 ? tfRoom : Math.min(surplus, tfRoom);
@@ -242,27 +362,246 @@ function runProjection(inp) {
       tf: Math.max(0, (b.tf - R.a.tf + tfIn) * (1 + I.TFSA_Ret)),
       nr: Math.max(0, (nrA - R.a.nr + nrIn) * (1 + I.NR_Appr)),
       acb: Math.max(0, acbA - (nrA > 0 ? R.a.nr * acbA / nrA : 0) + nrIn),
-      co: Math.max(0, (b.co - R.a.co) * (1 + I.Corp_Ret)),
-      cda: Math.max(0, b.cda - R.cda),
+      co: Math.max(0, (b.co - corp) * (1 + I.Corp_Ret)),
+      cda: Math.max(0, b.cda - R.a.cda),
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
       rp: sale === 1 ? 0 : b.rp * (1 + I.Rent_Appr),
       mo: sale === 1 ? 0 : b.mo - prin,
     };
-    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo;
+    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re;
+    // terminal estate valuation (death at the end of this year)
+    const etRr = e.rr * TAX.Top_Rate;
+    const etNr = Math.max(0, e.nr - e.acb) * TAX.Estate_CG;
+    const etCo = Math.max(0, e.co - Math.min(e.cda, e.co)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
+    const etRe = e.rp > 0 ? Math.max(0, e.rp - I.Rent_ACB) * TAX.Estate_CG : 0;
+    const et = etRr + etNr + etCo + etRe;
     rows.push({
-      age, year, f, fe, ret, spend, cpp, oas, rent, nrDiv, corp: R.a.co, cdaUsed: R.cda, rrif: R.rrif,
-      nrW: R.a.nr, tfW: R.a.tf, gti: R.NI + R.spl, split: R.spl,
+      age, year, f, fe, df, de, ret, spend, cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
+      nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
-      eff: (R.NI + R.spl) > 0 ? R.tax / (R.NI + R.spl) : 0,
-      gross: G + R.W, surplus, short, liq, re, nw: liq + re, depleted: short > 1,
-      rrifMin, saleCg, saleCash, downCash, end: e,
+      eff: gti > 0 ? R.tax / gti : 0,
+      gross: G + R.W, surplus, short, liq, re, nw, et, estate: nw - et, depleted: short > 1,
+      end: e,
     });
     b = e;
   }
   return rows;
 }
+// Scenario_Comparison metrics (display dollars follow DisplayMode, like the workbook).
+function summarize(rows, stdRows) {
+  const sum = fn => rows.reduce((s, r) => s + fn(r), 0);
+  const last = rows[rows.length - 1];
+  const retRows = rows.filter(r => r.ret);
+  const claw = sum(r => r.claw / r.df);
+  const stdClaw = (stdRows || rows).reduce((s, r) => s + r.claw / r.df, 0);
+  const dep = rows.find(r => r.depleted);
+  return {
+    depletion: dep ? dep.age : null,
+    lifeTax: sum(r => r.tax / r.df), claw, clawAvoided: stdClaw - claw,
+    rrifTotal: sum(r => r.rrif / r.df), shortfall: sum(r => r.short / r.df),
+    avgEff: retRows.reduce((s, r) => s + r.tax, 0) / Math.max(1e-9, retRows.reduce((s, r) => s + r.gti, 0)),
+    rrLeft: last.end.rr / last.de, liqEnd: last.liq / last.de, nwEnd: last.nw / last.de,
+    etEnd: last.et / last.de, estateEnd: last.estate / last.de,
+  };
+}
+function runAll(inp) {
+  const std = runProjection(inp, 1), melt = runProjection(inp, 2), cust = runProjection(inp, 3);
+  return { rows: [std, melt, cust], sums: [summarize(std, std), summarize(melt, std), summarize(cust, std)] };
+}
 // ============================= ENGINE-END =============================
-if (typeof module !== "undefined") module.exports = { runProjection, DEFAULTS, TAX };
+if (typeof module !== "undefined") module.exports = { runProjection, runAll, summarize, DEFAULTS, TAX };
+</script>
+
+<script>
+// ============================ IMPORT-START ============================
+// Browser port of parse_statements.py (same rules): totals statements by calculator bucket.
+const BUCKET_RULES = [
+  ["TFSA", /\btfsa\b|tax[- ]?free savings|\bceli\b/i],
+  ["RRSP", /\brrsp\b|\brrif\b|\blira\b|\blif\b|\blrsp\b|\bprif\b|spousal|registered retirement|retirement income fund|locked[- ]in|\breer\b|\bferr\b|\brpp\b/i],
+  ["CORP", /\bcorp\b|corporat|holdco|holdings?\b|\binc\b|\bltd\b|limited|professional corp|medical|\bpc\b|company|business/i],
+  ["MORTGAGE", /mortgage|heloc|line of credit|\bloc\b/i],
+  ["REAL_ESTATE", /real estate|property|house|\bhome\b|condo|residence|rental|townhouse|cabin|\bland\b/i],
+  ["NONREG", /non[- ]?registered|individual|joint|\bcash\b|margin|taxable|personal|brokerage|\bopen\b|investment account|\bunregistered\b/i],
+];
+const RENTAL_HINT = /rental|investment|income property|revenue|tenant|suite|strata unit|\brent\b/i;
+const COLS = {
+  mv: ["market value (cad)", "market value cad", "value (cad)", "value in cad", "market value", "total market value", "current market value",
+       "current value", "position value", "value", "balance", "current balance", "ending balance", "closing balance", "amount", "total"],
+  acb: ["book value (cad)", "book value cad", "book cost (cad)", "book value", "book cost", "adjusted cost base", "cost basis", "acb", "total cost", "cost"],
+  cur: ["market value currency", "currency", "curr", "ccy", "security currency"],
+  acct: ["account type", "account classification", "account name", "account", "account number", "acct"],
+  desc: ["symbol", "description", "security", "name", "instrument", "holding"],
+};
+const ACTIVITY_HINTS = ["transaction", "activity", "trade date", "settlement date", "transaction date", "net amount"];
+function classify(text) {
+  for (const [b, rx] of BUCKET_RULES) if (rx.test(text || "")) return [b, false];
+  return ["NONREG", true];
+}
+function toNum(v) {
+  if (v === null || v === undefined) return null;
+  let s = String(v).trim();
+  if (["", "-", "--", "n/a", "N/A"].includes(s)) return null;
+  const neg = s.startsWith("(") && s.endsWith(")");
+  s = s.replace(/[^0-9.\-]/g, "");
+  if (["", "-", ".", "-."].includes(s)) return null;
+  const x = parseFloat(s);
+  if (isNaN(x)) return null;
+  return neg ? -Math.abs(x) : x;
+}
+function findCol(headers, kind, exclude = []) {
+  const low = headers.map(h => String(h || "").trim().toLowerCase());
+  for (const c of COLS[kind]) { const i = low.findIndex((h, j) => h === c && !exclude.includes(j)); if (i >= 0) return i; }
+  for (const c of COLS[kind]) {
+    if (c.length < 4) continue;
+    const i = low.findIndex((h, j) => h.includes(c) && !exclude.includes(j) && !(kind === "mv" && (h.includes("currency") || h.includes("unrealized"))));
+    if (i >= 0) return i;
+  }
+  return null;
+}
+function makeEntry(source, label, mv, acb, cur, fx, guessed, note = "") {
+  cur = (cur || "CAD").toUpperCase();
+  const rate = cur.startsWith("US") ? fx : 1;
+  const [bucket, g2] = classify(label);
+  return { source, account: label.trim().slice(0, 80), bucket, currency: cur, mv_cad: +(mv * rate).toFixed(2),
+           acb_cad: acb === null || acb === undefined ? null : +(acb * rate).toFixed(2), guessed: !!(guessed || g2), note };
+}
+function parseIbkr(rows, source, fx) {
+  const info = {}; let navHdr = [], navTotal = null, posHdr = null; const positions = [];
+  for (const r of rows) {
+    if (r.length < 3) continue;
+    const sec = r[0].trim(), kind = r[1].trim();
+    if (sec === "Account Information" && kind === "Data" && r.length >= 4) info[r[2].trim()] = r[3].trim();
+    else if (sec === "Net Asset Value" && kind === "Header") navHdr = r.map(c => c.trim().toLowerCase());
+    else if (sec === "Net Asset Value" && kind === "Data" && r[2].trim().toLowerCase() === "total") {
+      let idx = navHdr.findIndex(h => h.includes("current total"));
+      if (idx < 0) { idx = navHdr.findIndex(h => h === "total" || h === "current"); if (idx < 0) idx = r.length - 1; }
+      navTotal = idx < r.length ? toNum(r[idx]) : null;
+    } else if (sec === "Open Positions" && kind === "Header") posHdr = r.map(c => c.trim().toLowerCase());
+    else if (sec === "Open Positions" && kind === "Data" && posHdr) {
+      const d = Object.fromEntries(posHdr.map((h, i) => [h, r[i] || ""]));
+      const disc = (d["datadiscriminator"] ?? "Summary").trim();
+      if (disc !== "Summary" && disc !== "") continue;
+      if (String(d["asset category"] || "").toLowerCase().startsWith("total")) continue;
+      positions.push(d);
+    }
+  }
+  const baseCur = info["Base Currency"] || "CAD";
+  const label = Object.entries(info).filter(([k]) => ["Account Type", "Name", "Account Capabilities"].includes(k)).map(([, v]) => v).join(" ") || source;
+  const conv = p => (String(p.currency || "").toUpperCase() === "USD" ? fx : 1);
+  const posVal = positions.reduce((s, p) => s + (toNum(p.value) || 0) * conv(p), 0);
+  const posAcb = positions.reduce((s, p) => s + (toNum(p["cost basis"]) || 0) * conv(p), 0);
+  let mv, acb;
+  if (navTotal !== null) { mv = navTotal * (baseCur.toUpperCase() === "USD" ? fx : 1); acb = posAcb + Math.max(0, mv - posVal); }
+  else { mv = posVal; acb = posAcb; }
+  if (!mv) return [[], "IBKR file had no Net Asset Value or Open Positions section"];
+  return [[makeEntry(source, "IBKR " + label, mv, acb, "CAD", fx, classify(label)[1], navTotal !== null ? "IBKR: NAV total" : "IBKR: open positions")], null];
+}
+function parseTableCsv(rows, source, fx) {
+  let hdrI = null;
+  for (let i = 0; i < Math.min(60, rows.length); i++) {
+    const cells = rows[i].filter(c => String(c).trim());
+    if (cells.length >= 2 && findCol(rows[i], "mv") !== null) { hdrI = i; break; }
+  }
+  if (hdrI === null) {
+    const flat = rows.slice(0, 5).map(r => r.join(" ").toLowerCase()).join(" ");
+    return [[], ACTIVITY_HINTS.some(h => flat.includes(h)) ? "activity/transactions file (no balances) - skipped" : "no market value / balance column found"];
+  }
+  const hdr = rows[hdrI];
+  const preamble = rows.slice(0, hdrI).map(r => r.join(" ")).join(" ");
+  const stem = source.replace(/\.[^.]+$/, "").replace(/_/g, " ");
+  const mvI = findCol(hdr, "mv"), acbI = findCol(hdr, "acb", [mvI]), curI = findCol(hdr, "cur"), acctI = findCol(hdr, "acct");
+  const descI = findCol(hdr, "desc", acctI !== null ? [acctI] : []);
+  const mvIsCad = hdr[mvI].toLowerCase().includes("cad"), acbIsCad = acbI !== null && hdr[acbI].toLowerCase().includes("cad");
+  const lowHdr = hdr.join(" ").toLowerCase();
+  if (ACTIVITY_HINTS.some(h => lowHdr.includes(h)) && !lowHdr.includes("market value") && !lowHdr.includes("balance"))
+    return [[], "activity/transactions file (no balances) - skipped"];
+  const quickenLike = hdr.some(h => String(h).toLowerCase().includes("balance"));
+  const data = [];
+  for (const r of rows.slice(hdrI + 1)) {
+    if (r.length <= mvI) continue;
+    const mv = toNum(r[mvI]); if (mv === null) continue;
+    const acct = acctI !== null && acctI < r.length ? r[acctI].trim() : "";
+    const desc = descI !== null && descI < r.length ? r[descI].trim() : "";
+    const total = /^\s*(grand\s+)?total/i.test(`${acct} ${desc}`.trim());
+    let cur = mvIsCad ? "CAD" : (curI !== null && curI < r.length ? r[curI].trim() : "");
+    if (!cur) cur = /\busd\b|u\.s\./i.test(`${preamble} ${source}`) ? "USD" : "CAD";
+    const acb = acbI !== null && acbI < r.length ? toNum(r[acbI]) : null;
+    data.push({ acct, desc, mv, acb, cur, total });
+  }
+  if (!data.length) return [[], "table found but no numeric balances"];
+  const detail = data.filter(d => !d.total).length ? data.filter(d => !d.total) : data;
+  const groups = new Map();
+  for (const d of detail) {
+    let label = d.acct || `${preamble} ${stem}`;
+    if (acctI !== null && d.acct && !/[a-z]/i.test(d.acct)) label = `${d.acct} ${preamble} ${stem}`;
+    if (!d.acct && d.desc && acctI === null && detail.length > 1 && quickenLike) label = d.desc;
+    const key = label + "|" + d.cur.toUpperCase();
+    const g = groups.get(key) || { label, cur: d.cur.toUpperCase(), mv: 0, acb: 0, hasAcb: false };
+    g.mv += d.mv; if (d.acb !== null) { g.acb += d.acb; g.hasAcb = true; }
+    groups.set(key, g);
+  }
+  return [[...groups.values()].map(g => {
+    const e = makeEntry(source, g.label, g.mv, null, g.cur, fx, false);
+    if (g.hasAcb) e.acb_cad = +(g.acb * ((acbIsCad ? "CAD" : g.cur).startsWith("US") ? fx : 1)).toFixed(2);
+    return e;
+  }), null];
+}
+function parseCsvText(text, source, fx) {
+  const rows = Papa.parse(text.replace(/^﻿/, ""), { skipEmptyLines: false }).data.map(r => r.map(c => c ?? ""));
+  if (!rows.length) return [[], "empty file"];
+  if (rows.slice(0, 80).filter(r => r.length > 1 && ["Header", "Data"].includes(String(r[1]).trim())).length >= 3) return parseIbkr(rows, source, fx);
+  for (const r of rows.slice(0, 60)) {
+    if (r.length && String(r[0]).trim() === "" && r.slice(1).some(c => String(c).toLowerCase().includes("balance"))) { r[0] = "Account"; break; }
+  }
+  return parseTableCsv(rows, source, fx);
+}
+const PDF_TOTAL = /(total\s+(market\s+)?value|total\s+portfolio(\s+value)?|account\s+value|(closing|ending)\s+(market\s+)?value|net\s+asset\s+value|total\s+assets|total\s+holdings|portfolio\s+total|total\s+account\s+value)/i;
+const PDF_BOOK = /total\s+(book\s+(cost|value)|cost\s+basis|adjusted\s+cost)/i;
+const MONEY = /\(?-?\$?\s?\d{1,3}(?:,\d{3})+(?:\.\d{2})?\)?|\(?-?\$?\s?\d+\.\d{2}\)?/g;
+function parsePdfLines(lines, source, fx) {
+  const found = new Map();
+  let ctxLabel = source.replace(/\.[^.]+$/, "").replace(/_/g, " "), ctxCur = "CAD";
+  for (const line of lines) {
+    const low = line.toLowerCase();
+    const [, guessed] = classify(line);
+    if (!guessed && line.length < 120 && !PDF_TOTAL.test(line) &&
+        (low.includes("account") || /tfsa|rrsp|rrif|lira|non-registered|corporate|margin|cash/.test(low))) {
+      ctxLabel = line.trim(); ctxCur = /\busd\b|u\.s\./.test(low) ? "USD" : "CAD";
+    }
+    const lineCur = /\busd\b|u\.s\.\s*dollar/.test(low) ? "USD" : /\bcad\b|canadian\s+dollar/.test(low) ? "CAD" : ctxCur;
+    const amounts = (line.match(MONEY) || []).map(toNum).filter(a => a !== null);
+    if (!amounts.length) continue;
+    const key = ctxLabel + "|" + lineCur;
+    const slot = found.get(key) || { label: ctxLabel, cur: lineCur, mv: null, acb: null };
+    if (PDF_BOOK.test(line)) slot.acb = Math.max(slot.acb || 0, amounts[amounts.length - 1]);
+    else if (PDF_TOTAL.test(line)) slot.mv = Math.max(slot.mv || 0, amounts[amounts.length - 1]);
+    found.set(key, slot);
+  }
+  const out = [...found.values()].filter(v => v.mv).map(v => makeEntry(source, v.label, v.mv, v.acb, v.cur, fx, true, "PDF: review"));
+  return [out, out.length ? null : "no 'total value' lines recognised"];
+}
+function aggregate(entries) {
+  const t = { RRSP_Bal: 0, TFSA_Bal: 0, NR_MV: 0, NR_ACB: 0, Corp_Bal: 0, PR_Val: 0, Rent_Val: 0, Rent_Mort: 0 };
+  const seen = new Set(), notes = [];
+  for (const e of entries) {
+    const rental = RENTAL_HINT.test(e.account);
+    if (e.bucket === "RRSP") { t.RRSP_Bal += e.mv_cad; seen.add("RRSP_Bal"); }
+    else if (e.bucket === "TFSA") { t.TFSA_Bal += e.mv_cad; seen.add("TFSA_Bal"); }
+    else if (e.bucket === "CORP") { t.Corp_Bal += e.mv_cad; seen.add("Corp_Bal"); }
+    else if (e.bucket === "MORTGAGE") {
+      if (rental) { t.Rent_Mort += Math.abs(e.mv_cad); seen.add("Rent_Mort"); }
+      else { t.PR_Val -= Math.abs(e.mv_cad); seen.add("PR_Val"); notes.push(`Home mortgage "${e.account}" subtracted from principal-residence equity.`); }
+    } else if (e.bucket === "REAL_ESTATE") { const k = rental ? "Rent_Val" : "PR_Val"; t[k] += e.mv_cad; seen.add(k); }
+    else {
+      t.NR_MV += e.mv_cad; seen.add("NR_MV"); seen.add("NR_ACB");
+      if (e.acb_cad === null) { t.NR_ACB += e.mv_cad; notes.push(`No ACB for "${e.account}" (${e.source}); assumed ACB = market value.`); }
+      else t.NR_ACB += e.acb_cad;
+    }
+  }
+  return [Object.fromEntries(Object.entries(t).filter(([k]) => seen.has(k)).map(([k, v]) => [k, +v.toFixed(2)])), notes];
+}
+// ============================= IMPORT-END =============================
+if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { classify, parseTableCsv, parseIbkr, parsePdfLines, aggregate, toNum });
 </script>
 
 <script>
@@ -270,46 +609,46 @@ if (typeof document !== "undefined") {
 // ============================ UI ============================
 const $ = id => document.getElementById(id);
 const fmt$ = v => (v < 0 ? "-" : "") + "$" + Math.round(Math.abs(v)).toLocaleString("en-CA");
-const fmtK = v => Math.abs(v) >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : "$" + Math.round(v / 1000) + "k";
+const fmtK = v => (v < 0 ? "-" : "") + (Math.abs(v) >= 1e6 ? "$" + (Math.abs(v) / 1e6).toFixed(2) + "M" : "$" + Math.round(Math.abs(v) / 1000) + "k");
 const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 const state = Object.assign({}, DEFAULTS);
+const STRAT_NOTES = {
+  1: "Mandatory RRIF minimums first, then Non-registered, Corporate CDA and dividends, RRSP/RRIF, and TFSA last.",
+  2: "RRIF at the meltdown start age, CPP/OAS deferred to 70, RRIF draws fill income up to the ceiling every year. Surplus after-tax cash sweeps into TFSA room, then Non-registered.",
+  3: "Your own 1 to 5 drawdown order. Mandatory RRIF minimums are always taken first.",
+};
 
-// Advanced inputs: [key, label, type] — type: "$", "%", "int", or a list of options.
+// ---------- All-inputs panel ----------
 const ADV = [
   ["CurAge", "Current age", "int"], ["RetAge", "Retirement age", "int"], ["StartYear", "First year", "int"],
+  ["Melt_Start", "Meltdown / RRIF start age", "int"], ["EarlyRRIF", "Std/Custom: RRIF at retirement", ["No", "Yes"]],
   ["RRSP_Bal", "RRSP balance", "$"], ["RRSP_Ret", "RRSP return", "%"], ["RRSP_Contrib", "RRSP contrib / yr", "$"],
-  ["EarlyRRIF", "Early RRIF at retirement", ["No", "Yes"]],
   ["TFSA_Bal", "TFSA balance", "$"], ["TFSA_Ret", "TFSA return", "%"], ["TFSA_Room", "TFSA room / yr", "$"],
   ["NR_MV", "Non-reg market value", "$"], ["NR_ACB", "Non-reg ACB", "$"], ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
   ["Corp_Bal", "HoldCo balance", "$"], ["Corp_CDA", "CDA balance", "$"], ["Corp_Ret", "Corp after-tax return", "%"],
-  ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp draw cap (0=none)", "$"],
-  ["PR_Val", "Home value", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
+  ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
+  ["PR_Val", "Home value (net of mortgage)", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
   ["Rent_Val", "Rental value", "$"], ["Rent_ACB", "Rental ACB", "$"], ["Rent_Mort", "Rental mortgage", "$"], ["Rent_Principal", "Principal paid / yr", "$"],
   ["Rent_Net", "Net rental cash flow", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["Rent_SaleAge", "Rental sale age (0=never)", "int"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
-  ["Pri_Corp", "Priority: Corp", "int"], ["Pri_NR", "Priority: Non-reg", "int"], ["Pri_RRSP", "Priority: RRSP/RRIF", "int"], ["Pri_TFSA", "Priority: TFSA", "int"],
 ];
 function buildAdvanced() {
   const g = $("advGrid");
   for (const [k, label, t] of ADV) {
     const wrap = document.createElement("div");
     const id = "in_" + k;
-    let field;
-    if (Array.isArray(t)) {
-      field = `<select id="${id}">${t.map(o => `<option>${o}</option>`).join("")}</select>`;
-    } else {
-      field = `<input id="${id}" type="number" step="${t === "%" ? "0.1" : t === "$" ? "1000" : "1"}">`;
-    }
-    wrap.innerHTML = `<label for="${id}">${label}${t === "%" ? " (%)" : ""}</label>${field}`;
+    wrap.innerHTML = `<label for="${id}">${label}${t === "%" ? " (%)" : ""}</label>` + (Array.isArray(t)
+      ? `<select id="${id}">${t.map(o => `<option>${o}</option>`).join("")}</select>`
+      : `<input id="${id}" type="number" step="${t === "%" ? "0.1" : t === "$" ? "1000" : "1"}">`);
     g.appendChild(wrap);
-    const el = wrap.querySelector(Array.isArray(t) ? "select" : "input");
+    const el = wrap.querySelector("select, input");
     el.addEventListener("input", () => {
       state[k] = Array.isArray(t) ? el.value : t === "%" ? parseFloat(el.value || 0) / 100 : parseFloat(el.value || 0);
-      if (k === "RRSP_Ret") $("sl_ret").value = (state.RRSP_Ret * 100).toFixed(1);
-      update(false);
+      render();
     });
   }
 }
@@ -320,14 +659,22 @@ function syncAdvanced() {
     el.value = t === "%" ? +(state[k] * 100).toFixed(4) : state[k];
   }
 }
-
-function readSliders() {
-  state.Spend = +$("sl_spend").value;
-  state.Infl = +$("sl_infl").value / 100;
-  state.CPP_Start = +$("sl_cpp").value;
-  state.OAS_Start = Math.max(65, +$("sl_oas").value);
-  state.Split = $("tg_split").checked ? "Yes" : "No";
-  state.DisplayMode = $("tg_real").checked ? "Real" : "Nominal";
+// ---------- Levers <-> state ----------
+const stratIdx = () => STRATEGIES.indexOf(state.Strategy) + 1;
+function pushStateToControls() {
+  $("sl_spend").value = state.Spend; $("sl_melt").value = state.Melt_Ceiling;
+  $("sl_ret").value = (state.RRSP_Ret * 100).toFixed(1); $("sl_infl").value = (state.Infl * 100).toFixed(1);
+  $("sl_cpp").value = state.CPP_Start; $("sl_oas").value = state.OAS_Start;
+  $("tg_real").checked = state.DisplayMode === "Real"; $("tg_split").checked = state.Split === "Yes";
+  $("tg_defer").checked = state.Melt_Defer === "Yes";
+  for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).value = state["Pri_" + k];
+}
+function readControls() {
+  state.Spend = +$("sl_spend").value; state.Melt_Ceiling = +$("sl_melt").value;
+  state.Infl = +$("sl_infl").value / 100; state.CPP_Start = +$("sl_cpp").value; state.OAS_Start = +$("sl_oas").value;
+  state.Split = $("tg_split").checked ? "Yes" : "No"; state.DisplayMode = $("tg_real").checked ? "Real" : "Nominal";
+  state.Melt_Defer = $("tg_defer").checked ? "Yes" : "No";
+  for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) state["Pri_" + k] = +$("pri_" + k).value;
 }
 // The return slider moves every account together, keeping the default spreads:
 // RRSP = r, TFSA = r + 0.5%, non-reg appreciation = r - dividend yield, corporate = r - 1.5% (after corp tax).
@@ -336,98 +683,268 @@ function applyReturnSlider() {
   state.RRSP_Ret = r; state.TFSA_Ret = r + 0.005; state.NR_Appr = r - state.NR_Yield; state.Corp_Ret = r - 0.015;
 }
 
-let chBal, chInc;
-function update(fromReturn) {
-  readSliders();
-  if (fromReturn) applyReturnSlider();
+// ---------- Charts ----------
+const charts = {};
+const tooltipMoney = { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}`, title: c => `Age ${c[0].label}` } };
+const axisY = () => ({ ticks: { callback: v => fmtK(v), color: css("--text-secondary") }, grid: { color: css("--grid") } });
+const axisX = () => ({ ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true }, grid: { display: false }, title: { display: true, text: "Age", color: css("--text-secondary") } });
+const legend = () => ({ position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: css("--text-primary") } });
+function lineChart(id, labels, datasets) {
+  const ds = datasets.map(s => ({ borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.15, fill: false, backgroundColor: "transparent", ...s }));
+  if (charts[id]) { charts[id].data.labels = labels; charts[id].data.datasets = ds; charts[id].update(); return; }
+  charts[id] = new Chart($(id), { type: "line", data: { labels, datasets: ds },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
+      plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: axisX(), y: axisY() } } });
+}
+
+// ---------- Render ----------
+let last = null;
+function render() {
   syncAdvanced();
-  const rows = runProjection(state);
-  const real = state.DisplayMode === "Real";
-  const d = (r, v) => real ? v / r.f : v;        // flows: start-of-year deflator
-  const db = (r, v) => real ? v / r.fe : v;      // balances: end-of-year deflator
+  const S = stratIdx();
+  document.querySelectorAll("#stratSeg button").forEach(b => b.classList.toggle("on", +b.dataset.s === S));
+  $("stratNote").textContent = STRAT_NOTES[S];
+  $("customBox").classList.toggle("hidden", S !== 3);
+  const ranks = ["CDA", "Div", "NR", "RRSP", "TFSA"].map(k => state["Pri_" + k]);
+  $("priWarn").classList.toggle("hidden", new Set(ranks).size === 5);
+
+  const all = runAll(state);
+  last = all;
+  const rows = all.rows[S - 1], sm = all.sums[S - 1];
+  const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
+  const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
 
   $("v_spend").textContent = fmt$(state.Spend);
+  $("v_melt").textContent = fmt$(state.Melt_Ceiling);
   $("v_ret").textContent = pct(state.RRSP_Ret);
   $("v_ret_note").textContent = `RRSP ${pct(state.RRSP_Ret)} · TFSA ${pct(state.TFSA_Ret)} · Non-reg ${pct(state.NR_Yield + state.NR_Appr)} · Corp ${pct(state.Corp_Ret)} (after corp tax)`;
   $("v_infl").textContent = pct(state.Infl);
-  const cppAdj = (state.CPP_Start - 65) * 12 * (state.CPP_Start < 65 ? 0.006 : 0.007);
-  $("v_cpp").textContent = `${state.CPP_Start} (${cppAdj >= 0 ? "+" : ""}${pct(cppAdj)})`;
-  const oasAdj = Math.max(0, state.OAS_Start - 65) * 12 * 0.006;
-  $("v_oas").textContent = `${state.OAS_Start} (+${pct(oasAdj)})`;
-  $("unitNote").textContent = real ? "Today's dollars, end of year" : "Nominal dollars, end of year";
+  const cppAdj = (P.cpp - 65) * 12 * (P.cpp < 65 ? 0.006 : 0.007), oasAdj = Math.max(0, P.oas - 65) * 12 * 0.006;
+  $("v_cpp").textContent = `${P.cpp} (${cppAdj >= 0 ? "+" : ""}${pct(cppAdj)})`;
+  $("v_oas").textContent = `${P.oas} (+${pct(oasAdj)})`;
+  $("deferNote").textContent = S === 2 && state.Melt_Defer === "Yes" ? "RRSP Meltdown is deferring CPP and OAS to 70; the sliders apply to the other strategies." : "OAS can start from 65 to 70. It rises 10% at 75.";
+  document.querySelectorAll(".unitNote").forEach(e => e.textContent = state.DisplayMode === "Real" ? "Today's dollars, end of year" : "Nominal dollars, end of year");
+  $("schedNote").textContent = `(${state.Strategy})`;
 
   // KPIs
-  const dep = rows.find(r => r.depleted);
-  const atRet = rows.find(r => r.age === state.RetAge - 1) || rows[0];
-  const last = rows[rows.length - 1];
-  const retRows = rows.filter(r => r.ret);
-  const lifeTax = rows.reduce((s, r) => s + d(r, r.tax), 0);
-  const avgEff = retRows.reduce((s, r) => s + r.tax, 0) / Math.max(1, retRows.reduce((s, r) => s + r.gti, 0));
+  const lastRow = rows[rows.length - 1];
   const kpis = [
-    ["Portfolio depletion age", dep ? String(dep.age) : `Not depleted by ${last.age}`, dep ? "text-red-700" : "text-emerald-700"],
-    ["Liquid portfolio at retirement", fmtK(db(atRet, atRet.liq)), ""],
-    [`Net worth at ${last.age}`, fmtK(db(last, last.nw)), ""],
-    ["Avg tax rate in retirement", pct(avgEff), ""],
-    [`Liquid portfolio at ${last.age}`, fmtK(db(last, last.liq)), ""],
-    ["Lifetime tax + clawback", fmtK(lifeTax), ""],
-    ["Lifetime OAS clawback", fmtK(rows.reduce((s, r) => s + d(r, r.claw), 0)), ""],
-    ["Total shortfall", fmtK(rows.reduce((s, r) => s + d(r, r.short), 0)), rows.some(r => r.depleted) ? "text-red-700" : ""],
+    ["Portfolio depletion age", sm.depletion ? String(sm.depletion) : `Not depleted by ${lastRow.age}`, sm.depletion ? "text-red-700" : "text-emerald-700"],
+    [`Net after-tax estate at ${lastRow.age}`, fmtK(sm.estateEnd)],
+    ["Lifetime taxes + clawback", fmtK(sm.lifeTax)],
+    ["OAS clawback avoided vs. Standard", fmtK(sm.clawAvoided), sm.clawAvoided > 0 ? "text-emerald-700" : ""],
+    [`Liquid portfolio at ${lastRow.age}`, fmtK(sm.liqEnd)],
+    [`Estate tax at ${lastRow.age}`, fmtK(sm.etEnd)],
+    ["Avg tax rate in retirement", pct(sm.avgEff)],
+    ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-700" : ""],
   ];
   $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || "text-slate-800"}">${v}</div></div>`).join("");
 
-  // Charts
   const ages = rows.map(r => r.age);
-  const balData = [
+  lineChart("chBal", ages, [
     { label: "Liquid portfolio", data: rows.map(r => db(r, r.liq)), borderColor: css("--s1"), backgroundColor: css("--s1") + "22", fill: true },
-    { label: "Combined net worth", data: rows.map(r => db(r, r.nw)), borderColor: css("--s2"), backgroundColor: "transparent", fill: false },
+    { label: "Combined net worth", data: rows.map(r => db(r, r.nw)), borderColor: css("--s2") },
+    { label: "Net after-tax estate", data: rows.map(r => db(r, r.estate)), borderColor: css("--s3"), borderDash: [6, 4] },
+  ]);
+  lineChart("chStrat", ages, STRATEGIES.map((name, k) => ({
+    label: name, data: all.rows[k].map(r => db(r, r.estate)), borderColor: css(["--s1", "--s2", "--s3"][k]), borderWidth: k + 1 === S ? 3 : 2,
+  })));
+  const metricRows = [
+    ["CPP / OAS start", k => { const p = k === 1 && state.Melt_Defer === "Yes" ? [70, 70] : [state.CPP_Start, state.OAS_Start]; return p.join(" / "); }],
+    ["Depletion age", k => all.sums[k].depletion ?? "None"],
+    ["Lifetime taxes + clawback", k => fmt$(all.sums[k].lifeTax)],
+    ["Lifetime OAS clawback", k => fmt$(all.sums[k].claw)],
+    ["OAS clawback avoided vs. Standard", k => fmt$(all.sums[k].clawAvoided)],
+    ["RRSP/RRIF left at end", k => fmt$(all.sums[k].rrLeft)],
+    ["Estate tax at death (end)", k => fmt$(all.sums[k].etEnd)],
+    ["Net after-tax estate (end)", k => fmt$(all.sums[k].estateEnd)],
   ];
-  const tooltipMoney = { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}`, title: c => `Age ${c[0].label}` } };
-  const yMoney = { ticks: { callback: v => fmtK(v), color: css("--text-secondary") }, grid: { color: css("--grid") }, beginAtZero: true };
-  const xAge = { ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true }, grid: { display: false }, title: { display: true, text: "Age", color: css("--text-secondary") } };
-  if (!chBal) {
-    chBal = new Chart($("chBal"), { type: "line", data: { labels: ages, datasets: balData.map(s => ({ ...s, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.15 })) },
-      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
-        plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: css("--text-primary") } }, tooltip: tooltipMoney },
-        scales: { x: xAge, y: yMoney } } });
-  } else {
-    chBal.data.labels = ages; balData.forEach((s, i) => chBal.data.datasets[i].data = s.data); chBal.update();
-  }
+  $("stratTable").innerHTML = `<thead><tr class="text-slate-500"><th></th>${STRATEGIES.map((s, k) => `<th class="${k + 1 === S ? "text-[#1f3864]" : ""}">${s}</th>`).join("")}</tr></thead><tbody>` +
+    metricRows.map(([l, fn]) => `<tr class="border-t"><td>${l}</td>${[0, 1, 2].map(k => `<td class="${k + 1 === S ? "font-semibold" : ""}">${fn(k)}</td>`).join("")}</tr>`).join("") + "</tbody>";
+
+  // Income sources
   const incSeries = [
     ["CPP", r => r.cpp, "--s1"], ["OAS (after clawback)", r => r.oas - r.claw, "--s2"], ["Net rent", r => r.rent, "--s3"],
-    ["Corp dividends / CDA", r => r.corp, "--s4"], ["RRSP / RRIF", r => r.rrif, "--s5"],
+    ["Corp CDA / dividends", r => r.corp, "--s4"], ["RRSP / RRIF", r => r.rrif, "--s5"],
     ["Non-reg (draws + dividends)", r => r.nrW + r.nrDiv, "--s6"], ["TFSA", r => r.tfW, "--s7"],
   ];
   const incData = incSeries.map(([label, fn, c]) => ({ label, data: rows.map(r => d(r, fn(r))), backgroundColor: css(c), borderColor: "#fff", borderWidth: { top: 1 }, borderRadius: 2, borderSkipped: false }));
   const spendLine = { type: "line", label: "After-tax spending need", data: rows.map(r => d(r, r.spend)), borderColor: css("--text-primary"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, fill: false, order: -1 };
-  if (!chInc) {
-    chInc = new Chart($("chInc"), { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
+  if (!charts.chInc) {
+    charts.chInc = new Chart($("chInc"), { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
       options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
-        plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: css("--text-primary") } }, tooltip: tooltipMoney },
-        scales: { x: { ...xAge, stacked: true }, y: { ...yMoney, stacked: true } } } });
+        plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: { ...axisX(), stacked: true }, y: { ...axisY(), stacked: true } } } });
   } else {
-    chInc.data.labels = ages; chInc.data.datasets[0].data = spendLine.data;
-    incData.forEach((s, i) => chInc.data.datasets[i + 1].data = s.data); chInc.update();
+    charts.chInc.data.labels = ages; charts.chInc.data.datasets[0].data = spendLine.data;
+    incData.forEach((s, i) => charts.chInc.data.datasets[i + 1].data = s.data); charts.chInc.update();
   }
 
-  // Table
+  // Schedule table
   const cols = [
     ["Age", r => r.age, "i"], ["Year", r => r.year, "i"], ["Spending need", r => d(r, r.spend)], ["CPP", r => d(r, r.cpp)], ["OAS", r => d(r, r.oas)],
     ["Net rental", r => d(r, r.rent)], ["Corp div/CDA", r => d(r, r.corp)], ["RRSP/RRIF", r => d(r, r.rrif)], ["Non-reg W", r => d(r, r.nrW)],
-    ["Non-reg div", r => d(r, r.nrDiv)], ["TFSA W", r => d(r, r.tfW)], ["Gross taxable inc", r => d(r, r.gti)], ["Federal tax", r => d(r, r.fedTax)],
-    ["BC tax", r => d(r, r.bcTax)], ["OAS clawback", r => d(r, r.claw)], ["Total tax", r => d(r, r.tax)], ["Eff. rate", r => r.eff, "%"],
-    ["Surplus/(short)", r => d(r, r.surplus - r.short)], ["Liquid", r => db(r, r.liq)], ["RE equity", r => db(r, r.re)], ["Net worth", r => db(r, r.nw)],
+    ["Non-reg div", r => d(r, r.nrDiv)], ["TFSA W", r => d(r, r.tfW)], ["TFSA in", r => d(r, r.tfIn)], ["Gross taxable inc", r => d(r, r.gti)],
+    ["Federal tax", r => d(r, r.fedTax)], ["BC tax", r => d(r, r.bcTax)], ["OAS clawback", r => d(r, r.claw)], ["Total tax", r => d(r, r.tax)],
+    ["Eff. rate", r => r.eff, "%"], ["Surplus/(short)", r => d(r, r.surplus - r.short)], ["Liquid", r => db(r, r.liq)],
+    ["RE equity", r => db(r, r.re)], ["Net worth", r => db(r, r.nw)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   $("thead").innerHTML = "<tr>" + cols.map(c => `<th>${c[0]}</th>`).join("") + "</tr>";
   $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([, fn, t]) => {
     const v = fn(r); return `<td>${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>").join("");
+
+  if (cmpOpen) renderCompare();
 }
 
+// ---------- Scenario manager ----------
+const LS_KEY = "bcRetirementCalc.scenarios.v1";
+const loadScenarios = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } };
+const saveScenarios = list => localStorage.setItem(LS_KEY, JSON.stringify(list));
+function refreshScenarioList() {
+  const list = loadScenarios();
+  $("scList").innerHTML = list.length ? list.map((s, i) => `<li class="flex items-center gap-2 px-2 py-1.5">
+      <span class="flex-1 truncate" title="${esc(s.name)}"><b>${esc(s.name)}</b> <span class="text-xs text-slate-500">${esc(s.inputs.Strategy || "")} · ${fmt$(s.inputs.Spend || 0)}/yr</span></span>
+      <button class="btn text-xs" data-load="${i}">Load</button><button class="btn text-xs" data-del="${i}" aria-label="Delete ${esc(s.name)}">✕</button></li>`).join("")
+    : `<li class="px-2 py-2 text-xs text-slate-500">No saved scenarios yet.</li>`;
+  for (const id of ["cmpA", "cmpB"]) {
+    const sel = $(id), prev = sel.value;
+    sel.innerHTML = `<option value="current">Current inputs</option>` + list.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join("");
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  }
+}
+$("scSave").addEventListener("click", () => {
+  const name = $("scName").value.trim() || `${state.Strategy} · ${fmt$(state.Spend)} · ${new Date().toLocaleString()}`;
+  const list = loadScenarios().filter(s => s.name !== name);
+  list.push({ name, savedAt: new Date().toISOString(), inputs: { ...state } });
+  saveScenarios(list); $("scName").value = ""; refreshScenarioList();
+});
+$("scList").addEventListener("click", e => {
+  const list = loadScenarios();
+  if (e.target.dataset.load !== undefined) { Object.assign(state, DEFAULTS, list[+e.target.dataset.load].inputs); pushStateToControls(); render(); }
+  if (e.target.dataset.del !== undefined) { list.splice(+e.target.dataset.del, 1); saveScenarios(list); refreshScenarioList(); }
+});
+$("scExport").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({ app: "bc-retirement-calculator", version: 1, scenarios: loadScenarios() }, null, 2)], { type: "application/json" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "scenarios.json" });
+  a.click(); URL.revokeObjectURL(a.href);
+});
+$("scImportBtn").addEventListener("click", () => $("scImport").click());
+$("scImport").addEventListener("change", async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const incoming = Array.isArray(data) ? data : data.scenarios || [];
+    const list = loadScenarios();
+    for (const s of incoming) if (s && s.name && s.inputs) { const i = list.findIndex(x => x.name === s.name); if (i >= 0) list[i] = s; else list.push(s); }
+    saveScenarios(list); refreshScenarioList();
+  } catch (err) { $("scList").insertAdjacentHTML("afterbegin", `<li class="px-2 py-2 text-xs text-red-700">Could not read that file: ${esc(err.message)}</li>`); }
+  e.target.value = "";
+});
+let cmpOpen = false;
+function scenarioFor(v) {
+  if (v === "current") return { name: "Current inputs", inputs: { ...state } };
+  return loadScenarios()[+v];
+}
+function renderCompare() {
+  const A = scenarioFor($("cmpA").value), B = scenarioFor($("cmpB").value);
+  if (!A || !B) return;
+  const run = s => {
+    const inp = { ...DEFAULTS, ...s.inputs, DisplayMode: state.DisplayMode };
+    const S = Math.max(1, STRATEGIES.indexOf(inp.Strategy) + 1);
+    const rows = runProjection(inp, S), std = runProjection(inp, 1);
+    return { rows, sm: summarize(rows, std) };
+  };
+  const a = run(A), b = run(B);
+  $("cmpTitle").textContent = `${A.name}  vs.  ${B.name}`;
+  const db = (r, v) => v / r.de;
+  lineChart("chCmpLine", a.rows.map(r => r.age), [
+    { label: `${A.name}: net estate`, data: a.rows.map(r => db(r, r.estate)), borderColor: css("--s1") },
+    { label: `${B.name}: net estate`, data: b.rows.map(r => db(r, r.estate)), borderColor: css("--s2") },
+    { label: `${A.name}: liquid`, data: a.rows.map(r => db(r, r.liq)), borderColor: css("--s1"), borderDash: [5, 4], borderWidth: 1.5 },
+    { label: `${B.name}: liquid`, data: b.rows.map(r => db(r, r.liq)), borderColor: css("--s2"), borderDash: [5, 4], borderWidth: 1.5 },
+  ]);
+  const labels = ["Lifetime taxes paid", "OAS clawback avoided", "Net after-tax estate"];
+  const vals = sm => [sm.lifeTax, sm.clawAvoided, sm.estateEnd];
+  const ds = [{ label: A.name, data: vals(a.sm), backgroundColor: css("--s1"), borderRadius: 4 },
+              { label: B.name, data: vals(b.sm), backgroundColor: css("--s2"), borderRadius: 4 }];
+  if (charts.chCmpBar) { charts.chCmpBar.data.datasets = ds; charts.chCmpBar.update(); }
+  else charts.chCmpBar = new Chart($("chCmpBar"), { type: "bar", data: { labels, datasets: ds },
+    options: { maintainAspectRatio: false, animation: { duration: 250 }, plugins: { legend: legend(),
+      tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}` } } },
+      scales: { x: { ticks: { color: css("--text-secondary") }, grid: { display: false } }, y: axisY() } } });
+  const rowsT = [["Strategy", s => s.inputs.Strategy], ["Spending target", s => fmt$(s.inputs.Spend)],
+    ["Lifetime taxes paid", (s, m) => fmt$(m.lifeTax)], ["OAS clawback avoided vs. Standard", (s, m) => fmt$(m.clawAvoided)],
+    ["Net after-tax estate (end)", (s, m) => fmt$(m.estateEnd)], ["Depletion age", (s, m) => m.depletion ?? "None"]];
+  $("cmpTable").innerHTML = `<thead><tr class="text-slate-500"><th></th><th>${esc(A.name)}</th><th>${esc(B.name)}</th><th>B - A</th></tr></thead><tbody>` +
+    rowsT.map(([l, fn], i) => {
+      const diff = i >= 2 && i <= 4 ? fmt$([b.sm.lifeTax - a.sm.lifeTax, b.sm.clawAvoided - a.sm.clawAvoided, b.sm.estateEnd - a.sm.estateEnd][i - 2]) : "";
+      return `<tr class="border-t"><td>${l}</td><td>${esc(fn(A, a.sm))}</td><td>${esc(fn(B, b.sm))}</td><td>${diff}</td></tr>`;
+    }).join("") + "</tbody>";
+}
+$("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
+$("cmpClose").addEventListener("click", () => { cmpOpen = false; $("cmpSection").classList.add("hidden"); });
+
+// ---------- Statement import ----------
+let imported = [];
+async function pdfLines(file) {
+  if (!window.pdfjsLib) throw new Error("PDF.js did not load");
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const lines = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const items = (await (await pdf.getPage(p)).getTextContent()).items;
+    const byY = new Map();
+    for (const it of items) { const y = Math.round(it.transform[5]); if (!byY.has(y)) byY.set(y, []); byY.get(y).push(it); }
+    [...byY.entries()].sort((a, b) => b[0] - a[0]).forEach(([, its]) => lines.push(its.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(" ")));
+  }
+  return lines;
+}
+async function handleFiles(files) {
+  const fx = +$("fx").value || 1.38;
+  const log = [];
+  for (const file of files) {
+    try {
+      const [got, msg] = /\.pdf$/i.test(file.name) ? parsePdfLines(await pdfLines(file), file.name, fx) : parseCsvText(await file.text(), file.name, fx);
+      imported.push(...got); log.push(`${esc(file.name)}: ${got.length} account(s)${msg ? " · " + esc(msg) : ""}`);
+    } catch (err) { log.push(`${esc(file.name)}: error ${esc(err.message)}`); }
+  }
+  showImport(log);
+}
+const BUCKET_OPTS = ["RRSP", "TFSA", "NONREG", "CORP", "REAL_ESTATE", "MORTGAGE", "IGNORE"];
+function showImport(log = []) {
+  const usable = imported.filter(e => e.bucket !== "IGNORE");
+  const [totals, notes] = aggregate(usable);
+  $("importOut").innerHTML = (log.length ? `<p class="text-slate-500 mb-1">${log.join("<br>")}</p>` : "") +
+    (imported.length ? `<table class="mini w-full num mb-2"><thead><tr class="text-slate-500"><th>Account</th><th>Bucket</th><th>CAD</th></tr></thead><tbody>` +
+      imported.map((e, i) => `<tr class="border-t"><td class="max-w-[9rem] truncate" title="${esc(e.account)} (${esc(e.source)})">${esc(e.account)}${e.guessed ? ' <span class="text-amber-700" title="Bucket guessed, please check">⚠</span>' : ""}</td>
+        <td><select data-imp="${i}" class="text-xs border rounded">${BUCKET_OPTS.map(o => `<option ${o === e.bucket ? "selected" : ""}>${o}</option>`).join("")}</select></td>
+        <td>${fmt$(e.mv_cad)}</td></tr>`).join("") + "</tbody></table>" +
+      `<p class="mb-2">${Object.entries(totals).map(([k, v]) => `${k}: <b>${fmt$(v)}</b>`).join(" · ")}</p>` +
+      (notes.length ? `<p class="text-amber-700 mb-2">${notes.map(esc).join("<br>")}</p>` : "") +
+      `<div class="flex gap-2"><button id="impApply" class="btn btn-primary">Apply to inputs</button><button id="impClear" class="btn">Clear</button></div>` : "");
+  if (!imported.length) return;
+  $("importOut").querySelectorAll("select[data-imp]").forEach(s => s.addEventListener("change", () => { imported[+s.dataset.imp].bucket = s.value; imported[+s.dataset.imp].guessed = false; showImport(); }));
+  $("impApply").addEventListener("click", () => { Object.assign(state, totals); render(); });
+  $("impClear").addEventListener("click", () => { imported = []; showImport(); });
+}
+const drop = $("drop");
+drop.addEventListener("click", () => $("fileIn").click());
+$("fileIn").addEventListener("change", e => { handleFiles([...e.target.files]); e.target.value = ""; });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
+drop.addEventListener("drop", e => handleFiles([...e.dataTransfer.files]));
+
+// ---------- Wire up ----------
+for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).innerHTML = [1, 2, 3, 4, 5].map(n => `<option>${n}</option>`).join("");
 buildAdvanced();
-for (const id of ["sl_spend", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => update(false));
-$("sl_ret").addEventListener("input", () => update(true));
-for (const id of ["tg_real", "tg_split"]) $(id).addEventListener("change", () => update(false));
-update(false);
+pushStateToControls();
+document.querySelectorAll("#stratSeg button").forEach(b => b.addEventListener("click", () => { state.Strategy = STRATEGIES[+b.dataset.s - 1]; render(); }));
+document.querySelectorAll("[data-melt]").forEach(b => b.addEventListener("click", () => { $("sl_melt").value = b.dataset.melt; readControls(); render(); }));
+for (const id of ["sl_spend", "sl_melt", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => { readControls(); render(); });
+$("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(); render(); });
+for (const id of ["tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
+refreshScenarioList();
+render();
 }
 </script>
 </body>

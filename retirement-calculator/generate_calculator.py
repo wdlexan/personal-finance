@@ -3,40 +3,48 @@
 generate_calculator.py
 ======================
 
-Builds ``bc_retirement_calculator.xlsx``: a British Columbia (Canada) retirement
-projection workbook driven entirely by live Excel formulas.
+Builds ``bc_retirement_calculator.xlsx``: a British Columbia (Canada) retirement and
+estate projection workbook driven entirely by live Excel formulas.
 
-Nothing calculated is hard-coded. Python only writes *inputs*, *tax-table
-constants* and *formula strings*; Excel (or LibreOffice) does the maths when the
-file is opened, so every number updates as soon as an input changes.
+Nothing calculated is hard-coded. Python only writes *inputs*, *tax-table constants*
+and *formula strings*; Excel (or LibreOffice) does the maths when the file is opened,
+so every number updates as soon as an input changes.
 
 Tabs
 ----
-Dashboard            Inputs (blue text / yellow fill), key results, embedded chart.
-Projection_Schedule  Year-by-year results, age 56 -> 95 (40 years), in nominal
-                     or today's dollars (toggle on the Dashboard).
-Calc_Engine          The full cash-flow / tax engine, one row per year. It solves
-                     the "gross-up" problem (how much must I withdraw so that what
-                     is left after tax equals my spending target?) with a
-                     eight-step secant iteration laid out in columns, so the
-                     workbook needs no circular references or iterative calc.
-Tax_Rates_2026       2026 federal + BC brackets, credits, dividend gross-ups and
-                     tax credits, OAS recovery tax, CPP/OAS adjustment factors and
-                     the CRA RRIF minimum-withdrawal table.
-Lists                Helper list for the spending-target step selector.
-Instructions         How to use the workbook, plus an optional VBA macro that adds a
-                     Form Control scrollbar for the spending target.
+Dashboard            Inputs (blue text / yellow fill), key results for the selected
+                     strategy, embedded chart.
+Projection_Schedule  Year-by-year results for the selected strategy, age 56 -> 95.
+Scenario_Comparison  Standard Drawdown vs. RRSP Meltdown vs. Custom, side by side:
+                     lifetime tax, OAS clawback avoided, net after-tax estate by age.
+Tax_Rates_2026       2026 federal + BC brackets, credits, dividend gross-ups/DTCs,
+                     OAS recovery tax, estate (deemed-disposition) rates, CPP/OAS
+                     factors and the CRA RRIF minimum table.
+Calc_Standard        The cash-flow / tax engine, one row per year, run three times
+Calc_Meltdown        (one sheet per strategy, identical formulas, only the strategy
+Calc_Custom          number in cell A3 differs).
+Instructions         How to use the workbook + optional spending scrollbar macro.
+Lists (hidden)       Step lists for the drop-downs.
 
-The same engine is implemented line-for-line in ``index.html`` (function
-``runProjection``), so the web dashboard and the workbook give the same numbers.
+Each engine solves the "gross-up" problem (how much must I withdraw so that what is
+left after tax equals my spending target?) with an eight-step secant iteration laid
+out in columns, so the workbook needs no circular references.
+
+The same engine is implemented line-for-line in ``index.html`` (``runProjection``).
 
 Usage
 -----
     pip install openpyxl
-    python generate_calculator.py            # writes bc_retirement_calculator.xlsx
-    python generate_calculator.py out.xlsx   # custom output path
+    python generate_calculator.py                       # placeholder balances -> ./bc_retirement_calculator.xlsx
+    python parse_statements.py                          # reads statements/ -> data/balances.json
+    python generate_calculator.py --balances data/balances.json
+                                                        # your balances -> data/bc_retirement_calculator.xlsx
+When a balances file is used the workbook is written to ``data/`` by default, which is
+git-ignored, so a copy with your real numbers is never committed by accident.
 """
 
+import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -48,6 +56,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.workbook.properties import CalcProperties
 from openpyxl.worksheet.datavalidation import DataValidation
+
+HERE = Path(__file__).resolve().parent
 
 # --------------------------------------------------------------------------------------
 # Styling helpers
@@ -74,6 +84,7 @@ BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 FMT_CUR = '$#,##0;($#,##0);"-"'
 FMT_CUR2 = '$#,##0.00;($#,##0.00);"-"'
 FMT_PCT = '0.0%;(0.0%);"-"'
+FMT_PCT2 = '0.00%'
 FMT_PCT4 = '0.0000%'
 FMT_INT = '0'
 FMT_YEAR = '0'
@@ -84,17 +95,27 @@ def set_name(wb, name, sheet, ref):
     wb.defined_names[name] = DefinedName(name, attr_text=f"'{sheet}'!{ref}")
 
 
-def section(ws, row, text, width=4):
-    ws.cell(row=row, column=1, value=text).font = F_SECTION
-    for c in range(1, width + 1):
+def section(ws, row, text, width=4, col=1):
+    ws.cell(row=row, column=col, value=text).font = F_SECTION
+    for c in range(col, col + width):
         ws.cell(row=row, column=c).fill = FILL_SECTION
 
 
+def header_row(ws, row, headers, col=1, height=None):
+    for j, h in enumerate(headers):
+        c = ws.cell(row=row, column=col + j, value=h)
+        c.font, c.fill = F_HEADER, FILL_HEADER
+        c.alignment = Alignment(wrap_text=True, vertical="top", horizontal="center")
+    if height:
+        ws.row_dimensions[row].height = height
+
+
 # --------------------------------------------------------------------------------------
-# 1. Inputs (Dashboard). Every input becomes a defined name "in_<key>" so the engine
-#    formulas read like the README (e.g. =in_Spend*f).
+# 1. Inputs (Dashboard). Every input becomes a defined name "in_<key>".
 #    (key, label, default, number format, note)
 # --------------------------------------------------------------------------------------
+STRATEGIES = ["Standard", "RRSP Meltdown", "Custom"]
+
 INPUTS = [
     ("SECTION", "Demographics & Timeline"),
     ("CurAge", "Current age", 56, FMT_INT, "Projection runs 40 years from this age (56 -> 95)."),
@@ -102,20 +123,29 @@ INPUTS = [
     ("StartYear", "First projection year", 2026, FMT_YEAR, "Tax tables are 2026; later years are indexed."),
     ("Infl", "General inflation (CPI)", 0.022, FMT_PCT, "Indexes spending, CPP/OAS, rent, TFSA room, federal brackets."),
     ("DisplayMode", "Display dollars as", "Real", None, "Real = today's purchasing power; Nominal = future dollars."),
-    ("SECTION", "Spending Target (drawdown control)"),
+    ("SECTION", "Spending Target & Drawdown Strategy"),
     ("Spend", "Annual AFTER-TAX spending target (today's $)", 120000, FMT_CUR,
-     "Pick from the drop-down ($50,000-$300,000 in $2,500 steps) or link a scrollbar (see Instructions tab)."),
+     "Drop-down $50,000-$300,000 in $2,500 steps, or link a scrollbar (Instructions tab)."),
+    ("Strategy", "Drawdown strategy shown on Dashboard & schedule", "Standard", None,
+     "Standard / RRSP Meltdown / Custom. Scenario_Comparison always shows all three."),
+    ("SECTION", "RRSP Meltdown settings (used by the RRSP Meltdown strategy)"),
+    ("Melt_Ceiling", "Meltdown target: taxable-income ceiling (2026 $)", 95323, FMT_CUR,
+     "RRIF draws fill net income up to this level each year. 95,323 = OAS clawback threshold; 115,648 = top of BC 10.5% bracket. Indexed with CPI."),
+    ("Melt_Start", "Meltdown start / RRIF conversion age", 65, FMT_INT,
+     "Converting at 65 unlocks the pension credit and 50% pension splitting."),
+    ("Melt_Defer", "Meltdown defers CPP & OAS to 70?", "Yes", None,
+     "Creates a low-income window (65-69) to drain the RRSP at lower rates."),
     ("SECTION", "RRSP / RRIF"),
     ("RRSP_Bal", "RRSP starting balance", 950000, FMT_CUR, ""),
     ("RRSP_Ret", "RRSP/RRIF expected annual return", 0.06, FMT_PCT, ""),
     ("RRSP_Contrib", "Annual RRSP contribution until retirement", 15000, FMT_CUR, "Flat nominal amount, funded from employment income."),
-    ("EarlyRRIF", "Convert RRSP to RRIF at retirement (before 71)?", "No", None,
-     "Yes = RRIF minimums (1/(90-age)) start at retirement; pension credit & splitting start at 65. Conversion is automatic at 71."),
+    ("EarlyRRIF", "Standard/Custom: convert to RRIF at retirement?", "No", None,
+     "Yes = RRIF minimums from retirement (1/(90-age) before 71). Otherwise conversion is automatic at 71."),
     ("SECTION", "TFSA"),
     ("TFSA_Bal", "TFSA starting balance", 109000, FMT_CUR, ""),
     ("TFSA_Ret", "TFSA expected annual return", 0.065, FMT_PCT, ""),
     ("TFSA_Room", "Annual new TFSA room (today's $, indexed)", 7000, FMT_CUR,
-     "Contributed in full each working year; in retirement, surplus cash fills the room."),
+     "Contributed in full each working year; in retirement, surplus after-tax cash sweeps into the room first."),
     ("SECTION", "Non-Registered Account"),
     ("NR_MV", "Non-registered market value", 400000, FMT_CUR, ""),
     ("NR_ACB", "Non-registered adjusted cost base (ACB)", 260000, FMT_CUR, "Gain share of each withdrawal = 1 - ACB/MV; 50% of gain is taxable."),
@@ -123,14 +153,14 @@ INPUTS = [
     ("NR_Appr", "Capital appreciation", 0.035, FMT_PCT, "Total return = yield + appreciation (default 6.0%)."),
     ("SECTION", "Medical Professional Corp / HoldCo"),
     ("Corp_Bal", "Corporate retained investment balance", 1500000, FMT_CUR, ""),
-    ("Corp_CDA", "Capital Dividend Account (CDA) balance", 150000, FMT_CUR, "Paid out first, tax-free, when the corporation is drawn."),
+    ("Corp_CDA", "Capital Dividend Account (CDA) balance", 150000, FMT_CUR, "Tax-free capital dividends; its own bucket in the priority order."),
     ("Corp_Ret", "Corporate after-tax investment return", 0.045, FMT_PCT, "Net of corporate passive-income tax / RDTOH (simplified)."),
     ("Corp_Elig", "Share of taxable dividends that are ELIGIBLE", 0.40, FMT_PCT,
-     "Eligible: 38% gross-up. Remainder is NON-ELIGIBLE: 15% gross-up."),
-    ("Corp_Cap", "Max annual corporate draw (today's $; 0 = no cap)", 0, FMT_CUR,
-     "Caps the corporate bucket each year so other buckets take over."),
+     "Eligible: 38% gross-up. Remainder is NON-ELIGIBLE: 15% gross-up. Also used for the wind-up at death."),
+    ("Corp_Cap", "Max annual taxable corporate dividend (today's $; 0 = no cap)", 0, FMT_CUR,
+     "Caps the taxable-dividend bucket each year so other buckets take over."),
     ("SECTION", "Real Estate"),
-    ("PR_Val", "Principal residence market value", 1600000, FMT_CUR, "Capital gains exempt (principal residence exemption)."),
+    ("PR_Val", "Principal residence market value (net of any home mortgage)", 1600000, FMT_CUR, "Exempt from capital gains tax."),
     ("PR_Appr", "Principal residence appreciation", 0.03, FMT_PCT, ""),
     ("PR_DownAge", "Downsizing age (0 = never)", 0, FMT_INT, "Releases equity tax-free into the non-registered account."),
     ("PR_DownPct", "Share of home value released when downsizing", 0.30, FMT_PCT, ""),
@@ -145,20 +175,27 @@ INPUTS = [
     ("SellCost", "Selling costs (% of sale price)", 0.05, FMT_PCT, ""),
     ("SECTION", "Government Pensions"),
     ("CPP_Mo", "CPP monthly benefit at 65 (today's $)", 1433, FMT_CUR2, "User figure ($1,433). Use your My Service Canada estimate."),
-    ("CPP_Start", "CPP start age (60-70)", 65, FMT_INT, "-0.6%/month before 65 (-36% at 60), +0.7%/month after (+42% at 70)."),
+    ("CPP_Start", "CPP start age (60-70), Standard/Custom", 65, FMT_INT, "-0.6%/month before 65 (-36% at 60), +0.7%/month after (+42% at 70)."),
     ("OAS_Mo", "OAS monthly benefit at 65 (today's $)", 742.31, FMT_CUR2, "+10% automatically from age 75."),
-    ("OAS_Start", "OAS start age (65-70)", 65, FMT_INT, "+0.6%/month deferral (+36% at 70)."),
+    ("OAS_Start", "OAS start age (65-70), Standard/Custom", 65, FMT_INT, "+0.6%/month deferral (+36% at 70)."),
     ("SECTION", "Spouse & Pension Splitting"),
-    ("Split", "Split eligible RRIF income with spouse (65+)?", "Yes", None, "Requires RRIF status (age 71+, or early conversion)."),
+    ("Split", "Split eligible RRIF income with spouse (65+)?", "Yes", None, "Requires RRIF status."),
     ("SplitPct", "Share of eligible RRIF income split to spouse (max 50%)", 0.50, FMT_PCT, ""),
     ("Spouse_Inc", "Spouse's other taxable income (today's $)", 25000, FMT_CUR,
      "Used only to price the extra tax the spouse pays on split income."),
-    ("SECTION", "Withdrawal Priority (1 = drawn first)"),
-    ("Pri_Corp", "Corporate CDA / dividends", 1, FMT_INT, "Each bucket needs a unique rank 1-4."),
-    ("Pri_NR", "Non-registered", 2, FMT_INT, ""),
-    ("Pri_RRSP", "RRSP / RRIF (above the minimum)", 3, FMT_INT, ""),
-    ("Pri_TFSA", "TFSA", 4, FMT_INT, "Last by default to preserve tax-free compounding."),
+    ("SECTION", "Custom Priority Order (1 = drawn first; used by the Custom strategy)"),
+    ("Pri_CDA", "Corporate CDA (tax-free capital dividends)", 1, FMT_INT, "Each bucket needs a unique rank 1-5."),
+    ("Pri_Div", "Corporate taxable dividends", 2, FMT_INT, ""),
+    ("Pri_NR", "Non-registered", 3, FMT_INT, ""),
+    ("Pri_RRSP", "RRSP / RRIF (above the minimum)", 4, FMT_INT, ""),
+    ("Pri_TFSA", "TFSA", 5, FMT_INT, ""),
 ]
+DEFAULTS = {i[0]: i[2] for i in INPUTS if i[0] != "SECTION"}
+
+# Fixed priority orders for the two preset strategies (1 = drawn first).
+#                 NR  CDA DIV RRSP TFSA
+STANDARD_ORDER = (1, 2, 3, 4, 5)     # Non-reg -> Corp (CDA, then dividends) -> RRSP/RRIF -> TFSA last
+MELTDOWN_ORDER = (1, 2, 4, 3, 5)     # Non-reg -> CDA -> RRSP/RRIF -> taxable dividends -> TFSA last
 
 # --------------------------------------------------------------------------------------
 # 2. Tax constants (Tax_Rates_2026). (key, label, value, format, source/note)
@@ -186,7 +223,7 @@ TAX_CONSTS = [
     ("Fed_DTC_N", "Federal DTC - non-eligible (of grossed-up)", 0.090301, FMT_PCT4, ""),
     ("BC_DTC_E", "BC DTC - eligible (of grossed-up)", 0.12, FMT_PCT4, ""),
     ("BC_DTC_N", "BC DTC - non-eligible (of grossed-up)", 0.0196, FMT_PCT4, ""),
-    ("OAS_Thr", "OAS recovery tax threshold (2026)", 95323, FMT_CUR, "Indexed with CPI. Full clawback ~ $155k (65-74) / ~ $161k (75+)."),
+    ("OAS_Thr", "OAS recovery tax threshold (2026)", 95323, FMT_CUR, "Indexed with CPI. Full clawback ~ $155,320 (65-74) / ~ $161,320 (75+)."),
     ("OAS_Rate", "OAS recovery tax rate", 0.15, FMT_PCT, "Deducted at line 23500, so not taxed twice."),
     ("CG_Incl", "Capital gains inclusion rate", 0.50, FMT_PCT, ""),
     ("CPP_Early", "CPP early reduction per month before 65", 0.006, FMT_PCT4, ""),
@@ -200,20 +237,21 @@ FED_BRACKETS = [(0, 0.14), (58523, 0.205), (117045, 0.26), (181440, 0.29), (2584
 BC_BRACKETS = [(0, 0.056), (50363, 0.077), (100728, 0.105), (115648, 0.1229),
                (140430, 0.147), (190405, 0.168), (265545, 0.205)]
 
-# CRA prescribed RRIF minimums for age 71+ (ITR 7308(4)); under 71 the formula 1/(90-age).
+# CRA prescribed RRIF minimums for age 71+ (Income Tax Regulations 7308(4)); under 71: 1/(90-age).
 RRIF_CRA = {71: .0528, 72: .0540, 73: .0553, 74: .0567, 75: .0582, 76: .0598, 77: .0617,
             78: .0636, 79: .0658, 80: .0682, 81: .0708, 82: .0738, 83: .0771, 84: .0808,
             85: .0851, 86: .0899, 87: .0955, 88: .1021, 89: .1099, 90: .1192, 91: .1306,
             92: .1449, 93: .1634, 94: .1879, 95: .2000}
 
-BUCKETS = [("Pri_Corp", "av_co"), ("Pri_NR", "av_nr"), ("Pri_RRSP", "av_rr"), ("Pri_TFSA", "av_tf")]
 SPEND_CELL = "Dashboard!B11"   # set when the Dashboard inputs are written
-YEARS = 40               # projection rows (age 56 -> 95 with the default current age)
-N_EVAL = 8               # secant evaluations used to solve the after-tax gross-up
+YEARS = 40                     # projection rows (age 56 -> 95 with the default current age)
+N_EVAL = 8                     # secant evaluations used to solve the after-tax gross-up
+ENGINE_SHEETS = ["Calc_Standard", "Calc_Meltdown", "Calc_Custom"]
+BUCKETS = ["nr", "cda", "div", "rr", "tf"]     # order of the rank parameters
 
 
 # ======================================================================================
-# Sheet builders
+# Tax_Rates_2026 and Lists
 # ======================================================================================
 def build_tax_rates(wb):
     ws = wb.create_sheet("Tax_Rates_2026")
@@ -225,10 +263,7 @@ def build_tax_rates(wb):
 
     def bracket_table(top, title, brackets, prefix, note):
         section(ws, top, title, 5)
-        hdr = ["Bracket floor (2026 $)", "Marginal rate", "Rate step (delta)", "Upper limit", "Note"]
-        for j, h in enumerate(hdr, 1):
-            c = ws.cell(row=top + 1, column=j, value=h)
-            c.font, c.fill = F_HEADER, FILL_HEADER
+        header_row(ws, top + 1, ["Bracket floor (2026 $)", "Marginal rate", "Rate step (delta)", "Upper limit", "Note"])
         first = top + 2
         for k, (thr, rate) in enumerate(brackets):
             r = first + k
@@ -243,6 +278,7 @@ def build_tax_rates(wb):
         last = first + len(brackets) - 1
         ws.cell(row=first, column=5, value=note).font = F_NOTE
         set_name(wb, f"tx_{prefix}_Thr", ws.title, f"$A${first}:$A${last}")
+        set_name(wb, f"tx_{prefix}_Rate", ws.title, f"$B${first}:$B${last}")
         set_name(wb, f"tx_{prefix}_dRate", ws.title, f"$C${first}:$C${last}")
         return last
 
@@ -253,9 +289,7 @@ def build_tax_rates(wb):
 
     top = end + 2
     section(ws, top, "Credits, Dividend Tax Credits, Clawbacks & Pension Rules", 5)
-    for j, h in enumerate(["Parameter", "Value", "", "", "Source / note"], 1):
-        c = ws.cell(row=top + 1, column=j, value=h)
-        c.font, c.fill = F_HEADER, FILL_HEADER
+    header_row(ws, top + 1, ["Parameter", "Value", "", "", "Source / note"])
     r = top + 2
     for key, label, val, fmt, note in TAX_CONSTS:
         ws.cell(row=r, column=1, value=label).font = F_BASE
@@ -264,20 +298,33 @@ def build_tax_rates(wb):
         ws.cell(row=r, column=5, value=note).font = F_NOTE
         set_name(wb, f"tx_{key}", ws.title, f"$B${r}")
         r += 1
-    # Federal BPA phase-down band = 4th and 5th federal bracket floors.
-    ws.cell(row=r, column=1, value="Federal BPA phase-down starts (4th bracket floor)").font = F_BASE
-    ws.cell(row=r, column=2, value="=INDEX(tx_Fed_Thr,4)").number_format = FMT_CUR
-    set_name(wb, "tx_Fed_BPA_Lo", ws.title, f"$B${r}")
+    derived = [
+        ("Fed_BPA_Lo", "Federal BPA phase-down starts (4th bracket floor)", "=INDEX(tx_Fed_Thr,4)", FMT_CUR, ""),
+        ("Fed_BPA_Hi", "Federal BPA phase-down ends (5th bracket floor)", "=INDEX(tx_Fed_Thr,5)", FMT_CUR, ""),
+    ]
+    r = write_derived(wb, ws, r, derived)
     r += 1
-    ws.cell(row=r, column=1, value="Federal BPA phase-down ends (5th bracket floor)").font = F_BASE
-    ws.cell(row=r, column=2, value="=INDEX(tx_Fed_Thr,5)").number_format = FMT_CUR
-    set_name(wb, "tx_Fed_BPA_Hi", ws.title, f"$B${r}")
+
+    section(ws, r, "Terminal Estate Tax (deemed disposition at death, top marginal rates)", 5)
+    header_row(ws, r + 1, ["Parameter", "Value", "", "", "How it is derived"])
     r += 2
+    estate = [
+        ("Top_Rate", "Top combined marginal rate (ordinary income)", "=MAX(tx_Fed_Rate)+MAX(tx_BC_Rate)", FMT_PCT2,
+         "33.0% + 20.5% = 53.50%. Applied to any RRSP/RRIF left at death (no spousal rollover assumed)."),
+        ("Estate_CG", "Tax on unrealized capital gains", "=tx_CG_Incl*tx_Top_Rate", FMT_PCT2,
+         "50% inclusion x 53.50% = 26.75% of the gain (non-registered, rental property)."),
+        ("Windup_E", "Top rate on eligible dividends (corp wind-up)",
+         "=(MAX(tx_Fed_Rate)-tx_Fed_DTC_E+MAX(tx_BC_Rate)-tx_BC_DTC_E)*(1+tx_GU_E)", FMT_PCT2,
+         "(top rate - DTC) x 1.38 = 36.54% of the cash dividend."),
+        ("Windup_N", "Top rate on non-eligible dividends (corp wind-up)",
+         "=(MAX(tx_Fed_Rate)-tx_Fed_DTC_N+MAX(tx_BC_Rate)-tx_BC_DTC_N)*(1+tx_GU_N)", FMT_PCT2,
+         "(top rate - DTC) x 1.15 = 48.89%. CDA balance comes out tax-free; TFSA and principal residence are 0%."),
+    ]
+    r = write_derived(wb, ws, r, estate)
+    r += 1
 
     section(ws, r, "RRIF Minimum Withdrawal Factors (applied to Jan 1 balance)", 5)
-    for j, h in enumerate(["Age", "Minimum %", "", "", "Rule"], 1):
-        c = ws.cell(row=r + 1, column=j, value=h)
-        c.font, c.fill = F_HEADER, FILL_HEADER
+    header_row(ws, r + 1, ["Age", "Minimum %", "", "", "Rule"])
     first = r + 2
     for k, age in enumerate(range(50, 96)):
         rr = first + k
@@ -295,13 +342,22 @@ def build_tax_rates(wb):
         c.number_format = '0.00%'
     set_name(wb, "tx_RRIF_Tbl", ws.title, f"$A${first}:$B${first + 45}")
 
-    ws.column_dimensions["A"].width = 50
-    ws.column_dimensions["B"].width = 16
-    ws.column_dimensions["C"].width = 16
-    ws.column_dimensions["D"].width = 14
-    ws.column_dimensions["E"].width = 80
+    for col, w in zip("ABCDE", (50, 16, 16, 14, 90)):
+        ws.column_dimensions[col].width = w
     ws.freeze_panes = "A4"
     return ws
+
+
+def write_derived(wb, ws, r, rows):
+    for key, label, formula, fmt, note in rows:
+        ws.cell(row=r, column=1, value=label).font = F_BASE
+        c = ws.cell(row=r, column=2, value=formula)
+        c.number_format, c.font = fmt, F_BASE
+        if note:
+            ws.cell(row=r, column=5, value=note).font = F_NOTE
+        set_name(wb, f"tx_{key}", ws.title, f"$B${r}")
+        r += 1
+    return r
 
 
 def build_lists(wb):
@@ -319,46 +375,64 @@ def build_lists(wb):
     set_name(wb, "Slider_Step", ws.title, "$C$2")
     ws["C3"] = "=50000+2500*Slider_Step"
     ws["C3"].number_format = FMT_CUR
+    ws["E1"] = "Meltdown ceiling presets"
+    ws["E1"].font = F_BOLD
+    ws["E2"], ws["E3"] = 95323, 115648
+    ws["F2"], ws["F3"] = "OAS clawback threshold", "Top of BC 10.5% bracket"
+    set_name(wb, "Melt_List", ws.title, "$E$2:$E$3")
     ws.column_dimensions["A"].width = 18
     ws.column_dimensions["C"].width = 60
     ws.sheet_state = "hidden"
     return ws
 
 
-def build_dashboard_inputs(wb, ws):
+# ======================================================================================
+# Dashboard inputs
+# ======================================================================================
+def build_dashboard_inputs(wb, ws, values):
     global SPEND_CELL
-    ws["A1"] = "British Columbia Retirement Calculator (2026 tax rules)"
+    ws["A1"] = "British Columbia Retirement & Estate Calculator (2026 tax rules)"
     ws["A1"].font = F_TITLE
     ws["A2"] = ("Blue text on yellow = inputs you can change. Everything else is a live formula. "
-                "See the Instructions tab for the scrollbar option.")
+                "Scenario_Comparison compares all three drawdown strategies.")
     ws["A2"].font = F_NOTE
     row = 4
-    dv_yesno = DataValidation(type="list", formula1='"Yes,No"', allow_blank=False)
-    dv_mode = DataValidation(type="list", formula1='"Real,Nominal"', allow_blank=False)
-    dv_spend = DataValidation(type="list", formula1="Spend_List", allow_blank=False,
-                              promptTitle="Spending target", prompt="Pick $50,000-$300,000 in $2,500 steps",
-                              showInputMessage=True)
-    dv_rank = DataValidation(type="whole", operator="between", formula1="1", formula2="4")
-    dv_cpp = DataValidation(type="whole", operator="between", formula1="60", formula2="70",
-                            error="CPP can start between 60 and 70", showErrorMessage=True)
-    dv_oas = DataValidation(type="whole", operator="between", formula1="65", formula2="70",
-                            error="OAS can start between 65 and 70", showErrorMessage=True)
-    dv_split = DataValidation(type="decimal", operator="between", formula1="0", formula2="0.5",
-                              error="At most 50% of eligible pension income can be split", showErrorMessage=True)
-    for dv in (dv_yesno, dv_mode, dv_spend, dv_rank, dv_cpp, dv_oas, dv_split):
-        ws.add_data_validation(dv)
+    dv = {
+        "yesno": DataValidation(type="list", formula1='"Yes,No"', allow_blank=False),
+        "mode": DataValidation(type="list", formula1='"Real,Nominal"', allow_blank=False),
+        "strategy": DataValidation(type="list", formula1='"' + ",".join(STRATEGIES) + '"', allow_blank=False),
+        "spend": DataValidation(type="list", formula1="Spend_List", allow_blank=False,
+                                promptTitle="Spending target", prompt="Pick $50,000-$300,000 in $2,500 steps",
+                                showInputMessage=True),
+        # showErrorMessage=False: the list offers the two presets but any ceiling may be typed.
+        "melt": DataValidation(type="list", formula1="Melt_List", allow_blank=False, showErrorMessage=False,
+                               promptTitle="Meltdown ceiling", showInputMessage=True,
+                               prompt="95,323 = OAS clawback threshold; 115,648 = BC 10.5% bracket top; or type your own"),
+        "rank": DataValidation(type="whole", operator="between", formula1="1", formula2="5"),
+        "cpp": DataValidation(type="whole", operator="between", formula1="60", formula2="70",
+                              error="CPP can start between 60 and 70", showErrorMessage=True),
+        "oas": DataValidation(type="whole", operator="between", formula1="65", formula2="70",
+                              error="OAS can start between 65 and 70", showErrorMessage=True),
+        "split": DataValidation(type="decimal", operator="between", formula1="0", formula2="0.5",
+                                error="At most 50% of eligible pension income can be split", showErrorMessage=True),
+    }
+    for v in dv.values():
+        ws.add_data_validation(v)
+    which = {"EarlyRRIF": "yesno", "Split": "yesno", "Melt_Defer": "yesno", "DisplayMode": "mode",
+             "Strategy": "strategy", "Spend": "spend", "Melt_Ceiling": "melt", "CPP_Start": "cpp",
+             "OAS_Start": "oas", "SplitPct": "split"}
 
     for item in INPUTS:
         if item[0] == "SECTION":
             section(ws, row, item[1], 3)
             row += 1
             continue
-        key, label, val, fmt, note = item
+        key, label, _default, fmt, note = item
+        val = values[key]
         ws.cell(row=row, column=1, value=label).font = F_BASE
         c = ws.cell(row=row, column=2, value=val)
-        c.font = F_INPUT_BIG if key == "Spend" else F_INPUT
-        c.fill = FILL_INPUT
-        c.border = BOX
+        c.font = F_INPUT_BIG if key in ("Spend", "Melt_Ceiling", "Strategy") else F_INPUT
+        c.fill, c.border = FILL_INPUT, BOX
         c.alignment = Alignment(horizontal="right")
         if fmt:
             c.number_format = fmt
@@ -366,53 +440,65 @@ def build_dashboard_inputs(wb, ws):
             ws.cell(row=row, column=3, value=note).font = F_NOTE
         set_name(wb, f"in_{key}", ws.title, f"$B${row}")
         ref = f"B{row}"
-        if key in ("EarlyRRIF", "Split"):
-            dv_yesno.add(ref)
-        elif key == "DisplayMode":
-            dv_mode.add(ref)
-        elif key == "Spend":
-            dv_spend.add(ref)
-            c.comment = Comment("Step selector: $50,000-$300,000 in $2,500 increments. "
-                                "Optional scrollbar: see Instructions tab.", "Calculator")
+        if key in which:
+            dv[which[key]].add(ref)
         elif key.startswith("Pri_"):
-            dv_rank.add(ref)
-        elif key == "CPP_Start":
-            dv_cpp.add(ref)
-        elif key == "OAS_Start":
-            dv_oas.add(ref)
-        elif key == "SplitPct":
-            dv_split.add(ref)
+            dv["rank"].add(ref)
         if key == "Spend":
             SPEND_CELL = f"Dashboard!B{row}"
+            c.comment = Comment("Step selector: $50,000-$300,000 in $2,500 increments. "
+                                "Optional scrollbar: see Instructions tab.", "Calculator")
         row += 1
 
-    # Priority check
-    ws.cell(row=row, column=1, value="Priority check").font = F_BOLD
+    ws.cell(row=row, column=1, value="Custom priority check").font = F_BOLD
     ws.cell(row=row, column=2,
-            value='=IF(AND(in_Pri_Corp+in_Pri_NR+in_Pri_RRSP+in_Pri_TFSA=10,'
-                  'in_Pri_Corp*in_Pri_NR*in_Pri_RRSP*in_Pri_TFSA=24),"OK","Ranks must be 1,2,3,4 (each once)")')
-    ws.cell(row=row, column=2).font = F_BOLD
+            value='=IF(AND(in_Pri_CDA+in_Pri_Div+in_Pri_NR+in_Pri_RRSP+in_Pri_TFSA=15,'
+                  'in_Pri_CDA*in_Pri_Div*in_Pri_NR*in_Pri_RRSP*in_Pri_TFSA=120),"OK","Ranks must be 1-5, each once")').font = F_BOLD
+    row += 1
+    ws.cell(row=row, column=1, value="Selected strategy # (1-3)").font = F_BASE
+    ws.cell(row=row, column=2, value='=MATCH(in_Strategy,{"Standard","RRSP Meltdown","Custom"},0)').font = F_BASE
+    set_name(wb, "calc_StratIdx", ws.title, f"$B${row}")
     return row + 2
 
 
-# --------------------------------------------------------------------------------------
-# Calc_Engine: column-builder that lets formulas refer to other columns by key.
-# --------------------------------------------------------------------------------------
+# ======================================================================================
+# Engine (one sheet per strategy). Column builder lets formulas refer to columns by key.
+# ======================================================================================
 class Engine:
-    HEAD = 4             # header row
-    FIRST = 5            # first data row
+    PARAM_LABEL_ROW = 2
+    PARAM_ROW = 3
+    GROUP_ROW = 5
+    HEAD = 6
+    FIRST = 7
 
     def __init__(self):
         self.cols = []   # (key, header, group, fmt, first_fn, rest_fn)
+        self._idx = {}
 
     def add(self, key, header, group, fmt, first, rest=None):
+        self._idx[key] = len(self.cols)
         self.cols.append((key, header, group, fmt, first, rest or first))
 
     def letter(self, key):
-        for i, c in enumerate(self.cols):
-            if c[0] == key:
-                return get_column_letter(i + 1)
-        raise KeyError(key)
+        return get_column_letter(self._idx[key] + 1)
+
+
+# Per-sheet parameters (row 3 of each engine sheet). Referenced as absolute cells.
+#   (key, label, formula builder taking the strategy number cell)
+PARAMS = [
+    ("S", "Strategy #", None),
+    ("Sname", "Strategy", '=CHOOSE($A$3,"Standard","RRSP Meltdown","Custom")'),
+    ("cppS", "CPP start", '=IF(AND($A$3=2,in_Melt_Defer="Yes"),70,in_CPP_Start)'),
+    ("oasS", "OAS start", '=IF(AND($A$3=2,in_Melt_Defer="Yes"),70,MAX(65,in_OAS_Start))'),
+    ("convAge", "RRIF conversion age",
+     '=IF($A$3=2,MIN(tx_RRIF_Age,in_Melt_Start),IF(in_EarlyRRIF="Yes",MIN(tx_RRIF_Age,in_RetAge),tx_RRIF_Age))'),
+    ("r_nr", "Rank: Non-reg", f"=CHOOSE($A$3,{STANDARD_ORDER[0]},{MELTDOWN_ORDER[0]},in_Pri_NR)"),
+    ("r_cda", "Rank: CDA", f"=CHOOSE($A$3,{STANDARD_ORDER[1]},{MELTDOWN_ORDER[1]},in_Pri_CDA)"),
+    ("r_div", "Rank: Corp dividends", f"=CHOOSE($A$3,{STANDARD_ORDER[2]},{MELTDOWN_ORDER[2]},in_Pri_Div)"),
+    ("r_rr", "Rank: RRSP/RRIF", f"=CHOOSE($A$3,{STANDARD_ORDER[3]},{MELTDOWN_ORDER[3]},in_Pri_RRSP)"),
+    ("r_tf", "Rank: TFSA", f"=CHOOSE($A$3,{STANDARD_ORDER[4]},{MELTDOWN_ORDER[4]},in_Pri_TFSA)"),
+]
+P = {key: f"${get_column_letter(i + 1)}${Engine.PARAM_ROW}" for i, (key, _l, _f) in enumerate(PARAMS)}
 
 
 def fed_tax_expr(c, ti, e, n, p, age="age", idx="idxF"):
@@ -455,6 +541,8 @@ def define_engine():
     A("year", "Year", "Timeline", FMT_YEAR, lambda c, p: f"=in_StartYear+{c('i')}")
     A("f", "CPI factor (start of yr)", "Timeline", "0.0000", lambda c, p: f"=(1+in_Infl)^{c('i')}")
     A("fe", "CPI factor (end of yr)", "Timeline", "0.0000", lambda c, p: f"={c('f')}*(1+in_Infl)")
+    A("df", "Display deflator (flows)", "Timeline", "0.0000", lambda c, p: f'=IF(in_DisplayMode="Real",{c("f")},1)')
+    A("de", "Display deflator (balances)", "Timeline", "0.0000", lambda c, p: f'=IF(in_DisplayMode="Real",{c("fe")},1)')
     A("idxF", "Federal index", "Timeline", "0.0000",
       lambda c, p: f"=(1+in_Infl)^MAX(0,{c('year')}-tx_TaxYear)")
     A("idxB", "BC index", "Timeline", "0.0000",
@@ -471,12 +559,12 @@ def define_engine():
     A("pr_b", "Home value open", "Opening balances", FMT_CUR, lambda c, p: "=in_PR_Val", lambda c, p: f"={p('pr_e')}")
     A("rp_b", "Rental value open", "Opening balances", FMT_CUR, lambda c, p: "=in_Rent_Val", lambda c, p: f"={p('rp_e')}")
     A("mo_b", "Mortgage open", "Opening balances", FMT_CUR, lambda c, p: "=in_Rent_Mort", lambda c, p: f"={p('mo_e')}")
-    # ---- pensions
+    # ---- pensions (start ages come from the strategy parameters)
     A("cpp", "CPP", "Income", FMT_CUR, lambda c, p: (
-        f"=IF({c('age')}>=in_CPP_Start,in_CPP_Mo*12*(1+(in_CPP_Start-65)*12*"
-        f"IF(in_CPP_Start<65,tx_CPP_Early,tx_CPP_Late))*{c('f')},0)"))
+        f"=IF({c('age')}>={P['cppS']},in_CPP_Mo*12*(1+({P['cppS']}-65)*12*"
+        f"IF({P['cppS']}<65,tx_CPP_Early,tx_CPP_Late))*{c('f')},0)"))
     A("oas", "OAS", "Income", FMT_CUR, lambda c, p: (
-        f"=IF({c('age')}>=MAX(65,in_OAS_Start),in_OAS_Mo*12*(1+MAX(0,in_OAS_Start-65)*12*tx_OAS_Late)*"
+        f"=IF({c('age')}>={P['oasS']},in_OAS_Mo*12*(1+MAX(0,{P['oasS']}-65)*12*tx_OAS_Late)*"
         f"IF({c('age')}>=75,1+tx_OAS_Boost75,1)*{c('f')},0)"))
     # ---- real estate events
     A("sale", "Rental sold this yr", "Real estate", FMT_INT, lambda c, p: (
@@ -492,31 +580,40 @@ def define_engine():
         f"={c('sale')}*MAX(0,{c('sale_px')}-{c('mo_b')})"))
     A("down_cash", "Downsizing cash to non-reg", "Real estate", FMT_CUR, lambda c, p: (
         f"=IF(AND(in_PR_DownAge>0,{c('age')}=in_PR_DownAge),{c('pr_b')}*in_PR_DownPct,0)"))
-    # ---- RRIF minimum & guaranteed cash
-    A("conv", "RRIF status", "RRIF", FMT_INT, lambda c, p: (
-        f'=IF(OR({c("age")}>=tx_RRIF_Age,AND(in_EarlyRRIF="Yes",{c("age")}>=in_RetAge)),1,0)'))
-    A("rrif_min", "RRIF minimum", "RRIF", FMT_CUR, lambda c, p: (
+    # ---- RRIF status, splitting, meltdown
+    A("conv", "RRIF status", "RRIF & meltdown", FMT_INT, lambda c, p: f"=IF({c('age')}>={P['convAge']},1,0)")
+    A("rrif_min", "RRIF minimum", "RRIF & meltdown", FMT_CUR, lambda c, p: (
         f"={c('conv')}*{c('rr_b')}*VLOOKUP(MIN(95,MAX(50,{c('age')})),tx_RRIF_Tbl,2,FALSE)"))
     A("nr_div", "Non-reg dividends", "Income", FMT_CUR, lambda c, p: f"={c('nr_b')}*in_NR_Yield")
+    A("pen_ok", "Pension-credit eligible", "RRIF & meltdown", FMT_INT, lambda c, p: (
+        f"=IF(AND({c('age')}>=65,{c('conv')}=1),1,0)"))
+    A("split_r", "Split %", "RRIF & meltdown", FMT_PCT, lambda c, p: (
+        f'=IF(AND(in_Split="Yes",{c("pen_ok")}=1),MIN(0.5,in_SplitPct),0)'))
+    A("melt_on", "Meltdown active", "RRIF & meltdown", FMT_INT, lambda c, p: (
+        f"=IF(AND({P['S']}=2,{c('age')}>=in_Melt_Start,{c('conv')}=1),1,0)"))
+    A("melt_base", "Net income before RRIF", "RRIF & meltdown", FMT_CUR, lambda c, p: (
+        f"={c('cpp')}+{c('oas')}+{c('rent')}+{c('sale_cg')}+{c('nr_div')}*(1+tx_GU_E)"))
+    A("melt_tgt", "Meltdown RRIF target", "RRIF & meltdown", FMT_CUR, lambda c, p: (
+        f"={c('melt_on')}*MIN({c('rr_b')},MAX(0,(in_Melt_Ceiling*{c('idxF')}-{c('melt_base')})/(1-{c('split_r')})))"))
+    A("rr_base", "Planned RRIF draw (min or meltdown)", "RRIF & meltdown", FMT_CUR, lambda c, p: (
+        f"=MAX({c('rrif_min')},{c('melt_tgt')})"))
+    # ---- guaranteed cash & available buckets
     A("nr_a", "Non-reg available", "Available", FMT_CUR, lambda c, p: (
         f"={c('nr_b')}+{c('sale_cash')}+{c('down_cash')}"))
     A("acb_a", "Non-reg ACB available", "Available", FMT_CUR, lambda c, p: (
         f"={c('acb_b')}+{c('sale_cash')}+{c('down_cash')}"))
     A("G", "Guaranteed cash", "Income", FMT_CUR, lambda c, p: (
-        f"={c('cpp')}+{c('oas')}+{c('rent')}-{c('prin')}+{c('rrif_min')}+{c('nr_div')}"))
-    A("av_co", "Avail: Corp", "Available", FMT_CUR, lambda c, p: (
-        f"=IF(in_Corp_Cap>0,MIN({c('co_b')},in_Corp_Cap*{c('f')}),{c('co_b')})"))
+        f"={c('cpp')}+{c('oas')}+{c('rent')}-{c('prin')}+{c('rr_base')}+{c('nr_div')}"))
     A("av_nr", "Avail: Non-reg", "Available", FMT_CUR, lambda c, p: f"={c('nr_a')}")
-    A("av_rr", "Avail: RRSP above min", "Available", FMT_CUR, lambda c, p: f"={c('rr_b')}-{c('rrif_min')}")
+    A("av_cda", "Avail: CDA", "Available", FMT_CUR, lambda c, p: f"=MIN({c('cda_b')},{c('co_b')})")
+    A("av_div", "Avail: Corp dividends", "Available", FMT_CUR, lambda c, p: (
+        f"=IF(in_Corp_Cap>0,MIN({c('co_b')}-{c('av_cda')},in_Corp_Cap*{c('f')}),{c('co_b')}-{c('av_cda')})"))
+    A("av_rr", "Avail: RRSP above plan", "Available", FMT_CUR, lambda c, p: f"={c('rr_b')}-{c('rr_base')}")
     A("av_tf", "Avail: TFSA", "Available", FMT_CUR, lambda c, p: f"={c('tf_b')}")
     A("av", "Avail: total", "Available", FMT_CUR, lambda c, p: (
-        f"={c('av_co')}+{c('av_nr')}+{c('av_rr')}+{c('av_tf')}"))
+        "=" + "+".join(c("av_" + b) for b in BUCKETS)))
     A("gfrac", "Gain share of NR $", "Available", "0.0000", lambda c, p: (
         f"=IF({c('nr_a')}>0,MAX(0,1-{c('acb_a')}/{c('nr_a')}),0)"))
-    A("pen_ok", "Pension-credit eligible", "Splitting", FMT_INT, lambda c, p: (
-        f"=IF(AND({c('age')}>=65,{c('conv')}=1),1,0)"))
-    A("split_r", "Split %", "Splitting", FMT_PCT, lambda c, p: (
-        f'=IF(AND(in_Split="Yes",{c("pen_ok")}=1),MIN(0.5,in_SplitPct),0)'))
     A("sp_inc", "Spouse other income", "Splitting", FMT_CUR, lambda c, p: f"=in_Spouse_Inc*{c('f')}")
     A("sp_fed0", "Spouse fed tax (no split)", "Splitting", FMT_CUR,
       lambda c, p: fed_tax_expr(c, "sp_inc", None, None, None))
@@ -540,21 +637,22 @@ def define_engine():
                 f"{c('W' + a_)}-{c('g' + a_)}*({c('W' + a_)}-{c('W' + b_)})/({c('g' + a_)}-{c('g' + b_)}))))"))(a_, b_)
         A("W" + s, "Discretionary draw W", g, FMT_CUR, wf)
 
-        def alloc(bucket, avail, s=s):
+        def alloc(bucket, s=s):
             """Fill buckets in priority order: draw = MIN(avail, W - avail of higher-priority buckets)."""
-            return lambda c, p: (f"=MIN({c(avail)},MAX(0,{c('W' + s)}-("
-                                 + "+".join(f"(in_{pk}<in_{bucket})*{c(ak)}" for pk, ak in BUCKETS if pk != bucket)
+            return lambda c, p: (f"=MIN({c('av_' + bucket)},MAX(0,{c('W' + s)}-("
+                                 + "+".join(f"({P['r_' + o]}<{P['r_' + bucket]})*{c('av_' + o)}"
+                                            for o in BUCKETS if o != bucket)
                                  + ")))")
-        A("aC" + s, "Corp draw", g, FMT_CUR, alloc("Pri_Corp", "av_co"))
-        A("aN" + s, "Non-reg draw", g, FMT_CUR, alloc("Pri_NR", "av_nr"))
-        A("aR" + s, "RRSP extra draw", g, FMT_CUR, alloc("Pri_RRSP", "av_rr"))
-        A("aT" + s, "TFSA draw", g, FMT_CUR, alloc("Pri_TFSA", "av_tf"))
-        A("cda" + s, "CDA (tax-free)", g, FMT_CUR, (lambda s: lambda c, p: f"=MIN({c('aC' + s)},{c('cda_b')})")(s))
+        A("aN" + s, "Non-reg draw", g, FMT_CUR, alloc("nr"))
+        A("aC" + s, "CDA draw (tax-free)", g, FMT_CUR, alloc("cda"))
+        A("aD" + s, "Corp dividend draw", g, FMT_CUR, alloc("div"))
+        A("aR" + s, "RRSP extra draw", g, FMT_CUR, alloc("rr"))
+        A("aT" + s, "TFSA draw", g, FMT_CUR, alloc("tf"))
         A("E" + s, "Eligible divs", g, FMT_CUR, (lambda s: lambda c, p: (
-            f"={c('nr_div')}+({c('aC' + s)}-{c('cda' + s)})*in_Corp_Elig"))(s))
+            f"={c('nr_div')}+{c('aD' + s)}*in_Corp_Elig"))(s))
         A("N" + s, "Non-eligible divs", g, FMT_CUR, (lambda s: lambda c, p: (
-            f"=({c('aC' + s)}-{c('cda' + s)})*(1-in_Corp_Elig)"))(s))
-        A("rrif" + s, "RRSP/RRIF total", g, FMT_CUR, (lambda s: lambda c, p: f"={c('rrif_min')}+{c('aR' + s)}")(s))
+            f"={c('aD' + s)}*(1-in_Corp_Elig)"))(s))
+        A("rrif" + s, "RRSP/RRIF total", g, FMT_CUR, (lambda s: lambda c, p: f"={c('rr_base')}+{c('aR' + s)}")(s))
         A("spl" + s, "Split to spouse", g, FMT_CUR, (lambda s: lambda c, p: f"={c('split_r')}*{c('rrif' + s)}")(s))
         A("O" + s, "Ordinary income", g, FMT_CUR, (lambda s: lambda c, p: (
             f"={c('baseO')}+{c('rrif' + s)}-{c('spl' + s)}+{c('aN' + s)}*{c('gfrac')}*tx_CG_Incl"))(s))
@@ -581,6 +679,14 @@ def define_engine():
 
     L = f"_{N_EVAL - 1}"
     # ---- results & closing balances
+    A("corp", "Corp draw (CDA + dividends)", "Results", FMT_CUR, lambda c, p: f"={c('aC' + L)}+{c('aD' + L)}")
+    A("fedX", "Federal tax incl. spouse delta", "Results", FMT_CUR, lambda c, p: (
+        f"={c('fed' + L)}+{c('sfed' + L)}-{c('sp_fed0')}"))
+    A("bcX", "BC tax incl. spouse delta", "Results", FMT_CUR, lambda c, p: (
+        f"={c('bc' + L)}+{c('sbc' + L)}-{c('sp_bc0')}"))
+    A("gti", "Gross taxable income (you + split)", "Results", FMT_CUR, lambda c, p: f"={c('NI' + L)}+{c('spl' + L)}")
+    A("eff", "Effective tax rate", "Results", FMT_PCT, lambda c, p: (
+        f"=IF({c('gti')}>0,{c('tax' + L)}/{c('gti')},0)"))
     A("surplus", "Surplus reinvested", "Results", FMT_CUR, lambda c, p: f"=MAX(0,{c('g' + L)})")
     A("short", "Shortfall", "Results", FMT_CUR, lambda c, p: f"=MAX(0,-{c('g' + L)})")
     A("tf_room", "TFSA room", "Results", FMT_CUR, lambda c, p: f"=in_TFSA_Room*{c('f')}")
@@ -597,8 +703,8 @@ def define_engine():
     A("acb_e", "Non-reg ACB close", "Closing balances", FMT_CUR, lambda c, p: (
         f"=MAX(0,{c('acb_a')}-IF({c('nr_a')}>0,{c('aN' + L)}*{c('acb_a')}/{c('nr_a')},0)+{c('nr_in')})"))
     A("co_e", "Corp close", "Closing balances", FMT_CUR, lambda c, p: (
-        f"=MAX(0,({c('co_b')}-{c('aC' + L)})*(1+in_Corp_Ret))"))
-    A("cda_e", "CDA close", "Closing balances", FMT_CUR, lambda c, p: f"=MAX(0,{c('cda_b')}-{c('cda' + L)})")
+        f"=MAX(0,({c('co_b')}-{c('corp')})*(1+in_Corp_Ret))"))
+    A("cda_e", "CDA close", "Closing balances", FMT_CUR, lambda c, p: f"=MAX(0,{c('cda_b')}-{c('aC' + L)})")
     A("pr_e", "Home value close", "Closing balances", FMT_CUR, lambda c, p: (
         f"=({c('pr_b')}-{c('down_cash')})*(1+in_PR_Appr)"))
     A("rp_e", "Rental value close", "Closing balances", FMT_CUR, lambda c, p: (
@@ -610,22 +716,46 @@ def define_engine():
     A("re", "Real estate equity", "Closing balances", FMT_CUR, lambda c, p: (
         f"={c('pr_e')}+{c('rp_e')}-{c('mo_e')}"))
     A("nw", "Net worth", "Closing balances", FMT_CUR, lambda c, p: f"={c('liq')}+{c('re')}")
-    A("depl", "Depleted age flag", "Closing balances", FMT_INT, lambda c, p: (
-        f"=IF({c('short')}>1,{c('age')},999)"))
+    # ---- terminal estate valuation (death at the end of this year)
+    A("et_rr", "Estate tax: RRSP/RRIF", "Estate", FMT_CUR, lambda c, p: f"={c('rr_e')}*tx_Top_Rate")
+    A("et_nr", "Estate tax: non-reg gains", "Estate", FMT_CUR, lambda c, p: (
+        f"=MAX(0,{c('nr_e')}-{c('acb_e')})*tx_Estate_CG"))
+    A("et_co", "Estate tax: corp wind-up", "Estate", FMT_CUR, lambda c, p: (
+        f"=MAX(0,{c('co_e')}-MIN({c('cda_e')},{c('co_e')}))*(in_Corp_Elig*tx_Windup_E+(1-in_Corp_Elig)*tx_Windup_N)"))
+    A("et_re", "Estate tax: rental gain", "Estate", FMT_CUR, lambda c, p: (
+        f"=IF({c('rp_e')}>0,MAX(0,{c('rp_e')}-in_Rent_ACB)*tx_Estate_CG,0)"))
+    A("et", "Estate tax at death", "Estate", FMT_CUR, lambda c, p: (
+        f"={c('et_rr')}+{c('et_nr')}+{c('et_co')}+{c('et_re')}"))
+    A("estate", "Net after-tax estate", "Estate", FMT_CUR, lambda c, p: f"={c('nw')}-{c('et')}")
+    A("depl", "Depleted age flag", "Estate", FMT_INT, lambda c, p: f"=IF({c('short')}>1,{c('age')},999)")
+    # ---- display-currency copies used by the comparison tab
+    A("estate_d", "Net estate (display $)", "Display", FMT_CUR, lambda c, p: f"={c('estate')}/{c('de')}")
+    A("liq_d", "Liquid (display $)", "Display", FMT_CUR, lambda c, p: f"={c('liq')}/{c('de')}")
+    A("tax_d", "Total tax (display $)", "Display", FMT_CUR, lambda c, p: f"={c('tax' + L)}/{c('df')}")
+    A("cl_d", "OAS clawback (display $)", "Display", FMT_CUR, lambda c, p: f"={c('cl' + L)}/{c('df')}")
+    A("rrif_d", "RRSP/RRIF withdrawn (display $)", "Display", FMT_CUR, lambda c, p: f"={c('rrif' + L)}/{c('df')}")
+    A("short_d", "Shortfall (display $)", "Display", FMT_CUR, lambda c, p: f"={c('short')}/{c('df')}")
     return E
 
 
-def build_engine(wb, E):
-    ws = wb.create_sheet("Calc_Engine")
-    ws["A1"] = "Calculation engine: one row per year (all nominal dollars)"
+def build_engine(wb, E, name, strategy_no):
+    ws = wb.create_sheet(name)
+    ws["A1"] = f"Calculation engine: {STRATEGIES[strategy_no - 1]} (all nominal dollars, one row per year)"
     ws["A1"].font = F_TITLE
-    ws["A2"] = ("W = discretionary withdrawal. 'Solve #1-#8' evaluate after-tax cash at successive guesses of W "
-                "(fixed-point step, then secant steps) so net cash = spending need without circular references.")
-    ws["A2"].font = F_NOTE
+    for j, (key, label, formula) in enumerate(PARAMS, 1):
+        h = ws.cell(row=Engine.PARAM_LABEL_ROW, column=j, value=label)
+        h.font, h.fill = F_HEADER, FILL_HEADER
+        c = ws.cell(row=Engine.PARAM_ROW, column=j, value=strategy_no if formula is None else formula)
+        c.font = F_INPUT if formula is None else F_BOLD
+        c.fill = FILL_KPI
+    ws.cell(row=4, column=1, value=(
+        "Row 3 = this sheet's strategy parameters (A3: 1 Standard, 2 RRSP Meltdown, 3 Custom). "
+        "W = discretionary withdrawal; 'Solve #1-#8' evaluate after-tax cash at successive guesses of W "
+        "(fixed-point step, then secant steps) so net cash = spending need without circular references.")).font = F_NOTE
     last_group = None
     for j, (key, header, group, fmt, first, rest) in enumerate(E.cols, 1):
         if group != last_group:
-            ws.cell(row=3, column=j, value=group).font = F_BOLD
+            ws.cell(row=Engine.GROUP_ROW, column=j, value=group).font = F_BOLD
             last_group = group
         h = ws.cell(row=E.HEAD, column=j, value=header)
         h.font, h.fill = F_HEADER, FILL_HEADER
@@ -641,117 +771,201 @@ def build_engine(wb, E):
             cell.font = F_BASE
     ws.row_dimensions[E.HEAD].height = 42
     ws.freeze_panes = ws.cell(row=E.FIRST, column=4)
+    ws.sheet_properties.tabColor = "A6A6A6"
     return ws
 
 
+# ======================================================================================
+# Projection_Schedule (selected strategy)
+# ======================================================================================
 SCHEDULE = [
-    # (header, engine key or expression builder, is_money, format)
-    ("Age", "age", False, FMT_INT),
-    ("Year", "year", False, FMT_YEAR),
-    ("After-Tax Spending Need", "spend", True, FMT_CUR),
-    ("CPP", "cpp", True, FMT_CUR),
-    ("OAS", "oas", True, FMT_CUR),
-    ("Net Rental Income", "rent", True, FMT_CUR),
-    ("Corporate Dividends/CDA", "aC_L", True, FMT_CUR),
-    ("RRSP/RRIF Withdrawal", "rrif_L", True, FMT_CUR),
-    ("Non-Reg Withdrawal", "aN_L", True, FMT_CUR),
-    ("Non-Reg Dividends", "nr_div", True, FMT_CUR),
-    ("TFSA Withdrawal", "aT_L", True, FMT_CUR),
-    ("Gross Taxable Income", "GTI", True, FMT_CUR),
-    ("Federal Tax", "FEDX", True, FMT_CUR),
-    ("BC Tax", "BCX", True, FMT_CUR),
-    ("OAS Clawback", "cl_L", True, FMT_CUR),
-    ("Total Tax", "tax_L", True, FMT_CUR),
-    ("Effective Tax Rate", "EFF", False, FMT_PCT),
-    ("Surplus / (Shortfall)", "SURP", True, FMT_CUR),
-    ("Total Liquid Portfolio Balance", "liq", True, FMT_CUR),
-    ("Total Real Estate Equity", "re", True, FMT_CUR),
-    ("Combined Net Worth", "nw", True, FMT_CUR),
+    # (header, engine key, kind) kind: "id" = no deflation, "flow", "bal", "pct"
+    ("Age", "age", "id"), ("Year", "year", "id"),
+    ("After-Tax Spending Need", "spend", "flow"), ("CPP", "cpp", "flow"), ("OAS", "oas", "flow"),
+    ("Net Rental Income", "rent", "flow"), ("Corporate Dividends/CDA", "corp", "flow"),
+    ("RRSP/RRIF Withdrawal", "rrif_L", "flow"), ("Non-Reg Withdrawal", "aN_L", "flow"),
+    ("Non-Reg Dividends", "nr_div", "flow"), ("TFSA Withdrawal", "aT_L", "flow"),
+    ("TFSA Contribution (incl. sweep)", "tf_in", "flow"),
+    ("Gross Taxable Income", "gti", "flow"), ("Federal Tax", "fedX", "flow"), ("BC Tax", "bcX", "flow"),
+    ("OAS Clawback", "cl_L", "flow"), ("Total Tax", "tax_L", "flow"), ("Effective Tax Rate", "eff", "pct"),
+    ("Surplus / (Shortfall)", "SURP", "flow"),
+    ("Total Liquid Portfolio Balance", "liq", "bal"), ("Total Real Estate Equity", "re", "bal"),
+    ("Combined Net Worth", "nw", "bal"), ("Estate Tax at Death", "et", "bal"),
+    ("Net After-Tax Estate", "estate", "bal"),
 ]
-# Flow columns are deflated by the start-of-year CPI factor; balances by the end-of-year one.
-BALANCE_KEYS = {"liq", "re", "nw"}
 
 
 def build_schedule(wb, E):
     ws = wb.create_sheet("Projection_Schedule")
     ws["A1"] = "Year-by-Year Projection Schedule"
     ws["A1"].font = F_TITLE
-    ws["A2"] = '="Dollars shown: "&IF(in_DisplayMode="Real","today\'s purchasing power (real)","nominal (future) dollars")&". Balances are end of year."'
+    ws["A2"] = ('="Strategy: "&in_Strategy&".  Dollars shown: "&IF(in_DisplayMode="Real",'
+                '"today\'s purchasing power (real)","nominal (future) dollars")&". Balances and estate are end of year."')
     ws["A2"].font = F_NOTE
     L = f"_{N_EVAL - 1}"
-    ce = "Calc_Engine!"
-    for j, (hdr, key, money, fmt) in enumerate(SCHEDULE, 1):
-        h = ws.cell(row=4, column=j, value=hdr)
-        h.font, h.fill = F_HEADER, FILL_HEADER
-        h.alignment = Alignment(wrap_text=True, vertical="top", horizontal="center")
+    header_row(ws, 4, [h for h, _k, _t in SCHEDULE], height=44)
+    for j, (hdr, key, kind) in enumerate(SCHEDULE, 1):
         ws.column_dimensions[get_column_letter(j)].width = 14
         for k in range(YEARS):
-            r_e = E.FIRST + k
-            r = 5 + k
-            e = lambda kk: f"{ce}{E.letter(kk)}{r_e}"
-            if key == "FEDX":
-                expr = f"{e('fed' + L)}+{e('sfed' + L)}-{e('sp_fed0')}"
-            elif key == "BCX":
-                expr = f"{e('bc' + L)}+{e('sbc' + L)}-{e('sp_bc0')}"
-            elif key == "EFF":
-                expr = f"IF({e('NI' + L)}+{e('spl' + L)}>0,{e('tax' + L)}/({e('NI' + L)}+{e('spl' + L)}),0)"
-            elif key == "GTI":
-                expr = f"{e('NI' + L)}+{e('spl' + L)}"
-            elif key == "SURP":
-                expr = f"{e('surplus')}-{e('short')}"
+            r_e, r = E.FIRST + k, 5 + k
+
+            def pick(kk):
+                refs = ",".join(f"{s}!{E.letter(kk)}{r_e}" for s in ENGINE_SHEETS)
+                return f"CHOOSE(calc_StratIdx,{refs})"
+            if key == "SURP":
+                expr = f"({pick('surplus')}-{pick('short')})"
             else:
-                expr = e(key.replace("_L", L))
-            if money:
-                defl = e("fe") if key in BALANCE_KEYS else e("f")
-                expr = f'({expr})/IF(in_DisplayMode="Real",{defl},1)'
+                expr = pick(key.replace("_L", L))
+            if kind == "flow":
+                expr = f"{expr}/Calc_Standard!{E.letter('df')}{r_e}"
+            elif kind == "bal":
+                expr = f"{expr}/Calc_Standard!{E.letter('de')}{r_e}"
             cell = ws.cell(row=r, column=j, value=f"={expr}")
-            cell.number_format = fmt
-            cell.font = F_LINK if not money and key in ("age", "year") else F_BASE
+            cell.number_format = {"id": FMT_INT, "pct": FMT_PCT}.get(kind, FMT_CUR)
+            cell.font = F_LINK if kind == "id" else F_BASE
             if k % 2:
                 cell.fill = FILL_BAND
-    ws.row_dimensions[4].height = 44
     ws.freeze_panes = "C5"
     return ws
 
 
-def build_dashboard_results(wb, ws, E, start_row):
+# ======================================================================================
+# Scenario_Comparison
+# ======================================================================================
+def build_comparison(wb, E):
+    ws = wb.create_sheet("Scenario_Comparison")
+    ws["A1"] = "Scenario Comparison: Standard Drawdown vs. RRSP Meltdown vs. Custom"
+    ws["A1"].font = F_TITLE
+    ws["A2"] = ('="Same inputs, three drawdown strategies. Dollars: "&IF(in_DisplayMode="Real","today\'s (real)","nominal")'
+                '&". Net after-tax estate = net worth minus tax on RRSP/RRIF (53.5%), unrealized gains, corp wind-up."')
+    ws["A2"].font = F_NOTE
     n0, n1 = E.FIRST, E.FIRST + YEARS - 1
-    col = lambda k: f"Calc_Engine!${E.letter(k)}${n0}:${E.letter(k)}${n1}"
-    ps = lambda letter: f"Projection_Schedule!${letter}$5:${letter}${4 + YEARS}"
-    hdr_idx = {h: get_column_letter(i + 1) for i, (h, *_rest) in enumerate(SCHEDULE)}
-    L = f"_{N_EVAL - 1}"
 
-    r = start_row
-    # Results are placed to the right of the inputs (columns E:F) to keep the chart beside them.
-    r = 4
-    ws.cell(row=r, column=5, value="Key Results").font = F_SECTION
-    for cc in (5, 6):
-        ws.cell(row=r, column=cc).fill = FILL_SECTION
-    results = [
-        ("Projection end age", "=in_CurAge+%d" % (YEARS - 1), FMT_INT),
+    def rng(sheet, key):
+        return f"{sheet}!${E.letter(key)}${n0}:${E.letter(key)}${n1}"
+
+    def cell(sheet, key, k):
+        return f"{sheet}!${E.letter(key)}${n0 + k}"
+
+    L = f"_{N_EVAL - 1}"
+    header_row(ws, 4, ["Metric", "Standard Drawdown", "RRSP Meltdown", "Custom", "Notes"], height=30)
+    metrics = [
+        ("CPP / OAS start ages", lambda s: f'={s}!$C$3&" / "&{s}!$D$3', None, "Meltdown defers both to 70 when enabled."),
+        ("RRSP -> RRIF conversion age", lambda s: f"={s}!$E$3", FMT_INT, ""),
         ("Portfolio depletion age",
-         f'=IF(MIN({col("depl")})=999,"Not depleted by "&(in_CurAge+{YEARS - 1}),MIN({col("depl")}))', FMT_INT),
-        ("Spending target (today's $)", "=in_Spend", FMT_CUR),
-        ("Display mode", "=in_DisplayMode", None),
+         lambda s: f'=IF(MIN({rng(s, "depl")})=999,"Not depleted",MIN({rng(s, "depl")}))', FMT_INT, ""),
+        ("Lifetime taxes paid (incl. OAS clawback)", lambda s: f"=SUM({rng(s, 'tax_d')})", FMT_CUR,
+         "Household income tax + OAS recovery tax + spouse's extra tax on split income."),
+        ("Lifetime OAS clawback", lambda s: f"=SUM({rng(s, 'cl_d')})", FMT_CUR, ""),
+        ("OAS clawback avoided vs. Standard", lambda s: f"=SUM({rng('Calc_Standard', 'cl_d')})-SUM({rng(s, 'cl_d')})",
+         FMT_CUR, "Positive = less clawback than the Standard drawdown."),
+        ("Lifetime RRSP/RRIF withdrawals", lambda s: f"=SUM({rng(s, 'rrif_d')})", FMT_CUR, ""),
+        ("Total spending shortfall", lambda s: f"=SUM({rng(s, 'short_d')})", FMT_CUR, ""),
+        ("Avg effective tax rate (retirement)",
+         lambda s: f"=IFERROR(SUMPRODUCT(({rng(s, 'ret')}=1)*{rng(s, 'tax' + L)})/SUMPRODUCT(({rng(s, 'ret')}=1)*{rng(s, 'gti')}),0)",
+         FMT_PCT, ""),
+        ("RRSP/RRIF left at end (pre-tax)", lambda s: f"={cell(s, 'rr_e', YEARS - 1)}/{cell(s, 'de', YEARS - 1)}", FMT_CUR, ""),
+        ("Liquid portfolio at end", lambda s: f"={cell(s, 'liq_d', YEARS - 1)}", FMT_CUR, ""),
+        ("Combined net worth at end", lambda s: f"={cell(s, 'nw', YEARS - 1)}/{cell(s, 'de', YEARS - 1)}", FMT_CUR, ""),
+        ("Estate tax at death (end)", lambda s: f"={cell(s, 'et', YEARS - 1)}/{cell(s, 'de', YEARS - 1)}", FMT_CUR, ""),
+        ("Net after-tax estate at end", lambda s: f"={cell(s, 'estate_d', YEARS - 1)}", FMT_CUR,
+         "What heirs receive if death occurs at the end of the projection."),
+        ("Net estate gain vs. Standard",
+         lambda s: f"={cell(s, 'estate_d', YEARS - 1)}-{cell('Calc_Standard', 'estate_d', YEARS - 1)}", FMT_CUR, ""),
+    ]
+    for m, (label, fn, fmt, note) in enumerate(metrics):
+        r = 5 + m
+        ws.cell(row=r, column=1, value=label).font = F_BOLD
+        for j, s in enumerate(ENGINE_SHEETS):
+            c = ws.cell(row=r, column=2 + j, value=fn(s))
+            c.font, c.border = F_BASE, BOX
+            c.alignment = Alignment(horizontal="right")
+            if fmt:
+                c.number_format = fmt
+            if m % 2:
+                c.fill = FILL_BAND
+        ws.cell(row=r, column=5, value=note).font = F_NOTE
+    metric_rows = {label: 5 + m for m, (label, *_r) in enumerate(metrics)}
+    set_name(wb, "cmp_Metrics", ws.title, f"$B$5:$D${4 + len(metrics)}")
+
+    top = 6 + len(metrics)
+    section(ws, top, "Net after-tax estate and liquid portfolio by age", 7)
+    header_row(ws, top + 1, ["Age", "Net Estate: Standard", "Net Estate: Meltdown", "Net Estate: Custom",
+                             "Liquid: Standard", "Liquid: Meltdown", "Liquid: Custom"], height=30)
+    first = top + 2
+    for k in range(YEARS):
+        r = first + k
+        ws.cell(row=r, column=1, value=f"={cell('Calc_Standard', 'age', k)}").number_format = FMT_INT
+        for j, s in enumerate(ENGINE_SHEETS):
+            ws.cell(row=r, column=2 + j, value=f"={cell(s, 'estate_d', k)}").number_format = FMT_CUR
+            ws.cell(row=r, column=5 + j, value=f"={cell(s, 'liq_d', k)}").number_format = FMT_CUR
+        for j in range(1, 8):
+            ws.cell(row=r, column=j).font = F_BASE
+
+    chart = LineChart()
+    chart.title = "Net After-Tax Estate by Age"
+    chart.y_axis.title = "Dollars (per display mode)"
+    chart.x_axis.title = "Age"
+    chart.height, chart.width = 10, 22
+    chart.add_data(Reference(ws, min_col=2, max_col=4, min_row=top + 1, max_row=first + YEARS - 1), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=first, max_row=first + YEARS - 1))
+    style_chart(chart, ["2F5597", "C55A11", "00A07A"])
+    ws.add_chart(chart, "G4")
+
+    for col, w in zip("ABCDEFG", (40, 20, 20, 20, 20, 20, 20)):
+        ws.column_dimensions[col].width = w
+    ws.column_dimensions["E"].width = 22
+    ws.freeze_panes = "B5"
+    return metric_rows
+
+
+def style_chart(chart, colors):
+    chart.y_axis.number_format = '$#,##0'
+    for s, col in zip(chart.series, colors):
+        s.graphicalProperties.line.solidFill = col
+        s.graphicalProperties.line.width = 28000
+        s.smooth = False
+    chart.roundedCorners = False
+    chart.legend.position = "b"
+    chart.legend.overlay = False
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.x_axis.tickLblSkip = 2
+
+
+# ======================================================================================
+# Dashboard results + chart
+# ======================================================================================
+def build_dashboard_results(wb, ws, metric_rows):
+    ps = lambda letter: f"Projection_Schedule!${letter}$5:${letter}${4 + YEARS}"
+    col = {h: get_column_letter(i + 1) for i, (h, _k, _t) in enumerate(SCHEDULE)}
+
+    def sel(label):
+        r = metric_rows[label]
+        return f"INDEX(Scenario_Comparison!$B${r}:$D${r},calc_StratIdx)"
+
+    ws.cell(row=4, column=5, value="Key Results (selected strategy)").font = F_SECTION
+    for cc in (5, 6):
+        ws.cell(row=4, column=cc).fill = FILL_SECTION
+    results = [
+        ("Strategy", "=in_Strategy", None),
+        ("Projection end age", f"=in_CurAge+{YEARS - 1}", FMT_INT),
+        ("Portfolio depletion age", f"={sel('Portfolio depletion age')}", FMT_INT),
+        ("CPP / OAS start ages", f"={sel('CPP / OAS start ages')}", None),
         ("Liquid portfolio at retirement",
-         f'=IFERROR(INDEX({ps(hdr_idx["Total Liquid Portfolio Balance"])},MATCH(in_RetAge-1,{ps("A")},0)),'
-         f'INDEX({ps(hdr_idx["Total Liquid Portfolio Balance"])},1))', FMT_CUR),
-        ("Liquid portfolio at end", f'=INDEX({ps(hdr_idx["Total Liquid Portfolio Balance"])},{YEARS})', FMT_CUR),
-        ("Net worth at end", f'=INDEX({ps(hdr_idx["Combined Net Worth"])},{YEARS})', FMT_CUR),
-        ("Lifetime tax incl. OAS clawback (display $)", f'=SUM({ps(hdr_idx["Total Tax"])})', FMT_CUR),
-        ("Lifetime OAS clawback (display $)", f'=SUM({ps(hdr_idx["OAS Clawback"])})', FMT_CUR),
-        ("Avg effective tax rate in retirement",
-         f'=IFERROR(SUMPRODUCT(({col("ret")}=1)*{col("tax" + L)})/'
-         f'SUMPRODUCT(({col("ret")}=1)*({col("NI" + L)}+{col("spl" + L)})),0)', FMT_PCT),
-        ("Total shortfall (display $)",
-         f'=-SUMPRODUCT(({ps(hdr_idx["Surplus / (Shortfall)"])}<0)*{ps(hdr_idx["Surplus / (Shortfall)"])})', FMT_CUR),
-        ("CPP annual at start age (today's $)",
-         "=in_CPP_Mo*12*(1+(in_CPP_Start-65)*12*IF(in_CPP_Start<65,tx_CPP_Early,tx_CPP_Late))", FMT_CUR),
-        ("OAS annual at start age (today's $)",
-         "=in_OAS_Mo*12*(1+MAX(0,in_OAS_Start-65)*12*tx_OAS_Late)", FMT_CUR),
+         f'=IFERROR(INDEX({ps(col["Total Liquid Portfolio Balance"])},MATCH(in_RetAge-1,{ps("A")},0)),'
+         f'INDEX({ps(col["Total Liquid Portfolio Balance"])},1))', FMT_CUR),
+        ("Liquid portfolio at end", f"={sel('Liquid portfolio at end')}", FMT_CUR),
+        ("Net worth at end", f"={sel('Combined net worth at end')}", FMT_CUR),
+        ("Net after-tax estate at end", f"={sel('Net after-tax estate at end')}", FMT_CUR),
+        ("Lifetime taxes incl. OAS clawback", f"={sel('Lifetime taxes paid (incl. OAS clawback)')}", FMT_CUR),
+        ("Lifetime OAS clawback", f"={sel('Lifetime OAS clawback')}", FMT_CUR),
+        ("OAS clawback avoided vs. Standard", f"={sel('OAS clawback avoided vs. Standard')}", FMT_CUR),
+        ("Avg effective tax rate in retirement", f"={sel('Avg effective tax rate (retirement)')}", FMT_PCT),
+        ("Total spending shortfall", f"={sel('Total spending shortfall')}", FMT_CUR),
     ]
     for k, (label, f, fmt) in enumerate(results):
-        rr = r + 1 + k
+        rr = 5 + k
         ws.cell(row=rr, column=5, value=label).font = F_BOLD
         c = ws.cell(row=rr, column=6, value=f)
         c.font, c.fill, c.border = F_BOLD, FILL_KPI, BOX
@@ -759,38 +973,21 @@ def build_dashboard_results(wb, ws, E, start_row):
         if fmt:
             c.number_format = fmt
 
-    # Chart: liquid portfolio & net worth vs age
     sched = wb["Projection_Schedule"]
     chart = LineChart()
-    chart.title = "Liquid Portfolio vs. Combined Net Worth"
+    chart.title = "Liquid Portfolio, Net Worth and Net After-Tax Estate"
     chart.y_axis.title = "Dollars (per display mode)"
     chart.x_axis.title = "Age"
     chart.height, chart.width = 10, 22
-    for h in ("Total Liquid Portfolio Balance", "Combined Net Worth"):
-        ci = SCHEDULE.index(next(s for s in SCHEDULE if s[0] == h)) + 1
-        data = Reference(sched, min_col=ci, min_row=4, max_row=4 + YEARS)
-        chart.add_data(data, titles_from_data=True)
+    for h in ("Total Liquid Portfolio Balance", "Combined Net Worth", "Net After-Tax Estate"):
+        ci = [s[0] for s in SCHEDULE].index(h) + 1
+        chart.add_data(Reference(sched, min_col=ci, min_row=4, max_row=4 + YEARS), titles_from_data=True)
     chart.set_categories(Reference(sched, min_col=1, min_row=5, max_row=4 + YEARS))
-    chart.y_axis.number_format = '$#,##0'
-    chart.y_axis.majorGridlines = chart.y_axis.majorGridlines
-    chart.series[0].graphicalProperties.line.solidFill = "2F5597"
-    chart.series[0].graphicalProperties.line.width = 28000
-    chart.series[1].graphicalProperties.line.solidFill = "C55A11"
-    chart.series[1].graphicalProperties.line.width = 28000
-    chart.roundedCorners = False
-    chart.legend.position = "b"
-    chart.legend.overlay = False
-    chart.x_axis.delete = False
-    chart.y_axis.delete = False
-    chart.x_axis.tickLblSkip = 2
+    style_chart(chart, ["2F5597", "C55A11", "00A07A"])
     ws.add_chart(chart, "E20")
 
-    ws.column_dimensions["A"].width = 50
-    ws.column_dimensions["B"].width = 16
-    ws.column_dimensions["C"].width = 60
-    ws.column_dimensions["D"].width = 3
-    ws.column_dimensions["E"].width = 44
-    ws.column_dimensions["F"].width = 22
+    for colL, w in zip("ABCDEF", (52, 16, 60, 3, 40, 22)):
+        ws.column_dimensions[colL].width = w
     ws.freeze_panes = "A4"
 
 
@@ -825,9 +1022,13 @@ def build_instructions(wb):
         ("How to use this workbook", F_TITLE),
         ("1. Edit only the blue-on-yellow cells on the Dashboard tab. Every other cell is a live formula.", F_BASE),
         ("2. Spending target: choose from the drop-down ($50,000-$300,000 in $2,500 steps), or type any amount.", F_BASE),
-        ("3. Display mode 'Real' shows today's purchasing power; 'Nominal' shows future dollars. The engine always runs in nominal dollars.", F_BASE),
-        ("4. Withdrawal priority: rank the four buckets 1-4. Mandatory RRIF minimums, CPP, OAS, net rent and non-registered dividends are always taken first.", F_BASE),
-        ("5. Projection_Schedule shows the year-by-year results; Calc_Engine shows every intermediate step; Tax_Rates_2026 holds the tax tables.", F_BASE),
+        ("3. Strategy picks what the Dashboard and Projection_Schedule show. Scenario_Comparison always shows all three.", F_BASE),
+        ("   Standard: Non-registered -> Corp (CDA, then dividends) -> RRSP/RRIF (minimums always) -> TFSA last.", F_BASE),
+        ("   RRSP Meltdown: RRIF at 65, CPP/OAS deferred to 70, RRIF draws fill net income up to the ceiling every year;", F_BASE),
+        ("   surplus after-tax cash sweeps into TFSA room, then non-registered.", F_BASE),
+        ("   Custom: your 1-5 ranking of CDA, corporate dividends, non-registered, RRSP/RRIF and TFSA.", F_BASE),
+        ("4. Display mode 'Real' shows today's purchasing power; 'Nominal' shows future dollars. Engines run in nominal dollars.", F_BASE),
+        ("5. To load balances from statements: python parse_statements.py, then python generate_calculator.py --balances data/balances.json", F_BASE),
         ("", F_BASE),
         ("Optional: spending scrollbar (Excel for Windows / Mac)", F_TITLE),
         ("A. No-code: Developer tab > Insert > Form Controls > Scroll Bar. Draw it beside the spending cell.", F_BASE),
@@ -849,9 +1050,10 @@ def build_instructions(wb):
         "Key simplifications (see README.md for the full list):",
         "- Pre-retirement years assume employment income covers living costs; taxes shown then are on investment/pension income only.",
         "- Withdrawals happen at the start of each year; the remaining balance then earns the full year's return.",
+        "- Meltdown ceiling is tested against guaranteed income + RRIF; extra discretionary dividends or gains can push income above it.",
+        "- Estate value assumes death at the end of each year with no spousal rollover, probate or executor costs.",
         "- Corporate investment return is entered net of corporate tax; GRIP/RDTOH balances are not tracked.",
-        "- BC low-income tax reduction, Climate Action credits and the federal Canada Workers Benefit are not modelled.",
-        "- The spouse's own CPP/OAS are not modelled; 'Spouse other income' sets their marginal rate for split income.",
+        "- BC low-income tax reduction and the spouse's own CPP/OAS are not modelled.",
     ]
     for t in notes:
         ws.cell(row=r, column=1, value=t).font = F_NOTE
@@ -860,28 +1062,64 @@ def build_instructions(wb):
     return ws
 
 
-def main(out_path):
+# ======================================================================================
+def load_balances(path):
+    """Read data/balances.json written by parse_statements.py and return input overrides."""
+    data = json.loads(Path(path).read_text())
+    totals = data.get("totals", data)
+    out = {}
+    for k, v in totals.items():
+        if k in DEFAULTS and isinstance(v, (int, float)):
+            out[k] = round(float(v), 2)
+    return out
+
+
+def build_workbook(out_path, overrides=None):
+    values = dict(DEFAULTS)
+    values.update(overrides or {})
     wb = Workbook()
     dash = wb.active
     dash.title = "Dashboard"
     build_tax_rates(wb)
     build_lists(wb)
-    next_row = build_dashboard_inputs(wb, dash)
+    build_dashboard_inputs(wb, dash, values)
     E = define_engine()
-    build_engine(wb, E)
+    for n, name in enumerate(ENGINE_SHEETS, 1):
+        build_engine(wb, E, name, n)
     build_schedule(wb, E)
-    build_dashboard_results(wb, dash, E, next_row)
+    metric_rows = build_comparison(wb, E)
+    build_dashboard_results(wb, dash, metric_rows)
     build_instructions(wb)
-    # Tab order: Dashboard, Projection_Schedule, Tax_Rates_2026, Calc_Engine, Instructions, Lists
-    order = ["Dashboard", "Projection_Schedule", "Tax_Rates_2026", "Calc_Engine", "Instructions", "Lists"]
+    order = ["Dashboard", "Projection_Schedule", "Scenario_Comparison", "Tax_Rates_2026",
+             *ENGINE_SHEETS, "Instructions", "Lists"]
     wb._sheets = [wb[n] for n in order]
     wb.active = 0
-    # Ask Excel to recalculate everything when the file is opened.
-    wb.calculation = CalcProperties(fullCalcOnLoad=True)
+    wb.calculation = CalcProperties(fullCalcOnLoad=True)   # Excel recalculates everything on open
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_path)
-    print(f"Wrote {out_path}")
+    return out_path
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Generate the BC retirement & estate calculator workbook.")
+    ap.add_argument("output", nargs="?", help="output .xlsx path")
+    ap.add_argument("--balances", help="balances JSON from parse_statements.py (e.g. data/balances.json)")
+    args = ap.parse_args(argv)
+    overrides = {}
+    if args.balances:
+        overrides = load_balances(args.balances)
+        print("Using balances from", args.balances)
+        for k, v in overrides.items():
+            print(f"  {k:<14} {v:>16,.2f}")
+    if args.output:
+        out = Path(args.output)
+    elif args.balances:
+        out = HERE / "data" / "bc_retirement_calculator.xlsx"     # git-ignored: personal numbers stay local
+    else:
+        out = HERE / "bc_retirement_calculator.xlsx"
+    build_workbook(out, overrides)
+    print(f"Wrote {out}")
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("bc_retirement_calculator.xlsx")
-    main(out)
+    main()
