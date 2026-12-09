@@ -51,9 +51,16 @@
       <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Drawdown strategy</h2>
         <div class="seg flex" id="stratSeg">
-          <button data-s="1">Standard</button><button data-s="2">RRSP Meltdown</button><button data-s="3">Custom</button>
+          <button data-s="1">Standard</button><button data-s="2">RRSP Meltdown</button><button data-s="3">Custom</button><button data-s="4">Bracket-Fill (OAS Cap)</button>
         </div>
         <p class="text-xs text-slate-500" id="stratNote"></p>
+        <div id="bfBox" class="fld space-y-2 hidden">
+          <div class="flex justify-between text-sm"><label for="sl_bf" class="font-medium">Target annual taxable income ceiling</label><span id="v_bf" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_bf" type="range" min="50000" max="200000" step="1000" value="95000">
+          <div class="flex gap-2"><button type="button" class="btn text-xs" data-bf="95000">$95k (OAS Clawback)</button><button type="button" class="btn text-xs" data-bf="115000">$115k (BC/Fed Bracket)</button></div>
+          <label class="flex items-center gap-2 text-sm"><input id="bf_hold" type="checkbox" checked class="accent-[#1f3864]"> Hold CDA buffer for OAS top-ups</label>
+          <p class="text-xs text-slate-500">2026 dollars, indexed with CPI (the 2026 OAS clawback threshold is $95,323).</p>
+        </div>
         <div id="customBox" class="fld grid grid-cols-5 gap-2 hidden">
           <div><label for="pri_CDA">CDA</label><select id="pri_CDA"></select></div>
           <div><label for="pri_Div">Corp div</label><select id="pri_Div"></select></div>
@@ -300,6 +307,7 @@ const cleanInputs = inp => {       // every numeric default is forced to a finit
 };
 const DEFAULTS = {
   CurAge: 56, RetAge: 65, StartYear: 2026, Infl: 0.022, DisplayMode: "Real", Spend: 120000, Strategy: "Standard",
+  BF_Ceil: 95000, BF_Hold: 1,   // Bracket-Fill: taxable income ceiling (2026 $, indexed) and CDA-buffer toggle
   Melt_Ceiling: 95323, Melt_Start: 65, Melt_Defer: "Yes",
   RRSP_Bal: 950000, RRSP_Ret: 0.06, RRSP_Contrib: 15000, EarlyRRIF: "No",
   TFSA_Bal: 109000, TFSA_Ret: 0.065, TFSA_Room: 7000,
@@ -315,10 +323,11 @@ const DEFAULTS = {
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
 };
-const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom"];
+const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom", "Bracket-Fill (OAS Cap)"];
 const BUCKETS = ["nr", "cda", "div", "rr", "tf"];
 const STANDARD_ORDER = { nr: 1, cda: 2, div: 3, rr: 4, tf: 5 };   // Non-reg -> Corp -> RRSP/RRIF -> TFSA last
 const MELTDOWN_ORDER = { nr: 1, cda: 2, div: 4, rr: 3, tf: 5 };   // Non-reg -> CDA -> RRSP/RRIF -> dividends -> TFSA
+const BRACKET_ORDER = { cda: 1, nr: 2, div: 3, rr: 4, tf: 5 };   // Bracket-Fill top-ups: CDA -> Non-reg -> Corp div / RRSP -> TFSA last
 const YEARS = 40, N_EVAL = 8;
 
 function bracketTax(ti, thr, dRate, idx) {           // = SUMPRODUCT((TI>thr*idx)*(TI-thr*idx)*dRate)
@@ -353,6 +362,7 @@ function strategyParams(I, S) {
     oasS: defer ? 70 : Math.max(65, I.OAS_Start),
     convAge: melt ? Math.min(TAX.RRIF_Age, I.Melt_Start) : (I.EarlyRRIF === "Yes" ? Math.min(TAX.RRIF_Age, I.RetAge) : TAX.RRIF_Age),
     rank: S === 1 ? STANDARD_ORDER : S === 2 ? MELTDOWN_ORDER
+        : S === 4 ? (I.BF_Hold > 0 ? BRACKET_ORDER : STANDARD_ORDER)
         : { nr: I.Pri_NR, cda: I.Pri_CDA, div: I.Pri_Div, rr: I.Pri_RRSP, tf: I.Pri_TFSA },
   };
 }
@@ -465,10 +475,19 @@ function runProjection(inp, S) {
     const penOk = (age >= 65 && conv === 1) ? 1 : 0;
     const splitR = (I.Split === "Yes" && penOk === 1) ? Math.min(0.5, I.SplitPct) : 0;
     const meltOn = (S === 2 && age >= I.Melt_Start && conv === 1) ? 1 : 0;
-    const fd = ret * Math.min(I.Corp_Draw * f, Math.max(0, coA - Math.min(cdaA, coA)));   // target taxable dividend draw (personal tax)
+    const fd0 = ret * Math.min(I.Corp_Draw * f, Math.max(0, coA - Math.min(cdaA, coA)));   // target taxable dividend draw (personal tax)
+    // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
+    // CPP, OAS, rent, RRIF minimums and non-reg yield already use up part of the room. Spending shortfalls are then topped up by the rank order.
+    const gDiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N);
+    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
+    const dAvail = Math.max(0, coA - Math.min(cdaA, coA) - fd0, 0), dCap = I.Corp_Cap > 0 ? Math.max(0, Math.min(dAvail, I.Corp_Cap * f - fd0)) : dAvail;
+    let fillDiv = Math.min(dCap, bfRoom * 0.5 / gDiv);
+    const fillRR = Math.min(Math.max(0, b.rr - rrifMin), (bfRoom - fillDiv * gDiv) / Math.max(1e-9, 1 - splitR));
+    fillDiv = Math.min(dCap, fillDiv + Math.max(0, bfRoom - fillDiv * gDiv - fillRR * (1 - splitR)) / gDiv);   // any room RRSP cannot use goes to dividends
+    const fd = fd0 + fillDiv;
     const meltBase = cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
     const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
-    const rrBase = Math.max(rrifMin, meltTgt);
+    const rrBase = Math.max(rrifMin, meltTgt) + fillRR;
     // guaranteed cash & buckets
     const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
     const G = cpp + oas + rent - prin + rrBase + nrDiv + fd;
@@ -586,8 +605,8 @@ function summarize(rows, stdRows) {
   };
 }
 function runAll(inp) {
-  const std = runProjection(inp, 1), melt = runProjection(inp, 2), cust = runProjection(inp, 3);
-  return { rows: [std, melt, cust], sums: [summarize(std, std), summarize(melt, std), summarize(cust, std)] };
+  const std = runProjection(inp, 1), melt = runProjection(inp, 2), cust = runProjection(inp, 3), bf = runProjection(inp, 4);
+  return { rows: [std, melt, cust, bf], sums: [summarize(std, std), summarize(melt, std), summarize(cust, std), summarize(bf, std)] };
 }
 // ============================= ENGINE-END =============================
 if (typeof module !== "undefined") module.exports = { runProjection, runAll, summarize, DEFAULTS, TAX };
@@ -958,6 +977,7 @@ const STRAT_NOTES = {
   1: "Mandatory RRIF minimums first, then Non-registered, Corporate CDA and dividends, RRSP/RRIF, and TFSA last.",
   2: "RRIF at the meltdown start age, CPP/OAS deferred to 70, RRIF draws fill income up to the ceiling every year. Surplus after-tax cash sweeps into TFSA room, then Non-registered.",
   3: "Your own 1 to 5 drawdown order. Mandatory RRIF minimums are always taken first.",
+  4: "Before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP (after CPP, OAS, rent and RRIF minimums). Spending still uncovered comes from CDA, then Non-registered, then dividends / RRSP, with TFSA last.",
 };
 
 // ---------- All-inputs panel ----------
@@ -1006,6 +1026,7 @@ function pushStateToControls() {
   $("sl_cpp").value = num(state.CPP_Start, 65); $("sl_oas").value = num(state.OAS_Start, 65);
   $("tg_real").checked = state.DisplayMode === "Real"; $("tg_split").checked = state.Split === "Yes";
   $("tg_defer").checked = state.Melt_Defer === "Yes";
+  $("sl_bf").value = num(state.BF_Ceil, DEFAULTS.BF_Ceil); $("bf_hold").checked = num(state.BF_Hold, 1) > 0;
   $("wl_On").checked = num(state.WL_On, 1) > 0; $("wl_Scale").value = state.WL_Scale === "Conservative" ? "Conservative" : "Current";
   for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).value = state["Pri_" + k];
 }
@@ -1014,6 +1035,7 @@ function readControls() {
   state.Infl = num($("sl_infl").value, DEFAULTS.Infl * 100) / 100; state.CPP_Start = num($("sl_cpp").value, DEFAULTS.CPP_Start); state.OAS_Start = num($("sl_oas").value, DEFAULTS.OAS_Start);
   state.Split = $("tg_split").checked ? "Yes" : "No"; state.DisplayMode = $("tg_real").checked ? "Real" : "Nominal";
   state.Melt_Defer = $("tg_defer").checked ? "Yes" : "No";
+  state.BF_Ceil = num($("sl_bf").value, DEFAULTS.BF_Ceil); state.BF_Hold = $("bf_hold").checked ? 1 : 0;
   state.WL_On = $("wl_On").checked ? 1 : 0; state.WL_Scale = $("wl_Scale").value;
   for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) state["Pri_" + k] = num($("pri_" + k).value, DEFAULTS["Pri_" + k]);
 }
@@ -1046,6 +1068,7 @@ function render() {
   document.querySelectorAll("#stratSeg button").forEach(b => b.classList.toggle("on", +b.dataset.s === S));
   $("stratNote").textContent = STRAT_NOTES[S];
   $("customBox").classList.toggle("hidden", S !== 3);
+  $("bfBox").classList.toggle("hidden", S !== 4); $("v_bf").textContent = fmt$(state.BF_Ceil);
   const ranks = ["CDA", "Div", "NR", "RRSP", "TFSA"].map(k => state["Pri_" + k]);
   $("priWarn").classList.toggle("hidden", new Set(ranks).size === 5);
 
@@ -1092,7 +1115,7 @@ function render() {
     { label: "Net after-tax estate", data: rows.map(r => db(r, r.estate)), borderColor: css("--s3"), borderDash: [6, 4] },
   ]);
   lineChart("chStrat", ages, STRATEGIES.map((name, k) => ({
-    label: name, data: all.rows[k].map(r => db(r, r.estate)), borderColor: css(["--s1", "--s2", "--s3"][k]), borderWidth: k + 1 === S ? 3 : 2,
+    label: name, data: all.rows[k].map(r => db(r, r.estate)), borderColor: css(["--s1", "--s2", "--s3", "--s4"][k]), borderWidth: k + 1 === S ? 3 : 2,
   })));
   const metricRows = [
     ["CPP / OAS start", k => { const p = k === 1 && state.Melt_Defer === "Yes" ? [70, 70] : [state.CPP_Start, state.OAS_Start]; return p.join(" / "); }],
@@ -1529,9 +1552,10 @@ buildAdvanced();
 pushStateToControls();
 document.querySelectorAll("#stratSeg button").forEach(b => b.addEventListener("click", () => { state.Strategy = STRATEGIES[+b.dataset.s - 1]; render(); }));
 document.querySelectorAll("[data-melt]").forEach(b => b.addEventListener("click", () => { $("sl_melt").value = b.dataset.melt; readControls(); render(); }));
-for (const id of ["sl_spend", "sl_melt", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => { readControls(); render(); });
+document.querySelectorAll("[data-bf]").forEach(b => b.addEventListener("click", () => { $("sl_bf").value = b.dataset.bf; readControls(); render(); }));
+for (const id of ["sl_spend", "sl_melt", "sl_bf", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => { readControls(); render(); });
 $("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(); render(); });
-for (const id of ["wl_On", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
+for (const id of ["bf_hold", "wl_On", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
 refreshScenarioList();
 setupCollapsible();
 render();
