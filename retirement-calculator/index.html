@@ -321,6 +321,7 @@ const DEFAULTS = {
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
   WL_On: 1, WL_CSV: 243177.23, WL_DB: 2214530, WL_ACB: 341437, WL_Base: 29999.99, WL_EDO: 20000, WL_EDOStop: 65, WL_Offset: 65, WL_Scale: "Current",
+  Corp_ShareACB: 0,   // adjusted cost base / PUC of the corporate shares (terminal capital gain = share FMV less this)
   WL_GPay: 0.0575, WL_GPost: 0.0425, WL_Loan: 0, WL_Pol: "300387553",   // Equitable Equimax Estate Builder, Nov 26 2026 baseline; growth while paying / after offset; policy-loan drawdown toggle
   Tx_Bal: 0, Tx_Ret: 0.04,   // tax-free / estate pool (whole life CSV); filled from the Other Accounts list
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
@@ -576,13 +577,22 @@ function runProjection(inp, S) {
     const etCo = etCoDiv + cgTax;
     const etRe = pe.reduce((t, p) => t + (p.rp > 0 ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);
     const et = etRr + etNr + etCo + etRe;
+    // Second-death waterfall with post-mortem planning (pipeline / s. 164(6)): the corporate shares are valued with the policy at CSV (ITA 70(5.3)),
+    // gains are taxed at 26.75%, and the death benefit above the ACB is extractable tax-free through the CDA. Unplanned = wind-up as taxable dividends.
+    const wlNetDb = wlOn ? Math.max(0, e.wd - e.wl) : 0, wlNetCsv = wlOn ? Math.max(0, e.wc - e.wl) : 0;
+    const corpRet = Math.max(0, e.co + e.cw + reC), shareFmv = corpRet + wlNetCsv;
+    const tCorpCg = Math.max(0, shareFmv - (I.Corp_ShareACB || 0)) * TAX.Estate_CG;
+    const tGross = e.rr + e.tf + e.nr + e.tx + (e.pr + e.rp - e.mo) + corpRet + wlNetDb;
+    const tTax = etRr + etNr + etRe + tCorpCg;
+    const term = { gross: tGross, rrif: etRr, persCg: etNr + etRe, corpCg: tCorpCg, tax: tTax, shareFmv, wlCsv: wlNetCsv, wlDb: wlNetDb,
+      cda: wlOn ? Math.max(0, wlNetDb - e.wa) : 0, net: tGross - tTax, unplannedDiv: Math.max(0, corpRet - e.cda) * TAX.Windup_N };
     rows.push({
       age, year, f, fe, df, de, ret, spend, cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
       nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
       corpTax: crent * TAX.Corp_Pass + cGtax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
-      gross: G + R.W, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
+      gross: G + R.W, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       end: e,
     });
     b = e;
@@ -990,7 +1000,7 @@ const ADV = [
   ["TFSA_Ret", "TFSA return", "%"], ["TFSA_Room", "TFSA room / yr", "$"],
   ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
   ["Corp_Ret", "Corp after-tax return", "%"],
-  ["WL_GPay", "WL policy growth while paying", "%"], ["WL_GPost", "WL policy growth after offset", "%"], ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
+  ["Corp_ShareACB", "Corporate share ACB / PUC (terminal gain base)", "$"], ["WL_GPay", "WL policy growth while paying", "%"], ["WL_GPost", "WL policy growth after offset", "%"], ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
   ["PR_Val", "Home value (net of mortgage)", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
   ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
@@ -1106,11 +1116,22 @@ function render() {
     ["Avg tax rate in retirement", pct(sm.avgEff)],
     ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-700" : ""],
   ];
+  const T = lastRow.term, de = lastRow.de, k$ = v => fmt$(v / de);
+  const estateCard = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-emerald-700">
+    <div class="text-xs text-slate-500">Final Estate / Net Worth at second death (age ${lastRow.age}), with post-mortem planning</div>
+    <table class="w-full text-sm num mt-1"><tbody>
+      <tr><td>1. Gross Estate Value (incl. WL Death Benefit ${k$(T.wlDb)})</td><td class="text-right font-semibold">${k$(T.gross)}</td></tr>
+      <tr><td>2. Less: Terminal Deemed Disposition Tax <span class="text-xs text-slate-500">(RRIF ${k$(T.rrif)} · personal / real estate gains ${k$(T.persCg)} · corporate share gains ${k$(T.corpCg)})</span></td><td class="text-right font-semibold text-red-700">-${k$(T.tax)}</td></tr>
+      <tr><td>3. Memo: Tax-Free Corporate Extraction via WL CDA (0% dividend tax) <span class="text-xs text-slate-500">(death benefit less ACB ${k$(lastRow.wlAcb)}; saves ${k$(T.cda * TAX.Windup_N)} of ~48.89% dividend tax)</span></td><td class="text-right font-semibold text-emerald-700">${k$(T.cda)}</td></tr>
+      <tr class="border-t"><td class="font-semibold">4. Net After-Tax Estate to Heirs</td><td class="text-right font-bold text-[#1f3864]">${k$(T.net)}</td></tr>
+    </tbody></table>
+    <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about ${k$(T.unplannedDiv)} (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
+    <p class="text-xs text-slate-500 mt-1">Under ITA s. 70(5.3) only the policy's cash surrender value (${k$(T.wlCsv)}), not the death benefit, is included in the corporate share value on the terminal return. A post-mortem pipeline / ITA s. 164(6) loss carryback with a CPA is needed within the Graduated Rate Estate window (first 3 taxation years) to avoid double taxation.</p></div>`;
   const nw0 = startingNW(state);
   const combined = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#1f3864]"><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
     <div class="text-2xl font-bold num text-[#1f3864]">${fmt$(nw0.total)}</div>
     <div class="text-xs text-slate-600 num">Personal ${fmt$(nw0.pers)} + Corporate ${fmt$(nw0.corp)} · Liquid ${fmt$(nw0.liquid)} · Real estate net equity ${fmt$(nw0.re)}${nw0.other ? ` · Other (whole life CSV) ${fmt$(nw0.other)}` : ""}</div></div>`;
-  $("kpis").innerHTML = combined + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || "text-slate-800"}">${v}</div></div>`).join("");
+  $("kpis").innerHTML = combined + estateCard + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || "text-slate-800"}">${v}</div></div>`).join("");
 
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
