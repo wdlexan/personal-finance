@@ -31,7 +31,17 @@
   table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
-  .csvOnly { display: none; }   /* in the CSV download only */
+  .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
+  table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
+  table.sched thead tr.grp th.core { background: #1f3864; border-left: 0; }
+  table.sched thead tr.grp + tr th { top: 24px; }
+  table.sched .grpbtn { background: transparent; border: 0; color: #fff; font-weight: 700; cursor: pointer; padding: 0 4px; }
+  table.sched.compact td, table.sched.compact th { padding: 2px 4px; font-size: 11px; }
+  table.sched .stk { position: sticky; z-index: 2; background: #fff; }
+  table.sched th.stk { z-index: 4; background: #1f3864; }
+  table.sched tr:nth-child(even) td.stk { background: #f5f7fa; } table.sched tr.depleted td.stk { background: #fdecec; }
+  .chip { border: 1px solid #cbd5e1; border-radius: 999px; padding: 2px 10px; background: #fff; font-weight: 600; color: #475569; cursor: pointer; }
+  .chip.on { background: #1f3864; border-color: #1f3864; color: #fff; }
   .text-red-600 { color: #DC2626; } .text-slate-400 { color: #94a3b8; } .font-medium { font-weight: 500; }
   table.mini td, table.mini th { padding: 4px 8px; font-size: 12px; text-align: right; white-space: nowrap; }
   table.mini th:first-child, table.mini td:first-child { text-align: left; }
@@ -251,8 +261,9 @@
 
       <section class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule <span class="text-sm font-normal text-slate-500" id="schedNote"></span> <button id="popSched" data-nocollapse type="button" class="btn text-xs ml-2">Open in New Window ↗</button></h2>
+        <div id="schedBar" class="flex flex-wrap items-center gap-2 mb-2 text-xs"></div>
         <div class="overflow-auto max-h-[28rem] border rounded-lg">
-          <table class="sched num w-full"><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+          <table id="schedTbl" class="sched num w-full"><thead id="thead"></thead><tbody id="tbody"></tbody></table>
         </div>
         <p class="text-xs text-slate-500 mt-2">Total gross income = all pre-tax cash received (CPP, OAS, rent, RRIF, dividends and withdrawals). Personal tax is federal + BC (including spouse tax on split income); OAS clawback is shown separately. Corporate tax is paid inside the corporation on rental income and property gains (the 50.67% passive rate, before RDTOH refunds); tax on portfolio returns is already inside the after-tax corporate return. Effective tax % = total tax paid / total gross income.</p>
       </section>
@@ -1076,6 +1087,24 @@ function lineChart(id, labels, datasets) {
       plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: axisX(), y: axisY() } } });
 }
 
+// ---------- Schedule column groups ----------
+const GROUP_LABEL = { inc: "Income & Drawdowns", tax: "Tax Breakdown", wl: "Whole Life", bal: "Account Balances" };
+const VIEW_KEY = "bcRetirementCalc.schedView.v1";
+const schedView = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch { /* ignore */ }
+  return { groups: Object.assign({ inc: true, tax: true, wl: true, bal: true }, v && v.groups), compact: !!(v && v.compact) }; })();
+function setSchedView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(schedView)); } catch { /* storage blocked */ } render(); }
+$("schedBar").addEventListener("click", e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.chip) schedView.groups[t.dataset.chip] = schedView.groups[t.dataset.chip] === false;
+  else if ("expand" in t.dataset) Object.keys(GROUP_LABEL).forEach(g => { schedView.groups[g] = true; });
+  else if ("fit" in t.dataset) {
+    schedView.compact = !schedView.compact;
+    for (const g of Object.keys(GROUP_LABEL)) schedView.groups[g] = schedView.compact ? g === "wl" : true;   // Fit: only core + Whole Life stay open
+  } else return;
+  setSchedView();
+});
+$("thead").addEventListener("click", e => { const b = e.target.closest("[data-grp]"); if (b) { schedView.groups[b.dataset.grp] = false; setSchedView(); } });
+
 // ---------- Render ----------
 let last = null;
 function render() {
@@ -1178,7 +1207,7 @@ function render() {
 
   // Schedule table
   const cols = [
-    ["Age", r => r.age, "i"], ["Year", r => r.year, "i"],
+    ["Year", r => r.year, "i"], ["Age", r => r.age, "i"],
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Effective tax %", r => (r.gross > 0 ? (r.tax + r.corpTax) / r.gross : 0), "%"], ["Ending net worth", r => db(r, r.nw)],
@@ -1189,11 +1218,25 @@ function render() {
     ["Federal tax", r => d(r, r.fedTax)], ["BC tax", r => d(r, r.bcTax)], ["Surplus/(short)", r => d(r, r.surplus - r.short)], ["Liquid", r => db(r, r.liq)],
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
-  $("thead").innerHTML = "<tr>" + cols.map(c => `<th${c[3] ? ' class="csvOnly"' : ""}>${c[0]}</th>`).join("") + "</tr>";
-  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h]) => {
+  const GRP = { inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
+    tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
+    wl: ["WL Prem", "WL CSV", "WL Estate (CDA)"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
+  const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
+  const gv = schedView.groups, hid = n => { const g = grpOf(n); return g !== "core" && gv[g] === false; };
+  $("schedTbl").classList.toggle("compact", !!schedView.compact);
+  // group header row: consecutive columns of one group share a header cell with a collapse icon
+  const runs = []; cols.forEach(c => { if (c[3]) return; const g = grpOf(c[0]), last = runs[runs.length - 1];
+    if (last && last.g === g) last.n.push(c[0]); else runs.push({ g, n: [c[0]] }); });
+  const grpTh = runs.map(r => r.g === "core" ? `<th class="core" colspan="${r.n.length}"></th>`
+    : gv[r.g] === false ? "" : `<th colspan="${r.n.length}">${GROUP_LABEL[r.g]} <button type="button" class="grpbtn" data-grp="${r.g}" aria-label="Collapse ${GROUP_LABEL[r.g]}">&minus;</button></th>`).join("");
+  const stk = k => k === 0 ? ' stk" style="left:0;min-width:44px' : k === 1 ? ' stk" style="left:44px;min-width:36px' : "";
+  $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}">${c[0]}</th>`).join("") + "</tr>";
+  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
-    return `<td class="${[h ? "csvOnly" : "", cc].filter(Boolean).join(" ")}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
+    return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>").join("");
+  $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><span class="text-slate-400">|</span>` +
+    Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("");
   publishSchedule();
 
   if (cmpOpen) renderCompare();
@@ -1553,7 +1596,7 @@ button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12
 table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;width:100%}
 th{position:sticky;top:46px;background:#1f3864;color:#fff;font-weight:600}
 td,th{padding:4px 8px;white-space:nowrap;text-align:right;font-size:12px}
-tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly{display:none}.text-red-600{color:#DC2626}.text-slate-400{color:#94a3b8}.font-medium{font-weight:500}
+tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly,tr.grp{display:none}.text-red-600{color:#DC2626}.text-slate-400{color:#94a3b8}.font-medium{font-weight:500}
 @media print{.bar{display:none}th{position:static}@page{size:landscape;margin:8mm}td,th{font-size:8px;padding:2px 4px}th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body><div class="bar"><h1>Year-by-year schedule <span id="note"></span></h1><button id="print">Print / Save PDF</button><button id="csv">Download CSV</button><span id="stamp">Waiting for data…</span></div>
 <table id="t"><thead id="h"></thead><tbody id="b"></tbody></table>
@@ -1565,7 +1608,7 @@ function load(){let d;try{d=JSON.parse(localStorage.getItem(KEY)||"null")}catch(
 window.addEventListener("storage",e=>{if(e.key===KEY)load()});
 document.getElementById("print").onclick=()=>window.print();
 document.getElementById("csv").onclick=()=>{const q=s=>'"'+s.replace(/"/g,'""')+'"';
- const rows=[...document.getElementById("t").rows].map(r=>[...r.cells].map(c=>q(c.textContent.trim())).join(",")).join("\\r\\n");
+ const rows=[...document.getElementById("t").rows].filter(r=>!r.classList.contains("grp")).map(r=>[...r.cells].map(c=>q(c.textContent.trim())).join(",")).join("\\r\\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([rows],{type:"text/csv"}));a.download="retirement_schedule.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 load();
 <\/script></body></html>`;
