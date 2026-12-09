@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BC Retirement Calculator (2026 tax rules)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+  :root {
+    --surface: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e6e6e6;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text-primary); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 9999px; background: #dbe4f0; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+  .adv input, .adv select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
+  .adv label { font-size: 12px; color: var(--text-secondary); }
+  table.sched th { position: sticky; top: 0; background: #1f3864; color: #fff; font-weight: 600; }
+  table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
+  table.sched tr:nth-child(even) td { background: #f5f7fa; }
+  table.sched tr.depleted td { background: #fdecec; }
+</style>
+</head>
+<body class="bg-slate-50">
+<div class="max-w-7xl mx-auto px-4 py-6">
+  <header class="mb-6">
+    <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement Calculator</h1>
+    <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, OAS clawback, corporate dividends and pension splitting.
+      Same engine as <code>bc_retirement_calculator.xlsx</code>. Planning estimates only, not tax advice.</p>
+  </header>
+
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- ===================== Controls ===================== -->
+    <aside class="lg:col-span-4 space-y-4">
+      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+        <h2 class="font-semibold text-slate-800">Key levers</h2>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_spend" class="font-medium">Annual after-tax spending (today's $)</label><span id="v_spend" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_spend" type="range" min="50000" max="300000" step="2500" value="120000">
+        </div>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_ret" class="font-medium">Portfolio return</label><span id="v_ret" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_ret" type="range" min="2" max="10" step="0.1" value="6.0">
+          <p class="text-xs text-slate-500 mt-1" id="v_ret_note"></p>
+        </div>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_infl" class="font-medium">Inflation (CPI)</label><span id="v_infl" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_infl" type="range" min="0" max="5" step="0.1" value="2.2">
+        </div>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_cpp" class="font-medium">CPP start age</label><span id="v_cpp" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_cpp" type="range" min="60" max="70" step="1" value="65">
+        </div>
+        <div>
+          <div class="flex justify-between text-sm"><label for="sl_oas" class="font-medium">OAS start age</label><span id="v_oas" class="num font-semibold text-[#1f3864]"></span></div>
+          <input id="sl_oas" type="range" min="60" max="70" step="1" value="65">
+          <p class="text-xs text-slate-500 mt-1">OAS cannot begin before 65; ages 60-64 are treated as 65.</p>
+        </div>
+        <div class="flex flex-wrap gap-4 text-sm pt-1">
+          <label class="flex items-center gap-2"><input id="tg_real" type="checkbox" checked class="accent-[#1f3864]"> Today's dollars (real)</label>
+          <label class="flex items-center gap-2"><input id="tg_split" type="checkbox" checked class="accent-[#1f3864]"> Pension splitting (65+)</label>
+        </div>
+      </section>
+
+      <details class="bg-white rounded-xl shadow-sm p-5 adv">
+        <summary class="font-semibold text-slate-800 cursor-pointer">All inputs (same as the Dashboard tab)</summary>
+        <div id="advGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4"></div>
+      </details>
+    </aside>
+
+    <!-- ===================== Results ===================== -->
+    <main class="lg:col-span-8 space-y-6">
+      <section class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex items-baseline justify-between mb-2">
+          <h2 class="font-semibold text-slate-800">Liquid portfolio vs. combined net worth</h2>
+          <span class="text-xs text-slate-500" id="unitNote"></span>
+        </div>
+        <div class="relative h-72"><canvas id="chBal" aria-label="Line chart of liquid portfolio and net worth by age"></canvas></div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="font-semibold text-slate-800 mb-2">Where each year's cash comes from (before tax)</h2>
+        <div class="relative h-72"><canvas id="chInc" aria-label="Stacked bar chart of income sources by age"></canvas></div>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule</h2>
+        <div class="overflow-auto max-h-[28rem] border rounded-lg">
+          <table class="sched num w-full"><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <footer class="text-xs text-slate-500 mt-8">Assumptions and simplifications are listed in README.md. Federal brackets index with CPI; BC brackets are frozen 2027-2030 and index from 2031.</footer>
+</div>
+
+<script>
+// ============================ ENGINE-START ============================
+// Line-for-line port of the Calc_Engine tab in bc_retirement_calculator.xlsx.
+// Every constant below matches the Tax_Rates_2026 tab.
+const TAX = {
+  TaxYear: 2026, BC_Pause_End: 2030,
+  Fed_Thr: [0, 58523, 117045, 181440, 258482],
+  Fed_Rate: [0.14, 0.205, 0.26, 0.29, 0.33],
+  BC_Thr: [0, 50363, 100728, 115648, 140430, 190405, 265545],
+  BC_Rate: [0.056, 0.077, 0.105, 0.1229, 0.147, 0.168, 0.205],
+  Fed_BPA_Max: 16452, Fed_BPA_Min: 14829, Fed_CR: 0.14,
+  Fed_Age_Amt: 9208, Fed_Age_Thr: 46432, Age_Phase: 0.15, Fed_Pen: 2000,
+  BC_BPA: 13216, BC_CR: 0.056, BC_Age_Amt: 5927, BC_Age_Thr: 44119, BC_Pen: 1000,
+  GU_E: 0.38, GU_N: 0.15, Fed_DTC_E: 0.150198, Fed_DTC_N: 0.090301, BC_DTC_E: 0.12, BC_DTC_N: 0.0196,
+  OAS_Thr: 95323, OAS_Rate: 0.15, CG_Incl: 0.5,
+  CPP_Early: 0.006, CPP_Late: 0.007, OAS_Late: 0.006, OAS_Boost75: 0.10, RRIF_Age: 71,
+  RRIF_CRA: {71:.0528,72:.0540,73:.0553,74:.0567,75:.0582,76:.0598,77:.0617,78:.0636,79:.0658,80:.0682,
+             81:.0708,82:.0738,83:.0771,84:.0808,85:.0851,86:.0899,87:.0955,88:.1021,89:.1099,90:.1192,
+             91:.1306,92:.1449,93:.1634,94:.1879,95:.2000},
+};
+TAX.Fed_BPA_Lo = TAX.Fed_Thr[3]; TAX.Fed_BPA_Hi = TAX.Fed_Thr[4];
+const deltas = r => r.map((v, i) => i === 0 ? v : v - r[i - 1]);
+TAX.Fed_dRate = deltas(TAX.Fed_Rate); TAX.BC_dRate = deltas(TAX.BC_Rate);
+
+const DEFAULTS = {
+  CurAge: 56, RetAge: 65, StartYear: 2026, Infl: 0.022, DisplayMode: "Real", Spend: 120000,
+  RRSP_Bal: 950000, RRSP_Ret: 0.06, RRSP_Contrib: 15000, EarlyRRIF: "No",
+  TFSA_Bal: 109000, TFSA_Ret: 0.065, TFSA_Room: 7000,
+  NR_MV: 400000, NR_ACB: 260000, NR_Yield: 0.025, NR_Appr: 0.035,
+  Corp_Bal: 1500000, Corp_CDA: 150000, Corp_Ret: 0.045, Corp_Elig: 0.40, Corp_Cap: 0,
+  PR_Val: 1600000, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,
+  Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
+  Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
+  CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
+  Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
+  Pri_Corp: 1, Pri_NR: 2, Pri_RRSP: 3, Pri_TFSA: 4,
+};
+const YEARS = 40, N_EVAL = 8;
+
+function bracketTax(ti, thr, dRate, idx) {           // = SUMPRODUCT((TI>thr*idx)*(TI-thr*idx)*dRate)
+  let t = 0;
+  for (let k = 0; k < thr.length; k++) if (ti > thr[k] * idx) t += (ti - thr[k] * idx) * dRate[k];
+  return t;
+}
+function fedTax(ti, e, n, p, age, idx) {
+  const bpa = idx * (TAX.Fed_BPA_Max - (TAX.Fed_BPA_Max - TAX.Fed_BPA_Min) *
+              Math.min(1, Math.max(0, (ti / idx - TAX.Fed_BPA_Lo) / (TAX.Fed_BPA_Hi - TAX.Fed_BPA_Lo))));
+  const ageAmt = age >= 65 ? Math.max(0, TAX.Fed_Age_Amt * idx - TAX.Age_Phase * Math.max(0, ti - TAX.Fed_Age_Thr * idx)) : 0;
+  const pen = age >= 65 ? Math.min(p, TAX.Fed_Pen) : 0;
+  const cred = TAX.Fed_CR * (bpa + ageAmt + pen) + TAX.Fed_DTC_E * e * (1 + TAX.GU_E) + TAX.Fed_DTC_N * n * (1 + TAX.GU_N);
+  return Math.max(0, bracketTax(ti, TAX.Fed_Thr, TAX.Fed_dRate, idx) - cred);
+}
+function bcTax(ti, e, n, p, age, idx) {
+  const ageAmt = age >= 65 ? Math.max(0, TAX.BC_Age_Amt * idx - TAX.Age_Phase * Math.max(0, ti - TAX.BC_Age_Thr * idx)) : 0;
+  const pen = age >= 65 ? Math.min(p, TAX.BC_Pen) : 0;
+  const cred = TAX.BC_CR * (TAX.BC_BPA * idx + ageAmt + pen) + TAX.BC_DTC_E * e * (1 + TAX.GU_E) + TAX.BC_DTC_N * n * (1 + TAX.GU_N);
+  return Math.max(0, bracketTax(ti, TAX.BC_Thr, TAX.BC_dRate, idx) - cred);
+}
+function rrifFactor(age) {
+  const a = Math.min(95, Math.max(50, age));
+  return a < 71 ? 1 / (90 - a) : TAX.RRIF_CRA[a];
+}
+
+function runProjection(inp) {
+  const I = Object.assign({}, DEFAULTS, inp);
+  const rows = [];
+  let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
+            pr: I.PR_Val, rp: I.Rent_Val, mo: I.Rent_Mort };
+  const pri = { co: I.Pri_Corp, nr: I.Pri_NR, rr: I.Pri_RRSP, tf: I.Pri_TFSA };
+  for (let i = 0; i < YEARS; i++) {
+    const age = I.CurAge + i, year = I.StartYear + i;
+    const f = Math.pow(1 + I.Infl, i), fe = f * (1 + I.Infl);
+    const idxF = Math.pow(1 + I.Infl, Math.max(0, year - TAX.TaxYear));
+    const idxB = Math.pow(1 + I.Infl, Math.max(0, year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
+    const ret = age >= I.RetAge ? 1 : 0;
+    const spend = ret * I.Spend * f;
+    const cpp = age >= I.CPP_Start ? I.CPP_Mo * 12 * (1 + (I.CPP_Start - 65) * 12 * (I.CPP_Start < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
+    const oas = age >= Math.max(65, I.OAS_Start) ? I.OAS_Mo * 12 * (1 + Math.max(0, I.OAS_Start - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
+    // real estate events
+    const sale = (I.Rent_SaleAge > 0 && age === I.Rent_SaleAge && b.rp > 0) ? 1 : 0;
+    const holding = b.rp > 0 && sale === 0;
+    const rent = holding ? I.Rent_Net * f : 0;
+    const prin = holding ? Math.min(b.mo, I.Rent_Principal) : 0;
+    const salePx = sale * b.rp * (1 - I.SellCost);
+    const saleCg = sale * TAX.CG_Incl * Math.max(0, salePx - I.Rent_ACB);
+    const saleCash = sale * Math.max(0, salePx - b.mo);
+    const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
+    // RRIF & guaranteed cash
+    const conv = (age >= TAX.RRIF_Age || (I.EarlyRRIF === "Yes" && age >= I.RetAge)) ? 1 : 0;
+    const rrifMin = conv * b.rr * rrifFactor(age);
+    const nrDiv = b.nr * I.NR_Yield;
+    const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
+    const G = cpp + oas + rent - prin + rrifMin + nrDiv;
+    const av = { co: I.Corp_Cap > 0 ? Math.min(b.co, I.Corp_Cap * f) : b.co, nr: nrA, rr: b.rr - rrifMin, tf: b.tf };
+    const avTot = av.co + av.nr + av.rr + av.tf;
+    const gfrac = nrA > 0 ? Math.max(0, 1 - acbA / nrA) : 0;
+    const penOk = (age >= 65 && conv === 1) ? 1 : 0;
+    const splitR = (I.Split === "Yes" && penOk === 1) ? Math.min(0.5, I.SplitPct) : 0;
+    const spInc = I.Spouse_Inc * f;
+    const spFed0 = fedTax(spInc, 0, 0, 0, age, idxF), spBc0 = bcTax(spInc, 0, 0, 0, age, idxB);
+    const baseO = cpp + oas + rent + saleCg;
+
+    const evalW = (W) => {
+      const a = {};
+      for (const k of ["co", "nr", "rr", "tf"]) {
+        let ahead = 0;
+        for (const j of ["co", "nr", "rr", "tf"]) if (j !== k && pri[j] < pri[k]) ahead += av[j];
+        a[k] = Math.min(av[k], Math.max(0, W - ahead));
+      }
+      const cda = Math.min(a.co, b.cda);
+      const E = nrDiv + (a.co - cda) * I.Corp_Elig, N = (a.co - cda) * (1 - I.Corp_Elig);
+      const rrif = rrifMin + a.rr, spl = splitR * rrif;
+      const O = baseO + rrif - spl + a.nr * gfrac * TAX.CG_Incl;
+      const P = penOk * (rrif - spl);
+      const NI = O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N);
+      const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
+      const TI = NI - cl;
+      const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
+      const sTI = spInc + spl;
+      const sfed = fedTax(sTI, 0, 0, spl, age, idxF), sbc = bcTax(sTI, 0, 0, spl, age, idxB);
+      const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
+      return { W, a, cda, E, N, rrif, spl, NI, cl, TI, fed, bc, sfed, sbc, tax, g: G + W - tax - spend };
+    };
+    // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
+    const clamp = w => Math.min(avTot, Math.max(0, w));
+    const ev = [];
+    ev.push(evalW(clamp(spend - G)));
+    ev.push(evalW(clamp(ev[0].W - ev[0].g)));
+    for (let k = 2; k < N_EVAL; k++) {
+      const p1 = ev[k - 1], p2 = ev[k - 2];
+      const w = Math.abs(p1.g - p2.g) < 0.000001 ? p1.W : p1.W - p1.g * (p1.W - p2.W) / (p1.g - p2.g);
+      ev.push(evalW(clamp(w)));
+    }
+    const R = ev[N_EVAL - 1];
+    const surplus = Math.max(0, R.g), short = Math.max(0, -R.g);
+    const tfRoom = I.TFSA_Room * f;
+    const tfIn = ret === 0 ? tfRoom : Math.min(surplus, tfRoom);
+    const nrIn = surplus - (ret === 1 ? tfIn : 0);
+    const e = {
+      rr: Math.max(0, (b.rr - R.rrif + (ret === 0 ? I.RRSP_Contrib : 0)) * (1 + I.RRSP_Ret)),
+      tf: Math.max(0, (b.tf - R.a.tf + tfIn) * (1 + I.TFSA_Ret)),
+      nr: Math.max(0, (nrA - R.a.nr + nrIn) * (1 + I.NR_Appr)),
+      acb: Math.max(0, acbA - (nrA > 0 ? R.a.nr * acbA / nrA : 0) + nrIn),
+      co: Math.max(0, (b.co - R.a.co) * (1 + I.Corp_Ret)),
+      cda: Math.max(0, b.cda - R.cda),
+      pr: (b.pr - downCash) * (1 + I.PR_Appr),
+      rp: sale === 1 ? 0 : b.rp * (1 + I.Rent_Appr),
+      mo: sale === 1 ? 0 : b.mo - prin,
+    };
+    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo;
+    rows.push({
+      age, year, f, fe, ret, spend, cpp, oas, rent, nrDiv, corp: R.a.co, cdaUsed: R.cda, rrif: R.rrif,
+      nrW: R.a.nr, tfW: R.a.tf, gti: R.NI + R.spl, split: R.spl,
+      fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
+      eff: (R.NI + R.spl) > 0 ? R.tax / (R.NI + R.spl) : 0,
+      gross: G + R.W, surplus, short, liq, re, nw: liq + re, depleted: short > 1,
+      rrifMin, saleCg, saleCash, downCash, end: e,
+    });
+    b = e;
+  }
+  return rows;
+}
+// ============================= ENGINE-END =============================
+if (typeof module !== "undefined") module.exports = { runProjection, DEFAULTS, TAX };
+</script>
+
+<script>
+if (typeof document !== "undefined") {
+// ============================ UI ============================
+const $ = id => document.getElementById(id);
+const fmt$ = v => (v < 0 ? "-" : "") + "$" + Math.round(Math.abs(v)).toLocaleString("en-CA");
+const fmtK = v => Math.abs(v) >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : "$" + Math.round(v / 1000) + "k";
+const pct = (v, d = 1) => (v * 100).toFixed(d) + "%";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const state = Object.assign({}, DEFAULTS);
+
+// Advanced inputs: [key, label, type] — type: "$", "%", "int", or a list of options.
+const ADV = [
+  ["CurAge", "Current age", "int"], ["RetAge", "Retirement age", "int"], ["StartYear", "First year", "int"],
+  ["RRSP_Bal", "RRSP balance", "$"], ["RRSP_Ret", "RRSP return", "%"], ["RRSP_Contrib", "RRSP contrib / yr", "$"],
+  ["EarlyRRIF", "Early RRIF at retirement", ["No", "Yes"]],
+  ["TFSA_Bal", "TFSA balance", "$"], ["TFSA_Ret", "TFSA return", "%"], ["TFSA_Room", "TFSA room / yr", "$"],
+  ["NR_MV", "Non-reg market value", "$"], ["NR_ACB", "Non-reg ACB", "$"], ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
+  ["Corp_Bal", "HoldCo balance", "$"], ["Corp_CDA", "CDA balance", "$"], ["Corp_Ret", "Corp after-tax return", "%"],
+  ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp draw cap (0=none)", "$"],
+  ["PR_Val", "Home value", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
+  ["Rent_Val", "Rental value", "$"], ["Rent_ACB", "Rental ACB", "$"], ["Rent_Mort", "Rental mortgage", "$"], ["Rent_Principal", "Principal paid / yr", "$"],
+  ["Rent_Net", "Net rental cash flow", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["Rent_SaleAge", "Rental sale age (0=never)", "int"], ["SellCost", "Selling costs", "%"],
+  ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
+  ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
+  ["Pri_Corp", "Priority: Corp", "int"], ["Pri_NR", "Priority: Non-reg", "int"], ["Pri_RRSP", "Priority: RRSP/RRIF", "int"], ["Pri_TFSA", "Priority: TFSA", "int"],
+];
+function buildAdvanced() {
+  const g = $("advGrid");
+  for (const [k, label, t] of ADV) {
+    const wrap = document.createElement("div");
+    const id = "in_" + k;
+    let field;
+    if (Array.isArray(t)) {
+      field = `<select id="${id}">${t.map(o => `<option>${o}</option>`).join("")}</select>`;
+    } else {
+      field = `<input id="${id}" type="number" step="${t === "%" ? "0.1" : t === "$" ? "1000" : "1"}">`;
+    }
+    wrap.innerHTML = `<label for="${id}">${label}${t === "%" ? " (%)" : ""}</label>${field}`;
+    g.appendChild(wrap);
+    const el = wrap.querySelector(Array.isArray(t) ? "select" : "input");
+    el.addEventListener("input", () => {
+      state[k] = Array.isArray(t) ? el.value : t === "%" ? parseFloat(el.value || 0) / 100 : parseFloat(el.value || 0);
+      if (k === "RRSP_Ret") $("sl_ret").value = (state.RRSP_Ret * 100).toFixed(1);
+      update(false);
+    });
+  }
+}
+function syncAdvanced() {
+  for (const [k, , t] of ADV) {
+    const el = $("in_" + k);
+    if (document.activeElement === el) continue;
+    el.value = t === "%" ? +(state[k] * 100).toFixed(4) : state[k];
+  }
+}
+
+function readSliders() {
+  state.Spend = +$("sl_spend").value;
+  state.Infl = +$("sl_infl").value / 100;
+  state.CPP_Start = +$("sl_cpp").value;
+  state.OAS_Start = Math.max(65, +$("sl_oas").value);
+  state.Split = $("tg_split").checked ? "Yes" : "No";
+  state.DisplayMode = $("tg_real").checked ? "Real" : "Nominal";
+}
+// The return slider moves every account together, keeping the default spreads:
+// RRSP = r, TFSA = r + 0.5%, non-reg appreciation = r - dividend yield, corporate = r - 1.5% (after corp tax).
+function applyReturnSlider() {
+  const r = +$("sl_ret").value / 100;
+  state.RRSP_Ret = r; state.TFSA_Ret = r + 0.005; state.NR_Appr = r - state.NR_Yield; state.Corp_Ret = r - 0.015;
+}
+
+let chBal, chInc;
+function update(fromReturn) {
+  readSliders();
+  if (fromReturn) applyReturnSlider();
+  syncAdvanced();
+  const rows = runProjection(state);
+  const real = state.DisplayMode === "Real";
+  const d = (r, v) => real ? v / r.f : v;        // flows: start-of-year deflator
+  const db = (r, v) => real ? v / r.fe : v;      // balances: end-of-year deflator
+
+  $("v_spend").textContent = fmt$(state.Spend);
+  $("v_ret").textContent = pct(state.RRSP_Ret);
+  $("v_ret_note").textContent = `RRSP ${pct(state.RRSP_Ret)} · TFSA ${pct(state.TFSA_Ret)} · Non-reg ${pct(state.NR_Yield + state.NR_Appr)} · Corp ${pct(state.Corp_Ret)} (after corp tax)`;
+  $("v_infl").textContent = pct(state.Infl);
+  const cppAdj = (state.CPP_Start - 65) * 12 * (state.CPP_Start < 65 ? 0.006 : 0.007);
+  $("v_cpp").textContent = `${state.CPP_Start} (${cppAdj >= 0 ? "+" : ""}${pct(cppAdj)})`;
+  const oasAdj = Math.max(0, state.OAS_Start - 65) * 12 * 0.006;
+  $("v_oas").textContent = `${state.OAS_Start} (+${pct(oasAdj)})`;
+  $("unitNote").textContent = real ? "Today's dollars, end of year" : "Nominal dollars, end of year";
+
+  // KPIs
+  const dep = rows.find(r => r.depleted);
+  const atRet = rows.find(r => r.age === state.RetAge - 1) || rows[0];
+  const last = rows[rows.length - 1];
+  const retRows = rows.filter(r => r.ret);
+  const lifeTax = rows.reduce((s, r) => s + d(r, r.tax), 0);
+  const avgEff = retRows.reduce((s, r) => s + r.tax, 0) / Math.max(1, retRows.reduce((s, r) => s + r.gti, 0));
+  const kpis = [
+    ["Portfolio depletion age", dep ? String(dep.age) : `Not depleted by ${last.age}`, dep ? "text-red-700" : "text-emerald-700"],
+    ["Liquid portfolio at retirement", fmtK(db(atRet, atRet.liq)), ""],
+    [`Net worth at ${last.age}`, fmtK(db(last, last.nw)), ""],
+    ["Avg tax rate in retirement", pct(avgEff), ""],
+    [`Liquid portfolio at ${last.age}`, fmtK(db(last, last.liq)), ""],
+    ["Lifetime tax + clawback", fmtK(lifeTax), ""],
+    ["Lifetime OAS clawback", fmtK(rows.reduce((s, r) => s + d(r, r.claw), 0)), ""],
+    ["Total shortfall", fmtK(rows.reduce((s, r) => s + d(r, r.short), 0)), rows.some(r => r.depleted) ? "text-red-700" : ""],
+  ];
+  $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || "text-slate-800"}">${v}</div></div>`).join("");
+
+  // Charts
+  const ages = rows.map(r => r.age);
+  const balData = [
+    { label: "Liquid portfolio", data: rows.map(r => db(r, r.liq)), borderColor: css("--s1"), backgroundColor: css("--s1") + "22", fill: true },
+    { label: "Combined net worth", data: rows.map(r => db(r, r.nw)), borderColor: css("--s2"), backgroundColor: "transparent", fill: false },
+  ];
+  const tooltipMoney = { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}`, title: c => `Age ${c[0].label}` } };
+  const yMoney = { ticks: { callback: v => fmtK(v), color: css("--text-secondary") }, grid: { color: css("--grid") }, beginAtZero: true };
+  const xAge = { ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true }, grid: { display: false }, title: { display: true, text: "Age", color: css("--text-secondary") } };
+  if (!chBal) {
+    chBal = new Chart($("chBal"), { type: "line", data: { labels: ages, datasets: balData.map(s => ({ ...s, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.15 })) },
+      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
+        plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: css("--text-primary") } }, tooltip: tooltipMoney },
+        scales: { x: xAge, y: yMoney } } });
+  } else {
+    chBal.data.labels = ages; balData.forEach((s, i) => chBal.data.datasets[i].data = s.data); chBal.update();
+  }
+  const incSeries = [
+    ["CPP", r => r.cpp, "--s1"], ["OAS (after clawback)", r => r.oas - r.claw, "--s2"], ["Net rent", r => r.rent, "--s3"],
+    ["Corp dividends / CDA", r => r.corp, "--s4"], ["RRSP / RRIF", r => r.rrif, "--s5"],
+    ["Non-reg (draws + dividends)", r => r.nrW + r.nrDiv, "--s6"], ["TFSA", r => r.tfW, "--s7"],
+  ];
+  const incData = incSeries.map(([label, fn, c]) => ({ label, data: rows.map(r => d(r, fn(r))), backgroundColor: css(c), borderColor: "#fff", borderWidth: { top: 1 }, borderRadius: 2, borderSkipped: false }));
+  const spendLine = { type: "line", label: "After-tax spending need", data: rows.map(r => d(r, r.spend)), borderColor: css("--text-primary"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, fill: false, order: -1 };
+  if (!chInc) {
+    chInc = new Chart($("chInc"), { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
+      options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
+        plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: css("--text-primary") } }, tooltip: tooltipMoney },
+        scales: { x: { ...xAge, stacked: true }, y: { ...yMoney, stacked: true } } } });
+  } else {
+    chInc.data.labels = ages; chInc.data.datasets[0].data = spendLine.data;
+    incData.forEach((s, i) => chInc.data.datasets[i + 1].data = s.data); chInc.update();
+  }
+
+  // Table
+  const cols = [
+    ["Age", r => r.age, "i"], ["Year", r => r.year, "i"], ["Spending need", r => d(r, r.spend)], ["CPP", r => d(r, r.cpp)], ["OAS", r => d(r, r.oas)],
+    ["Net rental", r => d(r, r.rent)], ["Corp div/CDA", r => d(r, r.corp)], ["RRSP/RRIF", r => d(r, r.rrif)], ["Non-reg W", r => d(r, r.nrW)],
+    ["Non-reg div", r => d(r, r.nrDiv)], ["TFSA W", r => d(r, r.tfW)], ["Gross taxable inc", r => d(r, r.gti)], ["Federal tax", r => d(r, r.fedTax)],
+    ["BC tax", r => d(r, r.bcTax)], ["OAS clawback", r => d(r, r.claw)], ["Total tax", r => d(r, r.tax)], ["Eff. rate", r => r.eff, "%"],
+    ["Surplus/(short)", r => d(r, r.surplus - r.short)], ["Liquid", r => db(r, r.liq)], ["RE equity", r => db(r, r.re)], ["Net worth", r => db(r, r.nw)],
+  ];
+  $("thead").innerHTML = "<tr>" + cols.map(c => `<th>${c[0]}</th>`).join("") + "</tr>";
+  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([, fn, t]) => {
+    const v = fn(r); return `<td>${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
+  }).join("") + "</tr>").join("");
+}
+
+buildAdvanced();
+for (const id of ["sl_spend", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => update(false));
+$("sl_ret").addEventListener("input", () => update(true));
+for (const id of ["tg_real", "tg_split"]) $(id).addEventListener("change", () => update(false));
+update(false);
+}
+</script>
+</body>
+</html>
