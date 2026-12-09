@@ -145,6 +145,23 @@
           <div id="cpTot" class="text-xs text-slate-600 num"></div>
           <p class="text-xs text-slate-500">Net rental cash flow is taxed inside the corporation at the BC passive rate (50.67%); 30.67% of it feeds RDTOH. A sale taxes the taxable half of the gain in the corporation and credits the other half to the CDA.</p>
         </div>
+        <details id="wlCard" class="border-t pt-3" open>
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Corporate Whole Life Policy (Equimax #300387553)</summary>
+          <div class="space-y-2 mt-2">
+            <label class="flex items-center gap-2 text-sm"><input id="wl_On" type="checkbox" checked class="accent-[#1f3864]"> Include policy</label>
+            <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+              <div><label for="c_WL_CSV">Starting cash surrender value ($)</label><input id="c_WL_CSV" data-k="WL_CSV" type="number" step="1000"></div>
+              <div><label for="c_WL_DB">Starting death benefit ($)</label><input id="c_WL_DB" data-k="WL_DB" type="number" step="1000"></div>
+              <div><label for="c_WL_ACB">Policy ACB ($)</label><input id="c_WL_ACB" data-k="WL_ACB" type="number" step="1000"></div>
+              <div><label for="c_WL_Base">Base annual premium ($/yr)</label><input id="c_WL_Base" data-k="WL_Base" type="number" step="1000"></div>
+              <div><label for="c_WL_EDO">Excelerator deposit option, EDO ($/yr)</label><input id="c_WL_EDO" data-k="WL_EDO" type="number" step="1000"></div>
+              <div><label for="c_WL_EDOStop">Stop EDO at age</label><input id="c_WL_EDOStop" data-k="WL_EDOStop" type="number" step="1"></div>
+              <div><label for="c_WL_Offset">Premium offset age (0 = none)</label><input id="c_WL_Offset" data-k="WL_Offset" type="number" step="1" placeholder="e.g. 72"></div>
+              <div><label for="wl_Scale">Dividend scale assumption</label><select id="wl_Scale"><option value="Current">Current Scale (~5.8% CSV / ~3.6% DB growth)</option><option value="Conservative">Conservative Scale -1% (~4.9% CSV / ~2.8% DB growth)</option></select></div>
+            </div>
+            <p class="text-xs text-slate-500">Premiums (Base + EDO until the EDO stop age; $0 from the offset age, when dividends fund them) are paid from the corporate portfolio. Cash value counts in corporate net worth and follows the Equitable in-force trajectory. At death the death benefit replaces the cash value, and the part above the ACB credits the CDA (tax-free). The ACB runs down to $0 by age 85.</p>
+          </div>
+        </details>
         <div id="corpNW" class="text-sm border-t pt-3 num"></div>
       </section>
 
@@ -292,6 +309,7 @@ const DEFAULTS = {
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
+  WL_On: 1, WL_CSV: 192275, WL_DB: 2169842, WL_ACB: 165000, WL_Base: 30000, WL_EDO: 20000, WL_EDOStop: 65, WL_Offset: 0, WL_Scale: "Current",
   Tx_Bal: 0, Tx_Ret: 0.04,   // tax-free / estate pool (whole life CSV); filled from the Other Accounts list
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
@@ -369,6 +387,19 @@ function rollupHoldings(I) {
   return O;
 }
 
+// Corporate whole life (Equitable in-force illustration, in policy years): CSV / DB anchors, scaled to the entered starting values.
+const WL_YRS = [0, 10, 15, 20, 28], WL_CSV_A = [192275, 365000, 833000, 1680000, 3160000], WL_DB_A = [2169842, 2520000, 3370000, 4450000, 6200000];
+const WL_TAIL = { csv: 0.058, db: 0.036 }, WL_HAIR = { csv: 1.049 / 1.058, db: 1.028 / 1.036 };   // growth after yr 28; Conservative = -1% scale
+function wlAnchor(A, y, tail) {        // log-linear between anchors, constant tail growth after the last one
+  const n = WL_YRS.length - 1;
+  if (y >= WL_YRS[n]) return A[n] * Math.pow(1 + tail, y - WL_YRS[n]);
+  let k = 0; while (y > WL_YRS[k + 1]) k++;
+  return A[k] * Math.pow(A[k + 1] / A[k], (y - WL_YRS[k]) / (WL_YRS[k + 1] - WL_YRS[k]));
+}
+const wlRefPrem = (I, y) => I.WL_Base + (y < 9 ? I.WL_EDO : 0);                        // reference schedule behind the anchors: base + EDO for 9 years
+const wlContractPrem = (I, age) => I.WL_Base + (age < I.WL_EDOStop ? I.WL_EDO : 0);   // premium credited to the policy
+const wlCashPrem = (I, age) => (I.WL_Offset > 0 && age >= I.WL_Offset) ? 0 : wlContractPrem(I, age);   // out-of-pocket (offset = dividends pay it)
+
 // S = 1 Standard, 2 RRSP Meltdown, 3 Custom. Returns one object per year (nominal dollars).
 function runProjection(inp, S) {
   const I = rollupHoldings(cleanInputs(inp));
@@ -381,9 +412,11 @@ function runProjection(inp, S) {
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
   props.concat(cprops).forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });   // principal paid / yr is split by opening debt
   const acbOn = hasCorpAcb(I);
+  const wlOn = I.WL_On > 0 && (I.WL_CSV > 0 || I.WL_DB > 0), wlCons = I.WL_Scale === "Conservative";
   let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
             pr: I.PR_Val, tx: I.Tx_Bal || 0, props, cprops, cw: I.CW_Bal || 0, cwAcb: I.CW_ACB || 0,
-            cacb: acbOn ? +I.Corp_ACB : 0, rd: I.Corp_RDTOH || 0 };
+            cacb: acbOn ? +I.Corp_ACB : 0, rd: I.Corp_RDTOH || 0,
+            wc: wlOn ? I.WL_CSV : 0, wd: wlOn ? I.WL_DB : 0, wa: wlOn ? I.WL_ACB : 0 };
   for (let i = 0; i < YEARS; i++) {
     const age = I.CurAge + i, year = I.StartYear + i;
     const f = Math.pow(1 + I.Infl, i), fe = f * (1 + I.Infl);
@@ -421,7 +454,8 @@ function runProjection(inp, S) {
       return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
     });
     cRd += crent * TAX.RDTOH_Add;
-    const cIn = crent * (1 - TAX.Corp_Pass) - cprin + cSaleNet;           // net cash into the corporation this year
+    const wlPrem = wlOn ? wlCashPrem(I, age) : 0;                          // premium paid from the corporate portfolio (nominal, level)
+    const cIn = crent * (1 - TAX.Corp_Pass) - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
     const coA = Math.max(0, b.co + cIn), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
@@ -497,18 +531,25 @@ function runProjection(inp, S) {
       mo: pe.reduce((t, p) => t + p.mo, 0),
       tx: b.tx * (1 + I.Tx_Ret), props: pe,
       cprops: ce, cw: b.cw * (1 + (I.CW_Ret || 0)), cwAcb: b.cwAcb,
+      wc: 0, wd: 0, wa: 0,
     };
+    if (wlOn) {   // reference trajectory growth, haircut under the Conservative scale, plus the premium difference from the reference schedule
+      const dP = wlContractPrem(I, age) - wlRefPrem(I, i), h = wlCons ? WL_HAIR : { csv: 1, db: 1 };
+      e.wc = Math.max(0, b.wc * wlAnchor(WL_CSV_A, i + 1, WL_TAIL.csv) / wlAnchor(WL_CSV_A, i, WL_TAIL.csv) * h.csv + dP);
+      e.wd = Math.max(e.wc, b.wd * wlAnchor(WL_DB_A, i + 1, WL_TAIL.db) / wlAnchor(WL_DB_A, i, WL_TAIL.db) * h.db + dP);
+      e.wa = Math.max(0, b.wa - I.WL_ACB / Math.max(1, 85 - I.CurAge));    // NCPI exceeds premiums: ACB reaches $0 by age 85
+    }
     e.cacb = Math.min(Math.max(0, b.cacb + Math.max(0, cIn) - (coA > 0 ? corp * (b.cacb + Math.max(0, cIn)) / coA : 0)), e.co);
     const reC = ce.reduce((t, p) => t + p.rp - p.mo, 0);
-    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx + e.cw + reC;   // tx / cw / reC: not part of liquid
+    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx + e.cw + e.wc + reC;   // tx / cw / reC: not part of liquid
     // terminal estate valuation (death at the end of this year)
     const etRr = e.rr * TAX.Top_Rate;
     const etNr = Math.max(0, e.nr - e.acb) * TAX.Estate_CG;
     // corporation at death: equity is wound up as dividends; CDA (+ untaxed half of gains + whole life death benefit above its ACB) is tax-free;
     // corporate property gains are taxed in the corporation first, and RDTOH refunds 38.33% of the taxable dividend
     const cgG = ce.reduce((t, p) => t + (p.rp > 0 ? Math.max(0, p.rp - p.acb) : 0), 0), cgTax = cgG * TAX.CG_Incl * TAX.Corp_Pass;
-    const cdaT = e.cda + (1 - TAX.CG_Incl) * cgG + (acbOn ? (1 - TAX.CG_Incl) * Math.max(0, e.co - e.cacb) : 0) + Math.max(0, e.cw - e.cwAcb);
-    const eqC = Math.max(0, e.co + e.cw + reC - cgTax), rdT = e.rd + cgG * TAX.CG_Incl * TAX.RDTOH_Add;
+    const cdaT = e.cda + (1 - TAX.CG_Incl) * cgG + (acbOn ? (1 - TAX.CG_Incl) * Math.max(0, e.co - e.cacb) : 0) + Math.max(0, e.cw - e.cwAcb) + Math.max(0, e.wd - e.wa);   // death benefit above the policy ACB credits the CDA
+    const eqC = Math.max(0, e.co + e.cw + e.wd + reC - cgTax), rdT = e.rd + cgG * TAX.CG_Incl * TAX.RDTOH_Add;
     const refT = Math.min(rdT, TAX.RDTOH_Refund * Math.max(0, eqC - Math.min(cdaT, eqC))), eqD = eqC + refT;
     const etCoDiv = Math.max(0, eqD - Math.min(cdaT, eqD)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
     const etCo = etCoDiv + cgTax;
@@ -520,7 +561,7 @@ function runProjection(inp, S) {
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
       corpTax: crent * TAX.Corp_Pass + cGtax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
-      gross: G + R.W, surplus, short, liq, re, reC, cw: e.cw, nw, et, etC: etCo, etP: et - etCo, estate: nw - et, depleted: short > 1,
+      gross: G + R.W, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       end: e,
     });
     b = e;
@@ -965,6 +1006,7 @@ function pushStateToControls() {
   $("sl_cpp").value = num(state.CPP_Start, 65); $("sl_oas").value = num(state.OAS_Start, 65);
   $("tg_real").checked = state.DisplayMode === "Real"; $("tg_split").checked = state.Split === "Yes";
   $("tg_defer").checked = state.Melt_Defer === "Yes";
+  $("wl_On").checked = num(state.WL_On, 1) > 0; $("wl_Scale").value = state.WL_Scale === "Conservative" ? "Conservative" : "Current";
   for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).value = state["Pri_" + k];
 }
 function readControls() {
@@ -972,6 +1014,7 @@ function readControls() {
   state.Infl = num($("sl_infl").value, DEFAULTS.Infl * 100) / 100; state.CPP_Start = num($("sl_cpp").value, DEFAULTS.CPP_Start); state.OAS_Start = num($("sl_oas").value, DEFAULTS.OAS_Start);
   state.Split = $("tg_split").checked ? "Yes" : "No"; state.DisplayMode = $("tg_real").checked ? "Real" : "Nominal";
   state.Melt_Defer = $("tg_defer").checked ? "Yes" : "No";
+  state.WL_On = $("wl_On").checked ? 1 : 0; state.WL_Scale = $("wl_Scale").value;
   for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) state["Pri_" + k] = num($("pri_" + k).value, DEFAULTS["Pri_" + k]);
 }
 // The return slider moves every account together, keeping the default spreads:
@@ -1248,7 +1291,7 @@ function renderHoldings() {
 function startingNW(st) {
   const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort), 0);
   const pRe = eq(Array.isArray(st.Props) ? st.Props : legacyProps(st)), cRe = eq(st.CProps), home = num(st.PR_Val);
-  const pLiq = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV, cLiq = I.Corp_Bal, pOth = num(I.Tx_Bal), cOth = num(I.CW_Bal);
+  const pLiq = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV, cLiq = I.Corp_Bal, pOth = num(I.Tx_Bal), cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0);
   const pers = pLiq + pOth + home + pRe, corp = cLiq + cOth + cRe;
   return { pers, corp, total: pers + corp, liquid: pLiq + cLiq, re: home + pRe + cRe, other: pOth + cOth };
 }
@@ -1488,7 +1531,7 @@ document.querySelectorAll("#stratSeg button").forEach(b => b.addEventListener("c
 document.querySelectorAll("[data-melt]").forEach(b => b.addEventListener("click", () => { $("sl_melt").value = b.dataset.melt; readControls(); render(); }));
 for (const id of ["sl_spend", "sl_melt", "sl_infl", "sl_cpp", "sl_oas"]) $(id).addEventListener("input", () => { readControls(); render(); });
 $("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(); render(); });
-for (const id of ["tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
+for (const id of ["wl_On", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
 refreshScenarioList();
 setupCollapsible();
 render();
