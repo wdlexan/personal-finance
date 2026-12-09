@@ -102,6 +102,19 @@
           <label class="flex items-center gap-2"><input id="tg_split" type="checkbox" checked class="accent-[#1f3864]"> Pension splitting (65+)</label>
           <label class="flex items-center gap-2"><input id="tg_defer" type="checkbox" checked class="accent-[#1f3864]"> Meltdown defers CPP/OAS to 70</label>
         </div>
+
+        <div id="reBox" class="fld space-y-2 border-t pt-4">
+          <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Real Estate Properties</h3><button id="reAdd" type="button" class="btn text-xs">+ Add Property</button></div>
+          <div id="reList" class="space-y-2"></div>
+          <div id="reTot" class="text-xs text-slate-600 num"></div>
+          <p class="text-xs text-slate-500">Blank sale age = hold for the estate. A sale triggers capital gains tax (50% inclusion) in that year and the net proceeds join Non-Registered cash. Mortgage principal paid / yr is under All inputs.</p>
+        </div>
+        <div id="acBox" class="fld space-y-2 border-t pt-4">
+          <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Other Bank Accounts &amp; Assets</h3><button id="acAdd" type="button" class="btn text-xs">+ Add Account</button></div>
+          <div id="acList" class="space-y-2"></div>
+          <div id="acTot" class="text-xs text-slate-600 num"></div>
+          <p class="text-xs text-slate-500">Cash and Private Equity roll into Non-Registered (balance, ACB, blended return). Corporate rolls into HoldCo. Whole Life CSV is a tax-free estate asset: it counts in net worth and the estate, is never drawn on, and is not part of liquid portfolio.</p>
+        </div>
       </section>
 
       <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
@@ -236,6 +249,7 @@ const DEFAULTS = {
   PR_Val: 1600000, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
+  Tx_Bal: 0, Tx_Ret: 0.04,   // tax-free / estate pool (whole life CSV); filled from the Other Accounts list
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
@@ -282,14 +296,40 @@ function strategyParams(I, S) {
   };
 }
 
+// ---- Holdings lists -> engine buckets ----
+// I.Props: [{name, val, acb, mort, net, saleAge}] real-estate rows (falls back to the single legacy Rent_* inputs).
+// I.Accts: [{name, type: cash|alt|corp|wlcsv, bal, acb, ret}] rolled into Non-Registered, Corporate or the Tax-Free/Estate pool.
+const legacyProps = I => (I.Rent_Val > 0 || I.Rent_Mort > 0)
+  ? [{ name: "Rental property", val: I.Rent_Val, acb: I.Rent_ACB, mort: I.Rent_Mort, net: I.Rent_Net, saleAge: I.Rent_SaleAge }] : [];
+function rollupHoldings(I) {
+  const O = Object.assign({}, I), A = (Array.isArray(I.Accts) ? I.Accts : []).map(a => ({ type: a.type, bal: +a.bal || 0,
+    acb: a.acb === "" || a.acb == null ? (+a.bal || 0) : +a.acb, ret: +a.ret || 0 }));
+  const sum = (ts, f) => A.filter(a => ts.includes(a.type)).reduce((s, a) => s + f(a), 0);
+  const nrAdd = sum(["cash", "alt"], a => a.bal);
+  if (nrAdd) {                                   // Non-Registered: total return blends; yield is capped at the total return
+    const tot = I.NR_MV + nrAdd, R = tot > 0 ? (I.NR_MV * (I.NR_Yield + I.NR_Appr) + sum(["cash", "alt"], a => a.bal * a.ret)) / tot : 0;
+    O.NR_MV = tot; O.NR_ACB = I.NR_ACB + sum(["cash", "alt"], a => a.acb);
+    O.NR_Yield = Math.min(I.NR_Yield, R); O.NR_Appr = R - O.NR_Yield;
+  }
+  const coAdd = sum(["corp"], a => a.bal);
+  if (coAdd) { O.Corp_Bal = I.Corp_Bal + coAdd; O.Corp_Ret = (I.Corp_Bal * I.Corp_Ret + sum(["corp"], a => a.bal * a.ret)) / O.Corp_Bal; }
+  const txAdd = sum(["wlcsv"], a => a.bal);
+  if (txAdd) { O.Tx_Bal = (I.Tx_Bal || 0) + txAdd; O.Tx_Ret = ((I.Tx_Bal || 0) * I.Tx_Ret + sum(["wlcsv"], a => a.bal * a.ret)) / O.Tx_Bal; }
+  return O;
+}
+
 // S = 1 Standard, 2 RRSP Meltdown, 3 Custom. Returns one object per year (nominal dollars).
 function runProjection(inp, S) {
-  const I = Object.assign({}, DEFAULTS, inp);
+  const I = rollupHoldings(Object.assign({}, DEFAULTS, inp));
   if (!S) S = Math.max(1, STRATEGIES.indexOf(I.Strategy) + 1);
   const PR = strategyParams(I, S), rank = PR.rank;
   const rows = [];
+  const props = (Array.isArray(I.Props) ? I.Props : legacyProps(I)).map(p => ({ rp: +p.val || 0, mo: +p.mort || 0,
+    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0 }));
+  const totMo = props.reduce((s, p) => s + p.mo, 0);
+  props.forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });      // principal paid / yr is split by opening debt
   let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
-            pr: I.PR_Val, rp: I.Rent_Val, mo: I.Rent_Mort };
+            pr: I.PR_Val, tx: I.Tx_Bal || 0, props };
   for (let i = 0; i < YEARS; i++) {
     const age = I.CurAge + i, year = I.StartYear + i;
     const f = Math.pow(1 + I.Infl, i), fe = f * (1 + I.Infl);
@@ -300,14 +340,18 @@ function runProjection(inp, S) {
     const spend = ret * I.Spend * f;
     const cpp = age >= PR.cppS ? I.CPP_Mo * 12 * (1 + (PR.cppS - 65) * 12 * (PR.cppS < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
     const oas = age >= PR.oasS ? I.OAS_Mo * 12 * (1 + Math.max(0, PR.oasS - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
-    // real estate events
-    const sale = (I.Rent_SaleAge > 0 && age === I.Rent_SaleAge && b.rp > 0) ? 1 : 0;
-    const holding = b.rp > 0 && sale === 0;
-    const rent = holding ? I.Rent_Net * f : 0;
-    const prin = holding ? Math.min(b.mo, I.Rent_Principal) : 0;
-    const salePx = sale * b.rp * (1 - I.SellCost);
-    const saleCg = sale * TAX.CG_Incl * Math.max(0, salePx - I.Rent_ACB);
-    const saleCash = sale * Math.max(0, salePx - b.mo);
+    // real estate events: each property can have its own planned sale age
+    let rent = 0, prin = 0, saleCg = 0, saleCash = 0;
+    const pe = b.props.map(p => {
+      const sale = (p.saleAge > 0 && age === p.saleAge && p.rp > 0) ? 1 : 0, holding = p.rp > 0 && sale === 0;
+      const pp = holding ? Math.min(p.mo, I.Rent_Principal * p.share) : 0;
+      const px = sale * p.rp * (1 - I.SellCost);
+      if (holding) rent += p.net * f;
+      prin += pp;
+      saleCg += sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year
+      saleCash += sale * Math.max(0, px - p.mo);                  // net proceeds join Non-Registered cash
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
+    });
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
     const conv = age >= PR.convAge ? 1 : 0;
@@ -375,15 +419,16 @@ function runProjection(inp, S) {
       co: Math.max(0, (b.co - corp) * (1 + I.Corp_Ret)),
       cda: Math.max(0, b.cda - R.a.cda),
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
-      rp: sale === 1 ? 0 : b.rp * (1 + I.Rent_Appr),
-      mo: sale === 1 ? 0 : b.mo - prin,
+      rp: pe.reduce((t, p) => t + p.rp, 0),
+      mo: pe.reduce((t, p) => t + p.mo, 0),
+      tx: b.tx * (1 + I.Tx_Ret), props: pe,
     };
-    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re;
+    const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx;   // tx: tax-free estate asset, not drawn on
     // terminal estate valuation (death at the end of this year)
     const etRr = e.rr * TAX.Top_Rate;
     const etNr = Math.max(0, e.nr - e.acb) * TAX.Estate_CG;
     const etCo = Math.max(0, e.co - Math.min(e.cda, e.co)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
-    const etRe = e.rp > 0 ? Math.max(0, e.rp - I.Rent_ACB) * TAX.Estate_CG : 0;
+    const etRe = pe.reduce((t, p) => t + (p.rp > 0 ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);
     const et = etRr + etNr + etCo + etRe;
     rows.push({
       age, year, f, fe, df, de, ret, spend, cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
@@ -429,15 +474,22 @@ if (typeof module !== "undefined") module.exports = { runProjection, runAll, sum
 const IBKR_ACCOUNT_MAP = {   // ClientAccountID or AccountAlias -> RRSP | TFSA | Non-Registered | Corporate (also editable in the import table)
   // "U1234567": "Non-Registered",
 };
-const BUCKET_LABEL = { RRSP: "RRSP/RRIF", TFSA: "TFSA", NONREG: "Non-Registered", CORP: "Corporate / HoldCo", REAL_ESTATE: "Real Estate", MORTGAGE: "Mortgage", IGNORE: "Ignored" };
+const BUCKET_LABEL = { RRSP: "RRSP/RRIF", TFSA: "TFSA", NONREG: "Non-Registered", CORP: "Corporate / HoldCo", REAL_ESTATE: "Home (principal residence)", MORTGAGE: "Mortgage / debt", IGNORE: "Ignored",
+  PROPERTY: "Real Estate property (row)", BANK: "Bank / cash account (row)", ALT: "Private equity / alt (row)", WLCSV: "Whole life CSV (row)", CORP_ACCT: "Corporate account (row)" };
+const NOT_BROKERAGE = ["REAL_ESTATE", "MORTGAGE", "IGNORE", "PROPERTY", "BANK", "ALT", "WLCSV"];   // never a brokerage account type
+const ACB_BUCKETS = ["NONREG", "CORP", "CORP_ACCT", "ALT", "PROPERTY"];
 const RULES = [
   ["TFSA", /\btfsa\b|tax[- ]?free savings|\bceli\b/],
   ["RRSP", /\brrsp\b|\brrif\b|\blira\b|\blif\b|\blrsp\b|\bprif\b|\bspousal\b|registered retirement|retirement income fund|locked[- ]in|\breer\b|\bferr\b/],
   ["CORP", /\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bpc\b|professional corp/],
   ["MORTGAGE", /mortgage|heloc|line of credit|\bloc\b/],
   ["IGNORE", /credit card|car loan|auto loan|student loan|vehicle|automobile/],
-  ["REAL_ESTATE", /real estate|property|house|\bhome\b|condo|residence|rental|townhouse|cabin|\bland\b/],
-  ["NONREG", /non[- ]?reg(istered)?|individual|joint|\bcash\b|margin|taxable|personal|brokerage|unregistered|chequing|checking|savings|\bhisa\b/],
+  ["WLCSV", /whole life|\bcsv\b|cash surrender|universal life|life insurance/],
+  ["ALT", /private equity|\bpe\b|private invest|venture|angel|start-?up|private company|\balt(ernative)?s?\b/],
+  ["REAL_ESTATE", /principal|primary residence|\bresidence\b|\bhome\b|\bhouse\b/],
+  ["PROPERTY", /rental|condo|\bapt\b|apartment|duplex|townhouse|property|real estate|cabin|\bland\b|\blot\b|\bsuite\b/],
+  ["BANK", /chequing|checking|savings|\bbank\b|\bhisa\b|credit union|\bgic\b/],
+  ["NONREG", /non[- ]?reg(istered)?|individual|joint|\bcash\b|margin|taxable|personal|brokerage|unregistered/],
 ];
 const RENTAL_HINT = /rental|investment property|income property|revenue|tenant|suite|strata unit|\brent\b/i;
 const CASH_TEXT = /\bcash\b|money market|high[- ]interest|\bhisa\b|sweep|chequing|checking|savings account/i;
@@ -565,7 +617,7 @@ function ibkrBucket(id, alias, map) {
   for (const k of [id, alias]) if (k && map[k] && normalizeBucket(map[k])) return [normalizeBucket(map[k]), false];
   for (const k of [id, alias]) for (const [mk_, mv] of Object.entries(map)) if (k && mk_.toLowerCase() === k.toLowerCase() && normalizeBucket(mv)) return [normalizeBucket(mv), false];
   const b = classify(alias);
-  return b && !["REAL_ESTATE", "MORTGAGE", "IGNORE"].includes(b) ? [b, false] : ["NONREG", true];
+  return b && !NOT_BROKERAGE.includes(b) ? [b, false] : ["NONREG", true];
 }
 function parseIbkr(rows, src, map) {
   const MARK = new Set(["BOF", "EOF", "BOA", "EOA", "BOS", "EOS"]), sections = [];
@@ -626,7 +678,7 @@ function parseQuicken(rows, src, hi, low) {
     let bucket = null; for (const t of texts) { bucket = classify(t); if (bucket) break; }
     const guessed = !bucket; bucket = bucket || "NONREG";
     const all = [name, ...path].join(" "), cur = /\(usd\)|\busd\b|us dollar/i.test(all) ? "USD" : "CAD";
-    const re = ["REAL_ESTATE", "MORTGAGE"].includes(bucket);
+    const re = ["REAL_ESTATE", "MORTGAGE", "PROPERTY"].includes(bucket);
     const cash = isCashRow(portfolio ? name : "", portfolio ? name : [name, ...path.slice(0, 1)].join(" "));
     out.push(mk(src, "Quicken", ["Quicken", acct.toLowerCase()], acct, bucket, guessed,
       { symbol: portfolio ? name : "", desc: name, qty: sh, cash: cash && !re, cur, mv: bucket === "MORTGAGE" ? Math.abs(v) : v, acb: cst, rental: RENTAL_HINT.test(all) }));
@@ -713,35 +765,46 @@ function buildFrame(holdings, fx, overrides = {}) {
     let acb, assumed = false;
     if (h.acb !== null) acb = h.acb * ar; else { acb = mv; assumed = !h.cash; }
     const id = accId(h), ov = overrides[id];
-    rows.push({ id, source: h.broker, account: h.account, bucket: ov || h.bucket, guessed: ov ? false : h.guessed, symbol: h.symbol, description: h.desc, quantity: h.qty,
+    const dflt = h.broker === "Quicken" && h.bucket === "CORP" ? "CORP_ACCT" : h.bucket;       // Quicken corporate accounts become rows
+    rows.push({ id, source: h.broker, account: h.account, bucket: ov || dflt, guessed: ov ? false : h.guessed, symbol: h.symbol, description: h.desc, quantity: h.qty,
       currency: h.cur, mv_native: h.mv, cash: h.cash, rental: h.rental, mv_cad: +mv.toFixed(2), acb_cad: +acb.toFixed(2), acb_assumed: assumed });
   }
   return { rows, warnings };
 }
-function summarize(rows) {
+function summarizeImport(rows) {
   const accMap = new Map();
   for (const r of rows) {
     const a = accMap.get(r.id) || { id: r.id, source: r.source, account: r.account, bucket: r.bucket, holdings: 0, cash_cad: 0, mv_cad: 0, acb_cad: 0, assumed: false, guessed: false, rental: false };
     a.holdings++; a.mv_cad += r.mv_cad; a.acb_cad += r.acb_cad; if (r.cash) a.cash_cad += r.mv_cad;
     a.assumed ||= r.acb_assumed; a.guessed ||= r.guessed; a.rental ||= r.rental; accMap.set(r.id, a);
   }
-  const accounts = [...accMap.values()], t = {}, notes = [], add = (k, v) => { t[k] = +((t[k] || 0) + v).toFixed(2); };
+  const accounts = [...accMap.values()], t = {}, notes = [], props = [], accts = [], debts = [];
+  const add = (k, v) => { t[k] = +((t[k] || 0) + v).toFixed(2); };
+  const norm = n => n.toLowerCase().replace(/mortgage|loan|heloc|line of credit|debt|\bloc\b|[()\-–]/g, " ").replace(/\s+/g, " ").trim();
+  const RET = { cash: 0.03, alt: 0.06, corp: 0.045, wlcsv: 0.04 }, ROWTYPE = { BANK: "cash", ALT: "alt", WLCSV: "wlcsv", CORP_ACCT: "corp" };
   for (const a of accounts) {
     if (a.bucket === "RRSP") add("RRSP_Bal", a.mv_cad);
     else if (a.bucket === "TFSA") add("TFSA_Bal", a.mv_cad);
     else if (a.bucket === "CORP") { add("Corp_Bal", a.mv_cad); add("Corp_ACB", a.acb_cad); }
     else if (a.bucket === "NONREG") { add("NR_MV", a.mv_cad); add("NR_ACB", a.acb_cad); }
-    else if (a.bucket === "REAL_ESTATE") add(a.rental ? "Rent_Val" : "PR_Val", a.mv_cad);
-    else if (a.bucket === "MORTGAGE") {
-      if (a.rental) add("Rent_Mort", Math.abs(a.mv_cad));
-      else { add("PR_Val", -Math.abs(a.mv_cad)); notes.push(`Home mortgage "${a.account}" subtracted from principal-residence equity.`); }
-    }
-    if (a.assumed && ["NONREG", "CORP"].includes(a.bucket)) notes.push(`No book value for some holdings of "${a.account}": ACB assumed equal to market value.`);
+    else if (a.bucket === "REAL_ESTATE") add("PR_Val", a.mv_cad);
+    else if (a.bucket === "PROPERTY") props.push({ name: a.account, val: a.mv_cad, acb: a.acb_cad, mort: 0, net: 0, saleAge: 0, imp: true });
+    else if (ROWTYPE[a.bucket]) accts.push({ name: a.account, type: ROWTYPE[a.bucket], bal: a.mv_cad, acb: a.acb_cad, ret: RET[ROWTYPE[a.bucket]], imp: true });
+    else if (a.bucket === "MORTGAGE") debts.push(a);
+    if (a.assumed && ACB_BUCKETS.includes(a.bucket)) notes.push(`No book value for some holdings of "${a.account}": ACB assumed equal to market value.`);
   }
-  return { accounts, totals: t, notes: [...new Set(notes)] };
+  for (const d of debts) {                       // attach each mortgage to the property it names, else treat as a home mortgage
+    const m = norm(d.account), p = m.length >= 3 && props.find(q => { const n = norm(q.name); return n === m || n.includes(m) || m.includes(n); });
+    if (p) p.mort += Math.abs(d.mv_cad);
+    else if (d.rental) { props.push({ name: d.account + " (debt only)", val: 0, acb: 0, mort: Math.abs(d.mv_cad), net: 0, saleAge: 0, imp: true }); notes.push(`Mortgage "${d.account}" matched no property: added as a debt-only row.`); }
+    else { add("PR_Val", -Math.abs(d.mv_cad)); notes.push(`Home mortgage "${d.account}" subtracted from principal-residence equity.`); }
+  }
+  if (props.length) notes.push("Imported properties have no rental cash flow or sale age: set those in the Real Estate list.");
+  if (accts.length) notes.push("Imported account rows use default returns (cash 3%, alt 6%, corporate 4.5%, whole life 4%): adjust in the list.");
+  return { accounts, totals: t, notes: [...new Set(notes)], props, accts };
 }
 // ============================= IMPORT-END =============================
-if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { classify, num, parseSource, importSources, buildFrame, summarize, parsePdfLines, hintFromName });
+if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { classify, num, parseSource, importSources, buildFrame, summarizeImport, parsePdfLines, hintFromName });
 </script>
 
 <script>
@@ -771,8 +834,7 @@ const ADV = [
   ["Corp_Bal", "HoldCo balance", "$"], ["Corp_CDA", "CDA balance", "$"], ["Corp_Ret", "Corp after-tax return", "%"],
   ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
   ["PR_Val", "Home value (net of mortgage)", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
-  ["Rent_Val", "Rental value", "$"], ["Rent_ACB", "Rental ACB", "$"], ["Rent_Mort", "Rental mortgage", "$"], ["Rent_Principal", "Principal paid / yr", "$"],
-  ["Rent_Net", "Net rental cash flow", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["Rent_SaleAge", "Rental sale age (0=never)", "int"], ["SellCost", "Selling costs", "%"],
+  ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
 ];
@@ -956,12 +1018,18 @@ function refreshScenarioList() {
 $("scSave").addEventListener("click", () => {
   const name = $("scName").value.trim() || `${state.Strategy} · ${fmt$(state.Spend)} · ${new Date().toLocaleString()}`;
   const list = loadScenarios().filter(s => s.name !== name);
-  list.push({ name, savedAt: new Date().toISOString(), inputs: { ...state } });
+  list.push({ name, savedAt: new Date().toISOString(), inputs: JSON.parse(JSON.stringify(state)) });   // includes property / account rows
   saveScenarios(list); $("scName").value = ""; refreshScenarioList();
 });
 $("scList").addEventListener("click", e => {
   const list = loadScenarios();
-  if (e.target.dataset.load !== undefined) { Object.assign(state, DEFAULTS, list[+e.target.dataset.load].inputs); pushStateToControls(); render(); }
+  if (e.target.dataset.load !== undefined) {
+    const inp = JSON.parse(JSON.stringify(list[+e.target.dataset.load].inputs));
+    Object.assign(state, DEFAULTS, inp);
+    state.Props = Array.isArray(inp.Props) ? inp.Props : legacyProps(state);       // older snapshots: single rental inputs
+    state.Accts = Array.isArray(inp.Accts) ? inp.Accts : [];
+    saveHoldings(); renderHoldings(); pushStateToControls(); render();
+  }
   if (e.target.dataset.del !== undefined) { list.splice(+e.target.dataset.del, 1); saveScenarios(list); refreshScenarioList(); }
 });
 $("scExport").addEventListener("click", () => {
@@ -1025,6 +1093,57 @@ function renderCompare() {
 $("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
 $("cmpClose").addEventListener("click", () => { cmpOpen = false; $("cmpSection").classList.add("hidden"); });
 
+// ---------- Real estate properties + other accounts (rows persist in localStorage, saved inside scenarios) ----------
+const HOLD_KEY = "bcRetirementCalc.holdings.v1";
+const ACCT_TYPES = [["cash", "Cash / Bank Account (Non-Reg)"], ["alt", "Private Equity / Alt (Non-Reg)"], ["corp", "Corporate / HoldCo"], ["wlcsv", "Tax-Exempt / Whole Life CSV"]];
+const ACCT_RET = { cash: 0.03, alt: 0.06, corp: 0.045, wlcsv: 0.04 };
+function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts })); } catch { /* storage blocked */ } }
+(function initHoldings() {
+  try { const h = JSON.parse(localStorage.getItem(HOLD_KEY) || "null"); if (h) { if (Array.isArray(h.Props)) state.Props = h.Props; if (Array.isArray(h.Accts)) state.Accts = h.Accts; } } catch { /* ignore */ }
+  if (!Array.isArray(state.Props)) { state.Props = legacyProps(state); state.Props.forEach(p => { p.seed = true; }); }   // seed = untouched default example
+  if (!Array.isArray(state.Accts)) state.Accts = [];
+})();
+const numAttr = v => (v === "" || v === null || v === undefined ? "" : +v);
+function fieldBox(label, f, v, extra = "") { return `<div><label>${label}</label><input data-f="${f}" type="number" step="1000" value="${numAttr(v)}" ${extra}></div>`; }
+function renderHoldings() {
+  $("reList").innerHTML = state.Props.map((p, i) => `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">
+    <div class="flex gap-1"><input data-f="name" type="text" value="${esc(p.name || "")}" placeholder="Property name" aria-label="Property name" class="!text-left"><button type="button" data-del class="btn !px-2 !py-0" aria-label="Delete ${esc(p.name || "property")}">×</button></div>
+    <div class="grid grid-cols-2 gap-x-2 gap-y-1">${fieldBox("Market value ($)", "val", p.val)}${fieldBox("ACB ($)", "acb", p.acb)}${fieldBox("Mortgage / debt ($)", "mort", p.mort)}
+      ${fieldBox("Net rental cash flow ($/yr, pre-tax)", "net", p.net)}<div class="col-span-2"><label>Planned sale age (blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${p.saleAge ? p.saleAge : ""}" placeholder="hold"></div></div></div>`).join("") || `<p class="text-xs text-slate-500">No properties. Use + Add Property.</p>`;
+  $("acList").innerHTML = state.Accts.map((a, i) => `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">
+    <div class="flex gap-1"><input data-f="name" type="text" value="${esc(a.name || "")}" placeholder="Account / asset name" aria-label="Account name" class="!text-left"><button type="button" data-del class="btn !px-2 !py-0" aria-label="Delete ${esc(a.name || "account")}">×</button></div>
+    <select data-f="type" aria-label="Bucket type" class="!text-left">${ACCT_TYPES.map(([v, l]) => `<option value="${v}" ${v === a.type ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <div class="grid grid-cols-3 gap-x-2">${fieldBox("Balance ($)", "bal", a.bal)}${fieldBox("ACB ($)", "acb", a.acb)}<div><label>Return / yield (%)</label><input data-f="ret" type="number" step="0.1" value="${+(a.ret * 100).toFixed(3)}"></div></div></div>`).join("") || `<p class="text-xs text-slate-500">No extra accounts. Use + Add Account.</p>`;
+  holdingTotals();
+}
+function holdingTotals() {
+  const P = state.Props, A = state.Accts, g = k => P.reduce((s, p) => s + (+p[k] || 0), 0);
+  const gross = g("val"), debt = g("mort");
+  $("reTot").innerHTML = `Total gross value <b>${fmt$(gross)}</b> · Total debt <b>${fmt$(debt)}</b> · Net equity <b>${fmt$(gross - debt)}</b> · Net rental income <b>${fmt$(g("net"))}</b>/yr`;
+  const by = t => A.filter(a => a.type === t).reduce((s, a) => s + (+a.bal || 0), 0);
+  $("acTot").innerHTML = `Non-Reg <b>${fmt$(by("cash") + by("alt"))}</b> · Corporate <b>${fmt$(by("corp"))}</b> · Tax-free / estate <b>${fmt$(by("wlcsv"))}</b> · Total <b>${fmt$(A.reduce((s, a) => s + (+a.bal || 0), 0))}</b>`;
+}
+function holdingEdit(listKey, e) {
+  const row = e.target.closest("[data-i]"); if (!row || !e.target.dataset.f) return;
+  const item = state[listKey][+row.dataset.i], f = e.target.dataset.f, v = e.target.value;
+  if (f === "name" || f === "type") item[f] = v;
+  else if (f === "ret") item.ret = (parseFloat(v) || 0) / 100;
+  else if (f === "acb") item.acb = v === "" ? "" : parseFloat(v) || 0;          // blank ACB = same as value
+  else item[f] = parseFloat(v) || 0;
+  delete item.seed; delete item.imp;
+  saveHoldings(); holdingTotals(); render();
+}
+$("reList").addEventListener("input", e => holdingEdit("Props", e));
+$("acList").addEventListener("input", e => holdingEdit("Accts", e));
+$("acList").addEventListener("change", e => { if (e.target.dataset.f === "type") holdingEdit("Accts", e); });
+for (const [id, key] of [["reList", "Props"], ["acList", "Accts"]]) $(id).addEventListener("click", e => {
+  if (!e.target.closest("[data-del]")) return;
+  state[key].splice(+e.target.closest("[data-i]").dataset.i, 1); saveHoldings(); renderHoldings(); render();
+});
+$("reAdd").addEventListener("click", () => { state.Props.push({ name: "", val: 0, acb: "", mort: 0, net: 0, saleAge: 0 }); saveHoldings(); renderHoldings(); });
+$("acAdd").addEventListener("click", () => { state.Accts.push({ name: "", type: "cash", bal: 0, acb: "", ret: ACCT_RET.cash }); saveHoldings(); renderHoldings(); });
+renderHoldings();
+
 // ---------- Statement import (multi-brokerage CSV + PDF fallback; 100% in-browser) ----------
 const DEMO_FILES = [["wealthsimple_holdings_2026-11-30.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,34.00,CAD,150000.00,170000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,100.00,CAD,30000.00,40000.00,CAD\n"], ["wealthsimple_holdings_2026-12-08.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Book Value Currency (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,35.00,CAD,150000.00,CAD,175000.00,CAD\nMy RRSP,RRSP,11111111,CAD,Cash,Cash,5000,1.00,CAD,5000.00,CAD,5000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,115.00,CAD,30000.00,CAD,46000.00,CAD\nMy TFSA,TFSA,22222222,CAD,Cash,Cash,2000,1.00,CAD,2000.00,CAD,2000.00,CAD\nJoint,Non-registered,33333333,AAPL,Apple Inc.,Equity,100,230.00,USD,20000.00,CAD,23000.00,USD\nJoint,Non-registered,33333333,XIU,iShares S&P/TSX 60,Exchange Traded Fund,500,40.00,CAD,15000.00,CAD,20000.00,CAD\nSavings,Cash,44444444,CAD,Cash,Cash,12000,1.00,CAD,12000.00,CAD,12000.00,CAD\nFamily Holdings,Corporate,55555555,ZAG,BMO Aggregate Bond,Exchange Traded Fund,4000,14.00,CAD,60000.00,CAD,56000.00,CAD\n"], ["td_rrsp_holdings.csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_rrsp_holdings (1).csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_tfsa_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nXBB.TO,ISHARES CORE CAD BOND,1.0E+03,28.00,27000.00,28000.00,CAD\nCASH,CASH BALANCE,,,1200.00,1200.00,CAD\n"], ["td_corp_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nENB.TO,ENBRIDGE INC,2.0E+03,60.00,90000.00,120000.00,CAD\nCASH,CASH BALANCE,,,10000.00,10000.00,CAD\n"], ["td_activity_2026-11.csv", "Trade Date,Settle Date,Description,Symbol,Action,Quantity,Price,Commission,Net Amount,Security Type,Currency\n2026-11-02,2026-11-04,TORONTO-DOMINION BANK,TD.TO,Buy,100,80.00,9.99,-8009.99,Equity,CAD\n"], ["ibkr_flex_2026-12-08.csv", "\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"Symbol\",\"Description\",\"AssetClass\",\"Position\",\"MarkPrice\",\"PositionValue\",\"CostBasisMoney\",\"LevelOfDetail\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"SUMMARY\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"LOT\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"XIU\",\"iShares S&P/TSX 60\",\"STK\",\"1000\",\"40\",\"40000\",\"30000\",\"SUMMARY\"\n\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"EndingCash\"\n\"U1111111\",\"Taxable\",\"USD\",\"5000.50\"\n\"U1111111\",\"Taxable\",\"BASE_SUMMARY\",\"6900.69\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"2500\"\n"], ["quicken_net_worth.csv", "Net Worth Report\nAs of 12/08/2026\nAccount,Balance\nCash and Bank Accounts,\n  Credit Union HISA (TFSA),\"9,000.00\"\nReal Estate,\n  Principal Residence,\"1,600,000.00\"\n  Rental Condo (rental property),\"850,000.00\"\nLiabilities,\n  Home Mortgage,\"-300,000.00\"\n  Rental Mortgage,\"-250,000.00\"\nTotal,\"1,909,000.00\"\n"]];
 const DEMO_MAP = { U1111111: "Non-Registered", HoldCo: "Corporate" };
@@ -1060,7 +1179,7 @@ function loadSamples() {
   imp.map = Object.assign({}, IBKR_ACCOUNT_MAP, DEMO_MAP); imp.overrides = {};
   openImport();
 }
-const BUCKET_OPTS = ["RRSP", "TFSA", "NONREG", "CORP", "REAL_ESTATE", "MORTGAGE", "IGNORE"];
+const BUCKET_OPTS = ["RRSP", "TFSA", "NONREG", "CORP", "PROPERTY", "REAL_ESTATE", "MORTGAGE", "BANK", "ALT", "WLCSV", "CORP_ACCT", "IGNORE"];
 const SRC_NOTE = {
   "TD Direct Investing": "TD exports omit the account type: choose it here (or name files td_rrsp_*.csv, td_tfsa_*.csv, td_corp_*.csv).",
   "Interactive Brokers": "IBKR account_map: ClientAccountID / alias to bucket. Edit the drop-down (code default: IBKR_ACCOUNT_MAP).",
@@ -1071,18 +1190,18 @@ function openImport(errs = []) {
 }
 function renderImport() {
   const fx = +$("fx").value || 1.38;
-  const res = importSources(imp.sources, imp.map), fr = buildFrame(res.holdings, fx, imp.overrides), sm = summarize(fr.rows);
+  const res = importSources(imp.sources, imp.map), fr = buildFrame(res.holdings, fx, imp.overrides), sm = summarizeImport(fr.rows);
   imp.cur = { sm, fr, res };
   const bySrc = new Map();
   sm.accounts.forEach(a => { if (!bySrc.has(a.source)) bySrc.set(a.source, []); bySrc.get(a.source).push(a); });
   const opt = (a) => `<select data-acc="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Bucket for ${esc(a.account)}">${BUCKET_OPTS.map(o => `<option value="${o}" ${o === a.bucket ? "selected" : ""}>${BUCKET_LABEL[o]}</option>`).join("")}</select>`;
   const accRows = [...bySrc.entries()].map(([s, list]) => `<tr class="bg-slate-100"><td colspan="7" class="!text-left font-semibold">${esc(s)}${SRC_NOTE[s] ? ` <span class="font-normal text-slate-500">${esc(SRC_NOTE[s])}</span>` : ""}</td></tr>` +
     list.map(a => `<tr class="border-t"><td class="!text-left">${esc(a.account)}${a.guessed ? ' <span class="text-amber-700" title="Bucket guessed: please check">⚠</span>' : ""}</td><td class="!text-left">${opt(a)}</td>
-      <td>${a.holdings}</td><td>${fmt$(a.cash_cad)}</td><td>${fmt$(a.mv_cad)}</td><td>${["NONREG", "CORP"].includes(a.bucket) ? fmt$(a.acb_cad) : "-"}</td>
-      <td>${["NONREG", "CORP"].includes(a.bucket) ? fmt$(a.mv_cad - a.acb_cad) : "-"}</td></tr>`).join("")).join("");
+      <td>${a.holdings}</td><td>${fmt$(a.cash_cad)}</td><td>${fmt$(a.mv_cad)}</td><td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.acb_cad) : "-"}</td>
+      <td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.mv_cad - a.acb_cad) : "-"}</td></tr>`).join("")).join("");
   const by = {}; sm.accounts.forEach(a => { const b = by[a.bucket] ||= { mv: 0, cash: 0, acb: 0 }; b.mv += a.mv_cad; b.cash += a.cash_cad; b.acb += a.acb_cad; });
   const bucketRows = BUCKET_OPTS.filter(b => by[b]).map(b => {
-    const r = by[b], reg = ["NONREG", "CORP"].includes(b), gain = Math.max(0, r.mv - r.acb);
+    const r = by[b], reg = ACB_BUCKETS.includes(b), gain = Math.max(0, r.mv - r.acb);
     return `<tr class="border-t"><td class="!text-left">${BUCKET_LABEL[b]}</td><td>${fmt$(r.mv)}</td><td>${fmt$(r.cash)}</td><td>${reg ? fmt$(r.acb) : "-"}</td><td>${reg ? fmt$(r.mv - r.acb) : "-"}</td><td>${reg ? fmt$(gain * TAX.CG_Incl) : "-"}</td></tr>`;
   }).join("");
   const holdRows = fr.rows.filter(r => r.bucket !== "IGNORE" || true).map(r => `<tr class="border-t"><td class="!text-left">${esc(r.account)}</td><td class="!text-left">${esc(r.symbol)}</td><td class="!text-left max-w-[14rem] truncate" title="${esc(r.description)}">${esc(r.description)}</td>
@@ -1096,19 +1215,22 @@ function renderImport() {
     ${sm.accounts.length ? `<div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Bucket</th><th>Lines</th><th>Cash (CAD)</th><th>Market value (CAD)</th><th>ACB (CAD)</th><th>Unrealized</th></tr></thead><tbody>${accRows}</tbody></table></div>
     <div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Bucket</th><th>Market value</th><th>of which cash</th><th>ACB</th><th>Unrealized gain</th><th>Taxable at ${pct(TAX.CG_Incl, 0)} inclusion</th></tr></thead><tbody>${bucketRows}</tbody></table></div>
     <details><summary class="text-sm font-semibold cursor-pointer">Holdings detail (${fr.rows.length} lines)</summary><div class="overflow-auto max-h-64 mt-2"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Symbol</th><th>Description</th><th>Qty</th><th>Cur</th><th>Value (native)</th><th>Value (CAD)</th><th>ACB (CAD)</th></tr></thead><tbody>${holdRows}</tbody></table></div></details>` : ""}
-    <p class="text-sm"><b>Will set:</b> ${live.map(([k, v]) => `${k} <b>${fmt$(v)}</b>`).join(" · ") || "nothing yet"}</p>
+    <p class="text-sm"><b>Will set:</b> ${live.map(([k, v]) => `${k} <b>${fmt$(v)}</b>`).join(" · ") || "no balance inputs"}${sm.props.length ? ` · <b>${sm.props.length}</b> property row(s)` : ""}${sm.accts.length ? ` · <b>${sm.accts.length}</b> bank / alt account row(s)` : ""}</p>
     ${[...sm.notes, ...res.warnings, ...fr.warnings].length ? `<p class="text-xs text-amber-700">${[...sm.notes, ...res.warnings, ...fr.warnings].map(esc).join("<br>")}</p>` : ""}
     <p class="text-xs text-slate-500">Non-registered ACB drives the unrealized-gain tax at death and on withdrawals. Corporate ACB is shown for reference only; the engine taxes the HoldCo wind-up as dividends. Your CDA balance is not on statements: enter it yourself.</p>
-    <div class="flex gap-2"><button id="impApply" class="btn btn-primary" ${live.length ? "" : "disabled"}>Apply to inputs</button><button id="impClose" class="btn">Close</button></div>`;
+    <div class="flex gap-2"><button id="impApply" class="btn btn-primary" ${live.length || sm.props.length || sm.accts.length ? "" : "disabled"}>Apply to inputs</button><button id="impClose" class="btn">Close</button></div>`;
   $("importOut").innerHTML = sm.accounts.length ? `<p class="text-slate-500">${imp.sources.length} file(s), ${sm.accounts.length} account(s) loaded. <button id="impReopen" class="underline text-[#1f3864]">Review &amp; apply</button></p>` : "";
   if ($("impReopen")) $("impReopen").addEventListener("click", () => openImport());
 }
 function applyImport() {
   const { sm } = imp.cur;
   for (const [k, v] of Object.entries(sm.totals)) if (k in DEFAULTS) state[k] = v;
+  if (sm.props.length) state.Props = state.Props.filter(p => !p.imp && !p.seed).concat(sm.props);   // re-import replaces earlier imported rows
+  if (sm.accts.length) state.Accts = state.Accts.filter(a => !a.imp).concat(sm.accts);
+  if (sm.props.length || sm.accts.length) { saveHoldings(); renderHoldings(); }
   $("impModal").classList.add("hidden");
   render();
-  $("importOut").innerHTML = `<p class="text-green-800">Applied: ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS).map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
+  $("importOut").innerHTML = `<p class="text-green-800">Applied: ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS).map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}${sm.props.length ? ` · ${sm.props.length} property row(s)` : ""}${sm.accts.length ? ` · ${sm.accts.length} account row(s)` : ""}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
   $("impReopen").addEventListener("click", () => openImport());
 }
 const drop = $("drop");
