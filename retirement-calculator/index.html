@@ -605,7 +605,8 @@ function runProjection(inp, S, noCompare) {
   const rows = [];
   const mkProps = (L, corp) => L.map(p => ({ pre: !corp && propPre(p), rp: +p.val || 0, mo: +p.mort || 0, hl: Math.max(0, +p.heloc || 0),
     hr: p.hRate === "" || p.hRate == null || !isFinite(+p.hRate) ? HELOC_RATE_DEFAULT : Math.max(0, +p.hRate), hd: p.hUse === "inv",
-    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0 }));
+    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0,
+    ap: p.appr === "" || p.appr == null || !isFinite(+p.appr) ? I.Rent_Appr : +p.appr }));   // per-property appreciation override, blank = global Real Estate Appreciation
   const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : [], true);   // a corporation cannot claim the PRE
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
   props.concat(cprops).forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });   // principal paid / yr is split by opening debt
@@ -643,7 +644,7 @@ function runProjection(inp, S, noCompare) {
       prin += pp;
       saleCg += p.pre ? 0 : sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year; a Principal Residence Exemption property is 0%
       saleCash += sale * Math.max(0, px - p.mo - p.hl);           // net proceeds (after mortgage and HELOC) join Non-Registered cash
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + p.ap), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     // corporate real estate: rent is taxed inside the corporation at the passive rate (30.67% of it feeds RDTOH);
     // a sale pays corporate tax on the taxable half of the gain, credits the CDA with the other half and adds RDTOH
@@ -658,7 +659,7 @@ function runProjection(inp, S, noCompare) {
       cSaleNet += sale * Math.max(0, px - p.mo - p.hl) - gain * TAX.CG_Incl * TAX.Corp_Pass;
       cGtax += gain * TAX.CG_Incl * TAX.Corp_Pass;
       cCda += gain * (1 - TAX.CG_Incl); cRd += gain * TAX.CG_Incl * TAX.RDTOH_Add;
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + p.ap), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     const cShield = Math.min(cIntD, crent);   // deductible HELOC interest shelters corporate rent at the passive rate
     cRd += (crent - cShield) * TAX.RDTOH_Add;
@@ -1262,7 +1263,7 @@ const ADV = [
   ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
   ["Corp_Ret", "Corp after-tax return", "%"],
   ["Corp_ShareACB", "Corporate share ACB / PUC (terminal gain base)", "$"], ["WL_GPay", "WL policy growth while paying", "%"], ["WL_GPost", "WL policy growth after offset", "%"], ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
-  ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["SellCost", "Selling costs", "%"],
+  ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Real Estate Appreciation (% / yr nominal, default for all properties; override per card)", "%"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
 ];
@@ -1646,7 +1647,7 @@ const LISTS = [   // key = state array; types only apply to account lists
 ];
 const ROW_RET = { cash: 0.03, alt: 0.06, wlcsv: 0.04, ccash: 0.03, ceq: 0.06, cwl: 0.04 };
 function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts })); } catch { /* storage blocked */ } }
-const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
+const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", appr: p.appr !== "" && p.appr != null && Number.isFinite(parseFloat(p.appr)) ? parseFloat(p.appr) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
 const cleanAcct = a => Object.assign({}, a, { name: String(a.name ?? ""), type: String(a.type || "cash"), bal: num(a.bal), acb: Number.isFinite(parseFloat(a.acb)) ? parseFloat(a.acb) : "", ret: num(a.ret, ROW_RET[a.type] ?? 0.03) });
 function cleanState(o) {          // numeric scalars from saved scenarios / storage: anything non-finite falls back to its default
   for (const k in DEFAULTS) if (typeof DEFAULTS[k] === "number") o[k] = num(o[k], DEFAULTS[k]);
@@ -1679,6 +1680,7 @@ function renderHoldings() {
         <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($, true cost base)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}${box("HELOC drawn ($, not the limit)", "heloc", r.heloc || 0)}
           <div><label>HELOC rate (%, blank = ${HELOC_RATE_DEFAULT * 100}%)</label><input data-f="hRate" type="number" step="0.1" min="0" value="${r.hRate === "" || r.hRate == null ? "" : +(num(r.hRate) * 100).toFixed(3)}" placeholder="${HELOC_RATE_DEFAULT * 100}"></div>
           <div><label>HELOC use</label><select data-f="hUse" aria-label="HELOC use" class="!text-left"><option value="personal" ${r.hUse !== "inv" ? "selected" : ""}>Personal / Non-Deductible</option><option value="inv" ${r.hUse === "inv" ? "selected" : ""}>Investment / Deductible</option></select></div>
+          <div class="col-span-2"><label>Appreciation override (% / yr, blank = use global Real Estate Appreciation)</label><input data-f="appr" type="number" step="0.1" value="${r.appr === "" || r.appr == null ? "" : +(num(r.appr) * 100).toFixed(3)}" placeholder="global"></div>
           ${box(L.key === "CProps" ? "Net rental cash flow ($/yr, taxed in the corp)" : "Net rental cash flow ($/yr, pre-tax)", "net", r.net)}
           ${L.key === "CProps" ? "" : `<label class="col-span-2 flex items-center gap-2 !text-[13px] !text-slate-700"><input data-f="pre" type="checkbox" class="!w-auto accent-[#1f3864]" ${propPre(r) ? "checked" : ""}> Principal Residence Exemption (100% exempt)</label>`}
           <div class="col-span-2 text-xs text-slate-600 num" data-sum>${propSum(r)}</div>
@@ -1870,7 +1872,7 @@ for (const L of LISTS) {
     state[L.key].splice(+d.closest("[data-i]").dataset.i, 1); saveHoldings(); renderHoldings(); render();
   });
   $(L.pfx + "Add").addEventListener("click", () => {
-    state[L.key].push(L.kind === "prop" ? { name: "", pre: false, val: 0, acb: "", mort: 0, heloc: 0, hRate: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
+    state[L.key].push(L.kind === "prop" ? { name: "", pre: false, val: 0, acb: "", mort: 0, heloc: 0, hRate: "", appr: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
     saveHoldings(); renderHoldings();
   });
 }
@@ -1880,6 +1882,7 @@ function holdingEdit(key, e) {
   if (f === "pre") { item.pre = e.target.checked; item.touchedPre = true; }
   else if (f === "name") { item.name = v; if (!item.touchedPre && key === "Props") { item.pre = PRIMARY_RE.test(v); const cb = row.querySelector('[data-f="pre"]'); if (cb) cb.checked = item.pre; } }
   else if (f === "hUse") item.hUse = v === "inv" ? "inv" : "personal";
+  else if (f === "appr") item.appr = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = global rate
   else if (f === "hRate") item.hRate = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = default rate
   else if (f === "type") { item.type = v; if (!item.touchedRet) item.ret = ROW_RET[v]; }
   else if (f === "ret") { item.ret = num(v) / 100; item.touchedRet = true; }
