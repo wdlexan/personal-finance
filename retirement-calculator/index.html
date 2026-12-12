@@ -251,6 +251,7 @@
             <div><label for="n_SalStart">Salary start age (0 = now)</label><input id="n_SalStart" data-k="Corp_SalStart" type="number" step="1"></div><div><label for="n_SalEnd">Salary end age (0 = when work ends)</label><input id="n_SalEnd" data-k="Corp_SalEnd" type="number" step="1"></div>
             <div><label for="n_SalCPI">Inflation-indexed (CPI)</label><select id="n_SalCPI" data-k="Corp_SalCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div><label for="n_SalCPP">CPP / CPP2 on the salary</label><select id="n_SalCPP" data-k="Corp_SalCPP"><option value="1">Apply during salary years</option><option value="0">Do not apply</option></select></div>
           </div>
+          <div id="futNote" class="text-xs rounded px-2 py-1 bg-slate-50 border border-slate-200 text-slate-700" aria-live="polite"></div>
           <p class="text-xs text-slate-500">Each year in the salary window, the salary and the employer CPP/CPP2 are deducted from corporate active income (never below $0), the salary is taxed in your personal T1 (with the OAS clawback test) and earns RRSP room (18%, up to the annual limit) that can be used the following year. Active income up to the remaining SBD limit (after the passive-income grind) is taxed at 11%, the rest at 27%, and the after-tax amount stays in the corporation as retained earnings. If the salary is larger than the income, the shortfall comes out of corporate savings. The Salary slider is the same input as "Owner salary T4" above.</p>
         </div>
         <div class="border-t pt-2 space-y-1" id="passMod">
@@ -1345,7 +1346,7 @@ $("schedBar").addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.showcol) delete schedView.cols[t.dataset.showcol];
   else if ("showall" in t.dataset) { schedView.cols = {}; Object.keys(GROUP_LABEL).forEach(g => { schedView.groups[g] = true; }); }
-  else if ("hidezero" in t.dataset) schedZero().forEach(n => { schedView.cols[n] = true; });
+  else if ("hidezero" in t.dataset) schedZero().forEach(n => { schedView.cols[n] = "zero"; });   // "zero" = hidden only while every year is empty; it reappears by itself once a slider or input makes it non-zero
   else if (t.dataset.chip) schedView.groups[t.dataset.chip] = schedView.groups[t.dataset.chip] === false;
   else if ("csv" in t.dataset) {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([schedCsv()], { type: "text/csv" })), download: "retirement_schedule.csv" });
@@ -1493,14 +1494,16 @@ function render() {
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
-  const gv = schedView.groups, hid = n => { const g = grpOf(n); return (g !== "core" && gv[g] === false) || schedView.cols[n] === true; };
+  const gv = schedView.groups, allZero = n => { const c = cols.find(x => x[0] === n); return !!c && rows.every(r => c[3] === "%" || c[2] === "%" ? Math.abs(num(c[1](r))) < 1e-9 : Math.abs(num(c[1](r))) < 0.5); },
+    colHid = n => schedView.cols[n] === true || (schedView.cols[n] === "zero" && allZero(n)),
+    hid = n => { const g = grpOf(n); return (g !== "core" && gv[g] === false) || colHid(n); };
   const anchor = k => k < 2;   // Year and Age stay pinned and cannot be hidden
   schedZero = () => cols.filter(([n, fn, t, h], k) => !anchor(k) && !h && !hid(n) && rows.every(r => t === "%" ? Math.abs(num(fn(r))) < 1e-9 : Math.abs(num(fn(r))) < 0.5)).map(c => c[0]);
   $("schedTbl").classList.toggle("compact", !!schedView.compact);
   // group header row: consecutive columns of one group share a header cell with a collapse icon
   const runs = []; cols.forEach(c => { if (c[3]) return; const g = grpOf(c[0]), last = runs[runs.length - 1];
     if (last && last.g === g) last.n.push(c[0]); else runs.push({ g, n: [c[0]] }); });
-  const grpTh = runs.map(r => { const vis = r.n.filter(n => !schedView.cols[n]).length; return r.g === "core" ? `<th class="core" colspan="${vis}"></th>`
+  const grpTh = runs.map(r => { const vis = r.n.filter(n => !colHid(n)).length; return r.g === "core" ? `<th class="core" colspan="${vis}"></th>`
     : gv[r.g] === false || !vis ? "" : `<th colspan="${vis}">${GROUP_LABEL[r.g]} <button type="button" class="grpbtn" data-grp="${r.g}" aria-label="Collapse ${GROUP_LABEL[r.g]}">&minus;</button></th>`; }).join("");
   const TIPS = {
     "Total gross income": "Cash inflow, NOT a tax base: CPP, OAS, rent, RRIF, dividends, owner salary and spouse dividends plus withdrawals of tax-free or already-taxed money (TFSA, CDA, non-registered principal).",
@@ -1530,7 +1533,7 @@ function render() {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>").join("");
-  const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && schedView.cols[n]).map(c => c[0]);
+  const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && colHid(n)).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
     Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("") +
     `<div class="basis-full flex flex-wrap items-center gap-2"><span class="font-semibold text-slate-600">Columns:</span><button type="button" class="chip" data-showall>Show All Columns</button><button type="button" class="chip" data-hidezero>Hide Zero/Empty Columns</button><span class="text-slate-400">|</span>` +
@@ -1734,6 +1737,23 @@ function persNWHtml(nw) {
     </tbody></table></div>`;
 }
 $("persNW").addEventListener("click", e => { if (!e.target.closest("#persWorkBtn")) return; persWorkOpen = !persWorkOpen; holdingTotals(); });
+// Plain-language check of what the Future Corporate Income / Personal Salary sliders did to the schedule, including where a rule limits them.
+let calcStamp = 0;
+function renderIncomeNote(rows) {
+  const el = $("futNote"); if (!el || !rows.length) return;
+  const I = cleanInputs(state), fut = rows.filter(r => r.futAmt > 0), sal = rows.filter(r => r.sal > 0), msgs = [];
+  const span = L => L.length ? `ages ${L[0].age}&ndash;${L[L.length - 1].age} (${L[0].year}&ndash;${L[L.length - 1].year})` : "";
+  if (I.Corp_Fut > 0) msgs.push(fut.length ? `Future income is in the schedule for ${span(fut)}; first year ${fmt$(fut[0].futAmt / fut[0].df)}.` : `Future income is $0 in every year: its age window (start ${I.Corp_FutStart || "now"}, end ${I.Corp_FutEnd || "none"}) lies outside the ${rows[0].age}&ndash;${rows[rows.length - 1].age} projection.`);
+  if (I.Corp_Sal > 0) msgs.push(sal.length ? `Salary is paid for ${span(sal)}${I.Corp_SalStart > 0 || I.Corp_SalEnd > 0 ? "" : " (no salary ages set, so it stops when work ends at age " + (I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge) + ")"}.` : `Salary is $0 in every year: it stops when work ends (age ${I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge}) and you are already past that. Set the salary start and end ages to pay it later.`);
+  const short = rows.filter(r => r.sal > 0 && r.cRev - r.cOver - r.sal - r.payCpp < 0), grind = rows.filter(r => r.aTI > r.sbdLim + 1);
+  if (short.length) msgs.push(`In ${short.length} year(s) salary + overhead exceed corporate income: taxable active income is held at $0 and the shortfall is drawn from corporate savings.`);
+  if (grind.length) msgs.push(`In ${grind.length} year(s) the SBD limit (reduced by passive income) is below active income, so the excess is taxed at 27% instead of 11% (first year ${grind[0].year}).`);
+  if ((I.Corp_Fut > 0 || I.Corp_Sal > 0) && !sal.length && !fut.length && !rows.some(r => r.cRev > 0)) msgs.push("Neither slider currently affects any year.");
+  el.innerHTML = msgs.map(m => `<div>${m}</div>`).join("") + `<div class="text-slate-500">Schedule recalculated ${new Date().toLocaleTimeString()}; the same figures drive the charts, net worth and estate.</div>`;
+  const dbg = { fut: I.Corp_Fut, sal: I.Corp_Sal, firstYear: { revenue: rows[0].cRev, salary: rows[0].sal, activeTax: rows[0].aTax, nw: rows[0].nw }, endNW: rows[rows.length - 1].nw };
+  window.bcVerify = () => dbg;   // console check: bcVerify() returns what the latest recalculation used
+  if (/[?&]debug\b/.test(location.search)) console.log("[bc-calc]", JSON.stringify(dbg));
+}
 function renderTosi(rows) {
   const I = cleanInputs(state), yr = rows.find(r => r.sd > 0) || rows[0], bd = $("tosiBadge");
   $("tosiPreset").checked = num(state.Sp_Excl) > 0;
@@ -1773,6 +1793,7 @@ function holdingTotals() {
   {   // corporate tax engine table: active income, SBD grind, passive tax, RDTOH pools, spouse dividend
     const rows = (last && last.rows[stratIdx() - 1]) || [], act = rows.filter(r => r.cRev > 0 || r.sal > 0 || r.sd > 0 || r.pTax > 0 || r.aaii > 0), x = (r, v) => fmt$(v / r.df);
     renderTosi(rows);
+    renderIncomeNote(rows);
     $("corpEng").innerHTML = !act.length ? `<p class="text-xs text-slate-500">Enter active income, a spouse dividend or passive yields above to see the corporate tax engine by year.</p>` :
       `<table class="mini num w-full"><thead><tr class="text-slate-500"><th>Year</th><th>Age</th><th>Revenue</th><th>Salary</th><th>Active taxable</th><th>SBD limit</th><th>Active tax</th><th>AAII</th><th>Passive tax</th><th>Spouse div</th><th>RDTOH refund</th><th>GRIP</th><th>ERDTOH</th><th>NERDTOH</th><th>RRSP room</th></tr></thead><tbody>` +
       act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.sd > 0 ? (r.tosi ? ' <span class="text-red-600 font-medium" title="Subject to TOSI: top marginal rate">TOSI</span>' : ` <span class="text-emerald-700" title="${esc(r.tosiWhy)}">exempt</span>`) : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
@@ -1858,9 +1879,11 @@ function syncCards() {
   document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : el.hasAttribute("data-pct") ? +(num(state[el.dataset.k]) * 100).toFixed(4) : state[el.dataset.k]; });
   holdingTotals();
 }
-document.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input", () => {
+const onDataK = el => () => {
   state[el.dataset.k] = el.dataset.k === "Corp_ACB" ? (Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : "") : el.hasAttribute("data-pct") ? num(el.value) / 100 : num(el.value); arFromState(el.dataset.k); render();
-}));
+};
+// "input" fires while a slider is dragged or a number is typed; "change" covers browsers / assistive tools that only send it. Both feed the same state object and recalculate.
+document.querySelectorAll("[data-k]").forEach(el => { const h = onDataK(el); el.addEventListener("input", h); el.addEventListener("change", h); });
 for (const L of LISTS) {
   const list = $(L.pfx + "List");
   list.addEventListener("input", e => holdingEdit(L.key, e));
