@@ -374,7 +374,7 @@
         <div class="overflow-auto max-h-[28rem] border rounded-lg">
           <table id="schedTbl" class="sched num w-full"><thead id="thead"></thead><tbody id="tbody"></tbody></table>
         </div>
-        <p class="text-xs text-slate-500 mt-2">Total gross income = all pre-tax cash received (CPP, OAS, rent, RRIF, dividends and withdrawals). Personal tax is federal + BC (including spouse tax on split income); OAS clawback is shown separately. Corporate tax is paid inside the corporation on rental income and property gains (the 50.67% passive rate, before RDTOH refunds); tax on portfolio returns is already inside the after-tax corporate return. Effective tax % = total tax paid / total gross income.</p>
+        <p class="text-xs text-slate-500 mt-2">Total gross income = all cash received (CPP, OAS, rent, RRIF, dividends, salary and withdrawals, including tax-free ones). Personal tax is federal + BC (including spouse tax on split income); OAS clawback is shown separately. Corporate tax is paid inside the corporation on rental income and property gains (the 50.67% passive rate, before RDTOH refunds); tax on portfolio returns is already inside the after-tax corporate return. Personal eff. tax % = personal tax + OAS clawback over household taxable income. Total burden % adds corporate tax (net of RDTOH refunds) to the numerator and the corporation's own taxable income (less the dividends it pays out) to the denominator. Hover a column heading for its exact formula. Total gross income is cash inflow, not a tax base.</p>
       </section>
     </main>
   </div>
@@ -652,7 +652,8 @@ function runProjection(inp, S, noCompare) {
     const pInc = pOn * b.co * I.Corp_PInt, pCg = pOn * b.co * I.Corp_PCG + (I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0), pDv = pOn * b.co * I.Corp_PDiv;
     const pTax = pInc * TAX.Corp_Pass + pCg * TAX.CG_Incl * TAX.Corp_Pass + pDv * TAX.PartIV;
     const pRdN = pInc * TAX.RDTOH_Add + pCg * TAX.CG_Incl * TAX.RDTOH_Add, pRdE = pDv * TAX.PartIV, pCda = pCg * (1 - TAX.CG_Incl);
-    const aaii = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv;   // feeds NEXT year's SBD grind (explicit and rental passive income)
+    const cPassInc = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv + cGtax / TAX.Corp_Pass;   // passive income earned inside the corporation: interest/foreign/rent + taxable gains (portfolio and property sales) + Cdn dividends
+    const aaii = cPassInc;   // AAII = 100% interest/foreign/rent + 50% of realized gains + Canadian dividends (feeds NEXT year's SBD grind)   // feeds NEXT year's SBD grind (explicit and rental passive income)
     const actNet = cRev - cOver - sal - payCpp - aTax;                  // cash retained in (or drawn from) the corporation by the active business
     const coA = Math.max(0, b.co + cIn + actNet), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
@@ -779,6 +780,12 @@ function runProjection(inp, S, noCompare) {
     const etCo = etCoDiv + cgTax;
     const etRe = pe.reduce((t, p) => t + (p.rp > 0 && !p.pre ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);   // deemed disposition at death; exempt for a PRE property
     const et = etRr + etNr + etCo + etRe;
+    // tax-burden bases. Personal: taxable income of the household that the personal tax is levied on (gti + the spouse's dividend gross-up).
+    // Total burden: personal tax + corporate tax net of RDTOH refunds, over personal taxable income excluding dividends paid out of the corporation
+    // (their pre-tax income is counted once, inside the corporation) + the corporation's own taxable income earned this year (active + passive).
+    const corpTaxAll = crent * TAX.Corp_Pass + cGtax + aTax + pTax;
+    const persBase = gti + sdGross, corpDivGross = dE * (1 + TAX.GU_E) + dN * (1 + TAX.GU_N), corpBase = aTI + cPassInc;
+    const totBase = Math.max(0, persBase - corpDivGross) + corpBase;
     // Second-death waterfall with post-mortem planning (pipeline / s. 164(6)): the corporate shares are valued with the policy at CSV (ITA 70(5.3)),
     // gains are taxed at 26.75%, and the death benefit above the ACB is extractable tax-free through the CDA. Unplanned = wind-up as taxable dividends.
     const wlNetDb = wlOn ? Math.max(0, e.wd - e.wl) : 0, wlNetCsv = wlOn ? Math.max(0, e.wc - e.wl) : 0;
@@ -793,7 +800,10 @@ function runProjection(inp, S, noCompare) {
       nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
-      corpTax: crent * TAX.Corp_Pass + cGtax + aTax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
+      // transparent tax-burden bases (see the column tooltips): personal base excludes the spouse's own other income, whose tax is also excluded from the numerator
+      persBase, corpBase, corpDivGross, corpTaxNet: corpTaxAll - refund, cPassInc, cdaDraw: R.a.cda, cdaBal: e.cda, rdtohBal: e.rd + e.rde,
+      effP: persBase > 0 ? R.tax / persBase : 0, effT: totBase > 0 ? (R.tax + corpTaxAll - refund) / totBase : 0,
+      corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom,
@@ -1193,7 +1203,7 @@ const $ = id => document.getElementById(id);
 const fmt$ = v => { v = num(v); return (v < 0 ? "-" : "") + "$" + Math.round(Math.abs(v)).toLocaleString("en-CA"); };
 // Shared colour rule: negatives and non-zero tax outflows are red; zero tax cells are muted.
 const getCellColorClass = (v, isTax) => { v = num(v); return v < -0.5 ? "text-red-600 font-medium" : isTax ? (v > 0.5 ? "text-red-600 font-medium" : "text-slate-400") : ""; };
-const TAX_COLS = new Set(["Personal tax", "Corporate tax", "OAS clawback", "Total tax paid", "Federal tax", "BC tax", "Estate tax", "Estate Tax (No WL)", "Estate Tax (With WL)"]);
+const TAX_COLS = new Set(["Corp active tax", "Corp passive tax", "Personal tax", "Corporate tax", "OAS clawback", "Total tax paid", "Federal tax", "BC tax", "Estate tax", "Estate Tax (No WL)", "Estate Tax (With WL)"]);
 const fmtK = v => { v = num(v); return (v < 0 ? "-" : "") + (Math.abs(v) >= 1e6 ? "$" + (Math.abs(v) / 1e6).toFixed(2) + "M" : "$" + Math.round(Math.abs(v) / 1000) + "k"); };
 const pct = (v, d = 1) => (num(v) * 100).toFixed(d) + "%";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -1289,11 +1299,11 @@ function lineChart(id, labels, datasets) {
 }
 
 // ---------- Schedule column groups ----------
-const GROUP_LABEL = { inc: "Income & Drawdowns", tax: "Tax Breakdown", wl: "Whole Life", bal: "Account Balances" };
+const GROUP_LABEL = { inc: "Income & Drawdowns", tax: "Tax Breakdown", corp: "Corporate / CCPC", wl: "Whole Life", bal: "Account Balances" };
 let schedCsv = null, schedZero = () => [];
 const VIEW_KEY = "bcRetirementCalc.schedView.v1";
 const schedView = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch { /* ignore */ }
-  return { groups: Object.assign({ inc: true, tax: true, wl: true, bal: true }, v && v.groups), compact: !!(v && v.compact), cols: Object.assign({}, v && v.cols) }; })();   // cols: { columnName: true } = hidden individually
+  return { groups: Object.assign({ inc: true, tax: true, corp: true, wl: true, bal: true }, v && v.groups), compact: !!(v && v.compact), cols: Object.assign({}, v && v.cols) }; })();   // cols: { columnName: true } = hidden individually
 function setSchedView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(schedView)); } catch { /* storage blocked */ } render(); }
 $("schedBar").addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
@@ -1429,7 +1439,10 @@ function render() {
     ["Year", r => r.year, "i"], ["Age", r => r.age, "i"],
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
-    ["Effective tax %", r => (r.gross > 0 ? (r.tax + r.corpTax) / r.gross : 0), "%"], ["Ending net worth", r => db(r, r.nw)],
+    ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
+    ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
+    ["Corp active tax", r => d(r, r.aTax)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["RDTOH balance", r => d(r, r.rdtohBal)],
+    ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
     ["Estate Tax (No WL)", r => db(r, r.etNoWl)], ["Estate Tax (With WL)", r => db(r, r.etWl)], ["Estate Tax Saved", r => db(r, r.etSaved)],
     ["WL Death Benefit", r => db(r, r.wlDb), "$", 1], ["WL ACB", r => db(r, r.wlAcb), "$", 1],
@@ -1440,7 +1453,7 @@ function render() {
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   schedCsv = () => WLE.toScheduleCsv(rows, cols.map(([label, fn]) => ({ label, value: fn })));   // every column, whatever is collapsed
-  const GRP = { inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
+  const GRP = { corp: ["Corp active income", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
@@ -1453,8 +1466,24 @@ function render() {
     if (last && last.g === g) last.n.push(c[0]); else runs.push({ g, n: [c[0]] }); });
   const grpTh = runs.map(r => { const vis = r.n.filter(n => !schedView.cols[n]).length; return r.g === "core" ? `<th class="core" colspan="${vis}"></th>`
     : gv[r.g] === false || !vis ? "" : `<th colspan="${vis}">${GROUP_LABEL[r.g]} <button type="button" class="grpbtn" data-grp="${r.g}" aria-label="Collapse ${GROUP_LABEL[r.g]}">&minus;</button></th>`; }).join("");
+  const TIPS = {
+    "Total gross income": "Cash inflow, NOT a tax base: CPP, OAS, rent, RRIF, dividends, owner salary and spouse dividends plus withdrawals of tax-free or already-taxed money (TFSA, CDA, non-registered principal).",
+    "Personal tax": "Federal + BC income tax for you and your spouse (the spouse's increase from split pension and dividends). Excludes OAS clawback.",
+    "Corporate tax": "Tax inside the corporation: active income (11% to the SBD limit, 27% above) + passive tax (50.67% on interest/rent, 25.335% on gains, 38.33% Part IV on Canadian dividends). Before RDTOH refunds.",
+    "Total tax paid": "Personal tax + OAS clawback + corporate tax (before RDTOH refunds).",
+    "Personal eff. tax %": "(Personal tax + OAS clawback) / household taxable income = gross taxable income + the spouse's grossed-up dividend. Corporate tax is NOT in this ratio.",
+    "Total burden %": "(Personal tax + OAS clawback + corporate tax - RDTOH refund) / (household taxable income - grossed-up dividends paid by the corporation + the corporation's taxable income earned this year, active + passive). Dividends are removed from the base so corporate income is counted once.",
+    "Corp active income": "Revenue - overhead - owner salary - employer CPP (taxable active income of the corporation).",
+    "Corp passive income": "Interest/foreign income and net rent + taxable half of realized gains (portfolio and property sales) + Canadian dividends received, earned inside the corporation.",
+    "AAII (grind base)": "Adjusted aggregate investment income: 100% of interest/foreign/rent + 50% of realized gains + Canadian dividends. THIS year's AAII cuts NEXT year's SBD limit by $5 per $1 above $50,000 (nil at $150,000).",
+    "SBD limit": "Small business deduction limit this year after the prior year's AAII grind ($500,000 less $5 for each $1 of AAII above $50,000). Active income up to it is taxed at 11%, the rest at 27%.",
+    "RDTOH refund": "Refund of 38.33% of taxable dividends paid, limited by ERDTOH (eligible dividends first) and NERDTOH. It comes back into the corporation.",
+    "RDTOH balance": "ERDTOH + NERDTOH at year end (30.67% of interest/rent and of taxable gains, 38.33% of Canadian dividends, less refunds).",
+    "CDA distributed": "Tax-free capital dividends paid this year out of the Capital Dividend Account.",
+    "CDA balance": "Capital dividend account at year end: untaxed half of realized gains and corporate property gains, less distributions.",
+  };
   const stk = k => k === 0 ? ' stk" style="left:0;min-width:44px' : k === 1 ? ' stk" style="left:44px;min-width:36px' : "";
-  $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
+  $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}" title="${esc(TIPS[c[0]] || "")}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
   $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
