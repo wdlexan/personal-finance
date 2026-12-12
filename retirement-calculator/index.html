@@ -1709,7 +1709,7 @@ const AR = (() => { try { return JSON.parse(localStorage.getItem(AR_KEY)) || {};
 AR.w = AR.w || {}; AR.l = AR.l || {}; state.AR = AR;
 function saveAR() { try { localStorage.setItem(AR_KEY, JSON.stringify({ w: AR.w, l: AR.l, excl: AR.excl, year: AR.year })); } catch { /* storage blocked */ } }
 function arRender() {
-  $("arRows").innerHTML = AR_FIELDS.map(([k, lab]) => `<tr class="border-t"><td>${lab}</td>` + ["w", "l"].map(e => `<td><input data-ar="${e}.${k}" type="number" step="1000" value="${AR[e][k] ?? ""}" class="w-28 border border-slate-300 rounded px-1 text-right" style="color:#0000ff;background:#fffbe6"></td>`).join("") + "</tr>").join("");
+  $("arRows").innerHTML = AR_FIELDS.map(([k, lab]) => `<tr class="border-t"><td>${lab}</td>` + ["w", "l"].map(e => `<td><input data-ar="${e}.${k}" type="number" step="1000" value="${AR[e][k] ?? ""}" class="w-24 border border-slate-300 rounded px-1 text-right" style="color:#0000ff;background:#fffbe6"></td>`).join("") + "</tr>").join("");
   $("ar_excl").checked = AR.excl !== false; $("ar_year").value = AR.year ?? "";
 }
 const arV = (e, k) => num(AR[e][k]), arSum = k => arV("w", k) + arV("l", k), arHas = k => ["w", "l"].some(e => AR[e][k] !== undefined && AR[e][k] !== "");
@@ -1742,20 +1742,33 @@ function arApply() {
   }
   if (arHas("int") || arHas("pdv") || arHas("cg")) state.Corp_AAII0 = c.aaiiRec;
   set("Corp_CDA", arSum("cda"), arHas("cda")); set("Corp_RDTOH", arSum("rd"), arHas("rd")); set("Corp_ERDTOH", arSum("erd"), arHas("erd")); set("Corp_GRIP", arSum("grip"), arHas("grip"));
-  syncCards(); render();
+  syncCards(); arPaint(); render();
 }
-$("arRows").addEventListener("input", e => { const d = e.target.dataset.ar; if (!d) return; const [en, k] = d.split("."); AR[en][k] = e.target.value === "" ? "" : num(e.target.value); saveAR(); arSummary(); });
-$("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveAR(); arSummary(); });
+$("arRows").addEventListener("input", e => { const d = e.target.dataset.ar; if (!d) return; const [en, k] = d.split("."); AR[en][k] = e.target.value === "" ? "" : num(e.target.value); saveAR(); arApply(); arSummary(); });   // grid -> Corporate Inputs, immediately
+$("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveAR(); arApply(); arSummary(); });
 $("ar_year").addEventListener("input", e => { AR.year = e.target.value === "" ? "" : num(e.target.value); saveAR(); });
 $("arApply").addEventListener("click", arApply);
 $("arGain").addEventListener("click", () => { state.Corp_OTCG = arSum("cg"); if (!num(state.Corp_OTCGYear)) state.Corp_OTCGYear = num(state.StartYear) + 1; syncCards(); render(); });
+// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Wayne column absorbs the difference to the Lexan column).
+const STATE_TO_AR = { Corp_Rev: "rev", Corp_Over: "over", Corp_Sal: "sal", Sp_Div: "spd", Corp_CDA: "cda", Corp_RDTOH: "rd", Corp_ERDTOH: "erd", Corp_GRIP: "grip", Corp_PInt: "int", Corp_PDiv: "pdv" };
+function arFromState(sk) {
+  if (sk === "Corp_Bal") { if (arHas("int") || arHas("pdv") || arHas("cg")) arApply(); return; }   // the passive yields are % of this balance
+  const k = STATE_TO_AR[sk]; if (!k) return;
+  const bal = num(state.Corp_Bal), v = sk === "Corp_PInt" || sk === "Corp_PDiv" ? num(state[sk]) * bal : num(state[sk]);
+  if ((sk === "Corp_PInt" || sk === "Corp_PDiv") && !(bal > 0)) return;
+  const target = k === "rev" ? v + arV("w", "nonrec") + arV("l", "nonrec") : v;   // the grid holds gross revenue; the input holds revenue net of non-recurring
+  const rest = +(target - arV("l", k)).toFixed(2);
+  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Wayne column takes the difference; if that would go negative, Lexan takes the whole figure
+  saveAR(); arPaint(); arSummary();
+}
+function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
 arRender(); arSummary();
 function syncCards() {
   document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : el.hasAttribute("data-pct") ? +(num(state[el.dataset.k]) * 100).toFixed(4) : state[el.dataset.k]; });
   holdingTotals();
 }
 document.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input", () => {
-  state[el.dataset.k] = el.dataset.k === "Corp_ACB" ? (Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : "") : el.hasAttribute("data-pct") ? num(el.value) / 100 : num(el.value); render();
+  state[el.dataset.k] = el.dataset.k === "Corp_ACB" ? (Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : "") : el.hasAttribute("data-pct") ? num(el.value) / 100 : num(el.value); arFromState(el.dataset.k); render();
 }));
 for (const L of LISTS) {
   const list = $(L.pfx + "List");
@@ -1920,14 +1933,15 @@ function parseCorpReport(text) {
   if (!found.over && !found.sal) { /* nothing */ }
   else if (found.over && found.sal && /total/i.test(found.over.line) && found.over.value > found.sal.value) { found.over = { value: found.over.value - found.sal.value, line: found.over.line + " (less owner salary)" }; }
   const nL = (String(text).match(/lexan holdings/gi) || []).length, nW = (String(text).match(/wayne a\.? dong/gi) || []).length;
+  const ym = String(text).match(/(?:year|period|fiscal year)\s+ended?[^\n]{0,30}?\b(20\d\d)\b/i) || String(text).match(/\b(?:december|june|march|september)\s+\d{1,2},?\s+(20\d\d)/i);
   const ent = nL > nW ? "lexan" : nW > nL ? "wayne" : "";   // the name that appears more often; a tie means choose the corporation yourself
-  return { found, entity: ent };
+  return { found, entity: ent, year: ym ? +ym[1] : 0 };
 }
 let corpRev = null;   // { entity, rows: [{key,label,target,kind,value,line}], src }
 function showCorpReview(parsed, src) {
   const sel = $("corpEntity").value, ent = sel === "auto" ? parsed.entity : sel;
   const rows = CORP_FIELDS.filter(f => parsed.found[f[0]]).map(f => ({ key: f[0], label: f[1], target: f[2], kind: f[3], value: parsed.found[f[0]].value, line: parsed.found[f[0]].line }));
-  corpRev = { entity: ent, rows, src };
+  corpRev = { entity: ent, rows, src, year: parsed.year };
   const name = { wayne: "Dr. Wayne A. Dong Inc.", lexan: "Lexan Holdings Inc." }[ent] || "Corporation not detected (choose one above)";
   if (!rows.length) { $("corpImpOut").innerHTML = `<p class="text-red-600 mt-1">No recognisable line items found in ${esc(src)}. If the PDF is scanned or protected, paste its text above instead.</p>`; return; }
   $("corpImpOut").innerHTML = `<div class="mt-2 font-semibold text-slate-800">Review Extracted Corporate Figures &mdash; ${esc(name)} <span class="font-normal text-slate-500">(${esc(src)})</span></div>
@@ -1937,19 +1951,23 @@ function showCorpReview(parsed, src) {
     `</tbody></table></div><button id="corpApply" type="button" class="btn w-full mt-2">Apply to Corporate Baseline</button>
     <p class="text-slate-500 mt-1">Recurring figures replace the matching Corporate inputs. One-Time lines (such as capital gains) are left out of the forward baseline. Passive income is converted to a % yield on the corporate balance. Both corporations feed the one combined corporate baseline.</p>`;
 }
+const CORP_TO_AR = { rev: "rev", over: "over", sal: "sal", div: "spd", pint: "int", pdiv: "pdv", cg: "cg", re: "reC", nerd: "rd", erd: "erd", grip: "grip", cda: "cda" };
 function applyCorpReview() {
   if (!corpRev) return;
-  const get = k => { const r = corpRev.rows.find(x => x.key === k), tr = r && $("corpImpOut").querySelector(`tr[data-ci="${corpRev.rows.indexOf(r)}"]`);
-    return r && tr && tr.querySelector("[data-ck]").value === "rec" ? Math.max(0, num(tr.querySelector("[data-cv]").value)) : null; };
-  const applied = [], set = (k, v, label) => { state[k] = v; applied.push(`${label}: ${fmt$(v)}`); };
-  const bal = get("bal"), base = bal != null && bal > 0 ? bal : num(state.Corp_Bal);
-  for (const f of CORP_FIELDS) {
-    if (!f[2]) continue; const v = get(f[0]); if (v == null) continue;
-    if (f[2] === "Corp_PInt" || f[2] === "Corp_PDiv" || f[2] === "Corp_PCG") { if (base > 0) { state[f[2]] = v / base; applied.push(`${f[1]}: ${fmt$(v)} = ${(v / base * 100).toFixed(2)}% of balance`); } }
-    else set(f[2], v, f[1]);
+  const en = corpRev.entity === "lexan" ? "l" : "w", applied = [];
+  const val = r => { const tr = $("corpImpOut").querySelector(`tr[data-ci="${corpRev.rows.indexOf(r)}"]`); return { v: Math.max(0, num(tr.querySelector("[data-cv]").value)), rec: tr.querySelector("[data-ck]").value === "rec" }; };
+  for (const r of corpRev.rows) {
+    const { v, rec } = val(r), k = CORP_TO_AR[r.key];
+    if (r.key === "bal") { if (rec) { state.Corp_Bal = v; applied.push(`${r.label}: ${fmt$(v)}`); } continue; }   // the portfolio the passive yields are measured against
+    if (r.key === "cg") { AR[en].cg = v; AR.excl = rec ? false : true; if (v > 0 && !rec) state.Corp_OTCG = v; applied.push(`${r.label}: ${fmt$(v)} (${rec ? "recurring, kept in the yield" : "one-time, excluded from the baseline"})`); continue; }
+    if (!rec || !k) continue;
+    AR[en][k] = v; applied.push(`${r.label}: ${fmt$(v)}`);
   }
-  syncCards(); render();
-  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline:</b><ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (every line was marked One-Time).</li>"}</ul>Check the Corporate Inputs; turn on "Explicit passive tax model" to use the passive yields.</div>`;
+  if (corpRev.year) AR.year = corpRev.year;
+  if (!num(state.Corp_OTCGYear) && num(state.Corp_OTCG) > 0) state.Corp_OTCGYear = num(state.StartYear) + 1;
+  saveAR(); arRender(); arApply(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
+  const entName = en === "w" ? "Wayne A. Dong Inc." : "Lexan Holdings Inc.";
+  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${corpRev.entity ? "" : "; corporation not detected, so Wayne A. Dong Inc. was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
   corpRev = null;
 }
 async function ensurePdfJs() {
