@@ -49,26 +49,25 @@
   #drop.drag { background: #eef4ff; border-color: #2f5597; }
   /* tab bar, collapsible cards, layout in single-card views */
   html, body { overflow-x: hidden; }
-  #tabBar { position: sticky; top: 0; z-index: 40; background: rgba(255,255,255,.96); border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-  #tabBar .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
-  #tabBar .tab { flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #475569; background: transparent; white-space: nowrap; cursor: pointer; }
-  #tabBar .tab:hover { background: #f1f5f9; }
-  #tabBar .tab.on { background: #1f3864; color: #fff; border-color: #1f3864; }
+  #tabBar { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 8px; margin-bottom: 1.5rem; }
+  #tabBar .tabs { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  #tabBar .tab { flex: 0 1 auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 600; color: #475569; background: #f8fafc; white-space: normal; text-align: center; cursor: pointer; }
+  #tabBar .tab:hover { background: #eef2f7; }
+  #tabBar .tab.on { background: #1f3864; color: #fff; border-color: #1f3864; box-shadow: 0 0 0 2px #bfd0ee; }
+  #tabBar .tab:focus-visible { outline: 2px solid #2f5597; outline-offset: 2px; }
   #tabBar .tab.hidden { display: none; }
   .tab-hide { display: none !important; }
   .tglbtn { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; vertical-align: middle; cursor: pointer; }
   .tglbtn:hover { background: #f1f5f9; }
   [data-card] > h2, [data-card] > div > h2 { overflow-wrap: anywhere; }
   [data-card], [data-card] > * { min-width: 0; }
-  body:not([data-tab="all"]) .layout { display: block; }
-  body:not([data-tab="all"]) .layout > aside, body:not([data-tab="all"]) .layout > main { width: 100%; max-width: none; }
-  body[data-tab="inputs"] .layout > aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
-  body[data-tab="inputs"] .layout > aside > * { margin-top: 0 !important; }
+  .layout > #inputsCol, .layout > main { width: 100%; max-width: none; }
+  body[data-tab="inputs"] #inputsCol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
+  body[data-tab="inputs"] #inputsCol > * { margin-top: 0 !important; }
   #kpis > div { min-width: 0; overflow-wrap: anywhere; }
 </style>
 </head>
 <body class="bg-slate-50" data-tab="all">
-<nav id="tabBar" aria-label="Card tabs"><div class="max-w-7xl mx-auto px-4"><div class="tabs" id="tabs" role="tablist"></div></div></nav>
 <div class="max-w-7xl mx-auto px-4 py-6">
   <header class="mb-6">
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
@@ -77,9 +76,11 @@
     <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
   </header>
 
-  <div class="layout grid grid-cols-1 lg:grid-cols-12 gap-6">
+  <nav id="tabBar" aria-label="Card tabs"><div class="tabs" id="tabs" role="tablist"></div></nav>
+
+  <div class="layout space-y-6">
     <!-- ===================== Controls ===================== -->
-    <aside class="lg:col-span-4 space-y-4">
+    <div id="inputsCol" class="space-y-4">
       <section data-card="strategy" data-title="Drawdown strategy" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Drawdown strategy</h2>
         <div class="seg flex" id="stratSeg">
@@ -218,7 +219,7 @@
         <div id="importOut" class="text-xs"></div>
       </section>
 
-      <section data-card="scenarios" data-title="Scenario manager" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+      <section data-card="scenarios" data-title="Scenario manager" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Scenario manager</h2>
         <div class="flex gap-2"><input id="scName" placeholder="Scenario name" class="flex-1 border border-slate-300 rounded-md px-2 py-1 text-sm"><button id="scSave" class="btn btn-primary">Save</button></div>
         <ul id="scList" class="text-sm divide-y border rounded-md max-h-48 overflow-auto"></ul>
@@ -234,15 +235,10 @@
         <button id="scCompare" class="btn w-full">Overlay A vs. B</button>
         <p class="text-xs text-slate-500">Saved in this browser only (localStorage). Export to keep a local backup.</p>
       </section>
-
-      <section data-card="allinputs" data-title="All inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 fld">
-        <h2 class="font-semibold text-slate-800">All inputs (same as the Dashboard tab)</h2>
-        <div id="advGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4"></div>
-      </section>
-    </aside>
+    </div>
 
     <!-- ===================== Results ===================== -->
-    <main class="lg:col-span-8 space-y-6">
+    <main class="space-y-6">
       <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
       <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
       <section data-card="wl" data-title="With / without whole life" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#2f5597]"><h2 class="font-semibold text-slate-800 mb-2">With vs. without whole life</h2><div id="kpiWL" class="overflow-x-auto"></div></section>
@@ -1075,7 +1071,7 @@ const ADV = [
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
 ];
 function buildAdvanced() {
-  const g = $("advGrid");
+  const g = $("advGrid"); if (!g) return;   // the separate "All inputs" card was replaced by the All Inputs tab
   for (const [k, label, t] of ADV) {
     const wrap = document.createElement("div");
     const id = "in_" + k;
@@ -1091,6 +1087,7 @@ function buildAdvanced() {
   }
 }
 function syncAdvanced() {
+  if (!$("advGrid")) { syncCards(); return; }
   for (const [k, , t] of ADV) {
     const el = $("in_" + k);
     if (document.activeElement === el) continue;
@@ -1726,7 +1723,7 @@ function setupCollapsible() {
 $("expAll").addEventListener("click", () => cards.forEach(c => c.set(false)));
 $("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
 
-const TAB_LABELS = { all: "All Cards", inputs: "Inputs" };
+const TAB_LABELS = { all: "All Cards", inputs: "All Inputs" };
 function setupTabs() {
   const bar = $("tabs");
   const defs = [["all", TAB_LABELS.all], ["inputs", TAB_LABELS.inputs], ...cards.map(c => [c.id, c.title])];
@@ -1749,6 +1746,7 @@ function applyTab() {
   cards.forEach(c => c.el.classList.toggle("tab-hide", !(t === "all" || t === c.id || (t === "inputs" && c.group === "inputs"))));
   document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
   $("allTools").classList.toggle("hidden", t !== "all");
+  document.querySelectorAll(".layout > #inputsCol, .layout > main").forEach(c => c.classList.toggle("tab-hide", ![...c.children].some(k => !k.classList.contains("tab-hide") && !(k.id === "cmpSection" && k.classList.contains("hidden")))));
 }
 function selectTab(t, userClick = true) {
   document.body.dataset.tab = t;
