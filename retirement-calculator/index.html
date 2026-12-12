@@ -212,10 +212,23 @@
         <div class="border-t pt-2 space-y-1">
           <h3 class="font-semibold text-sm text-slate-800">Dividend to Spouse</h3>
           <div class="cgrid">
-            <div><label for="c_Sp_Div">Spouse dividend ($/yr)</label><input id="c_Sp_Div" data-k="Sp_Div" type="number" step="1000"></div><div><label for="c_Sp_DivType">Dividend type</label><select id="c_Sp_DivType" data-k="Sp_DivType"><option value="0">Non-eligible</option><option value="1">Eligible (limited to GRIP)</option></select></div>
-            <div><label for="c_Sp_Age">Spouse age (0 = unknown)</label><input id="c_Sp_Age" data-k="Sp_Age" type="number" step="1"></div><div><label for="c_Sp_Excl">TOSI exempt?</label><select id="c_Sp_Excl" data-k="Sp_Excl"><option value="0">No</option><option value="1">Yes (excluded)</option></select></div>
+            <div><label for="c_Sp_Div">Spouse dividend ($/yr) <a href="#tosiCard" id="tosiLink" class="text-[#2f5597] underline">TOSI check</a></label><input id="c_Sp_Div" data-k="Sp_Div" type="number" step="1000"></div><div><label for="c_Sp_DivType">Dividend type</label><select id="c_Sp_DivType" data-k="Sp_DivType"><option value="0">Non-eligible</option><option value="1">Eligible (limited to GRIP)</option></select></div>
+            <div><label for="c_Sp_Age">Spouse age (0 = unknown)</label><input id="c_Sp_Age" data-k="Sp_Age" type="number" step="1"></div>
           </div>
-          <div id="tosiWarn" class="hidden text-xs rounded px-2 py-1 bg-amber-50 border border-amber-300 text-amber-800"><b>TOSI warning:</b> dividends to a spouse under 65 without an excluded-business exemption may be taxed at the top rate (tax on split income). Not modelled; confirm with your accountant.</div>
+          <details id="tosiCard" class="border rounded-lg p-2 mt-1" open>
+            <summary class="font-semibold text-xs text-slate-800 cursor-pointer">TOSI Eligibility Check (Spouse / Family Dividends)</summary>
+            <div class="space-y-2 mt-2">
+              <div id="tosiBadge" class="text-xs rounded px-2 py-1 border"></div>
+              <label class="flex items-center gap-2 text-sm font-semibold"><input id="tosiPreset" type="checkbox" class="accent-[#1f3864]"> Spouse Qualifies (TOSI-Exempt) &mdash; one-click preset</label>
+              <div class="cgrid">
+                <div><label for="c_Sp_AgeBr">Recipient age bracket (used when spouse age is 0)</label><select id="c_Sp_AgeBr" data-k="Sp_AgeBr"><option value="0">Under 18</option><option value="1">18&ndash;24</option><option value="2">25+</option></select></div><div><label for="c_Sp_Rel">Relationship</label><select id="c_Sp_Rel" data-k="Sp_Rel"><option value="0">Spouse / common-law partner</option><option value="1">Other related individual</option></select></div>
+                <div><label for="c_Sp_Hrs">Excluded business: recipient works 20+ hrs/week in the business (this year, or any 5 prior years)</label><select id="c_Sp_Hrs" data-k="Sp_Hrs"><option value="0">No</option><option value="1">Yes</option></select></div><div><label for="c_Sp_Sh10">Excluded shares (25+): owns &ge;10% of votes AND &ge;10% of value</label><select id="c_Sp_Sh10" data-k="Sp_Sh10"><option value="0">No</option><option value="1">Yes</option></select></div>
+                <div><label for="c_Sp_NotPC">Excluded shares (25+): corporation is NOT a professional corporation and earns &lt;90% of income from services</label><select id="c_Sp_NotPC" data-k="Sp_NotPC"><option value="0">No</option><option value="1">Yes</option></select></div><div><label for="c_Sp_RR">Reasonable return test met, or confirmed TOSI-exempt by your CPA</label><select id="c_Sp_RR" data-k="Sp_RR"><option value="0">No</option><option value="1">Yes</option></select></div>
+              </div>
+              <p class="text-xs text-slate-500"><b>Owner age 65+ rule (automatic):</b> in every projection year in which the owner is 65 or older, dividends to a spouse are TOSI-exempt, like pension income splitting. It does not apply to other related individuals. Before 65, any one exclusion above makes the dividend exempt. Exempt dividends use the spouse's graduated federal and BC brackets, basic personal amount and dividend tax credit. Subject-to-TOSI dividends are taxed at the top combined rate (53.50% before credits) with no basic personal amount or lower brackets, only the dividend tax credit. Planning screen only; confirm with your CPA.</p>
+              <div id="tosiCalc" class="overflow-x-auto"></div>
+            </div>
+          </details>
           <p class="text-xs text-slate-500">Paid from after-tax retained earnings, so it is not deducted from corporate active income. The grossed-up dividend and the federal and BC dividend tax credits flow into the spouse's T1, and the dividend recovers RDTOH.</p>
         </div>
         <div class="border-t pt-2 space-y-1">
@@ -420,7 +433,8 @@ const DEFAULTS = {
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
   Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
-  Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0,           // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
+  Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0, Sp_AgeBr: 2, Sp_Rel: 0, Sp_Hrs: 0, Sp_Sh10: 0, Sp_NotPC: 0, Sp_RR: 0,   // Sp_Excl = "spouse qualifies" preset; the rest are the TOSI screening answers
+             // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
   Corp_PassOn: 0, Corp_PInt: 0, Corp_PCG: 0, Corp_PDiv: 0,  // explicit passive tax model on/off (Corp_Ret then = pre-tax return); yields on the corporate balance: interest/foreign/rent, realized gains, Cdn eligible dividends
   Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
   Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
@@ -442,6 +456,20 @@ const MELTDOWN_ORDER = { nr: 1, cda: 2, div: 4, rr: 3, tf: 5 };   // Non-reg -> 
 const BRACKET_ORDER = { cda: 1, nr: 2, div: 3, rr: 4, tf: 5 };   // Bracket-Fill top-ups: CDA -> Non-reg -> Corp div / RRSP -> TFSA last
 const YEARS = 40, N_EVAL = 8;
 
+// TOSI screen. Returns { exempt, reason } for one projection year. ownerAge: the business owner (primary); spAge: recipient's age (0 = use the age bracket answer).
+function tosiStatus(I, ownerAge, spAge) {
+  const br = spAge > 0 ? (spAge < 18 ? 0 : spAge < 25 ? 1 : 2) : I.Sp_AgeBr;
+  if (I.Sp_Rel < 1 && ownerAge >= 65) return { exempt: true, reason: "Owner Age 65+ Spousal Rule" };
+  if (I.Sp_Excl > 0) return { exempt: true, reason: "Spouse qualifies (preset)" };
+  if (br >= 1 && I.Sp_Hrs > 0) return { exempt: true, reason: "Excluded Business 20+ hrs/wk" };
+  if (br >= 2 && I.Sp_Sh10 > 0 && I.Sp_NotPC > 0) return { exempt: true, reason: "Excluded Shares" };
+  if (I.Sp_RR > 0) return { exempt: true, reason: "Reasonable Return / CPA confirmed" };
+  return { exempt: false, reason: "No exclusion met" };
+}
+// Tax on a subject-to-TOSI dividend: grossed up, top combined rate, dividend tax credit only (no basic personal amount, no lower brackets).
+const tosiTax = (sdE, sdN) => ({
+  fed: sdE * (FED_TOP - TAX.Fed_DTC_E) * (1 + TAX.GU_E) + sdN * (FED_TOP - TAX.Fed_DTC_N) * (1 + TAX.GU_N),
+  bc: sdE * (BC_TOP - TAX.BC_DTC_E) * (1 + TAX.GU_E) + sdN * (BC_TOP - TAX.BC_DTC_N) * (1 + TAX.GU_N) });
 function bracketTax(ti, thr, dRate, idx) {           // = SUMPRODUCT((TI>thr*idx)*(TI-thr*idx)*dRate)
   let t = 0;
   for (let k = 0; k < thr.length; k++) if (ti > thr[k] * idx) t += (ti - thr[k] * idx) * dRate[k];
@@ -620,7 +648,7 @@ function runProjection(inp, S, noCompare) {
     // dividend to the spouse: a distribution of after-tax retained earnings (never a corporate deduction); eligible only up to the GRIP balance
     const sd = Math.min(Math.max(0, I.Sp_Div * f * Math.pow(1 + I.Sp_DivG, i)), Math.max(0, dvAv0 - fd0));
     const gripA = b.grip + gripAdd, sdE = I.Sp_DivType > 0 ? Math.min(sd, gripA) : 0, sdN = sd - sdE;
-    const sAge = I.Sp_Age > 0 ? I.Sp_Age + i : age, tosi = sd > 0 && sAge < 65 && !(I.Sp_Excl > 0) ? 1 : 0;   // target taxable dividend draw (personal tax) + one-time dividend
+    const sAge = I.Sp_Age > 0 ? I.Sp_Age + i : age, tsx = tosiStatus(I, age, I.Sp_Age > 0 ? sAge : 0), tosi = sd > 0 && !tsx.exempt ? 1 : 0, tT = tosi ? tosiTax(sdE, sdN) : { fed: 0, bc: 0 };   // target taxable dividend draw (personal tax) + one-time dividend
     // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
     // CPP, OAS, rent, RRIF minimums and non-reg yield already use up part of the room. Spending shortfalls are then topped up by the rank order.
     const gDiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N);
@@ -665,8 +693,8 @@ function runProjection(inp, S, noCompare) {
       const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
       const TI = NI - cl;
       const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
-      const sTI = spInc + spl + sdGross;   // spouse: other income + split pension + grossed-up dividend (federal and BC dividend tax credits in fedTax / bcTax)
-      const sfed = fedTax(sTI, sdE, sdN, spl, sAge, idxF), sbc = bcTax(sTI, sdE, sdN, spl, sAge, idxB);
+      const sTI = spInc + spl + (tosi ? 0 : sdGross);   // spouse: other income + split pension + grossed-up dividend (federal and BC dividend tax credits in fedTax / bcTax)
+      const sfed = fedTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxF) + tT.fed, sbc = bcTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxB) + tT.bc;
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
       return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
@@ -746,7 +774,7 @@ function runProjection(inp, S, noCompare) {
       eff: gti > 0 ? R.tax / gti : 0,
       corpTax: crent * TAX.Corp_Pass + cGtax + aTax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
-      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, refund,
+      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom,
       end: e,
     });
@@ -1279,6 +1307,7 @@ function render() {
 
   const all = runAll(state);
   last = all;
+  holdingTotals();   // corporate tax engine table and TOSI card read the fresh projection
   const rows = all.rows[S - 1], sm = all.sums[S - 1];
   const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
   const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
@@ -1613,6 +1642,32 @@ function persNWHtml(nw) {
     </tbody></table></div>`;
 }
 $("persNW").addEventListener("click", e => { if (!e.target.closest("#persWorkBtn")) return; persWorkOpen = !persWorkOpen; holdingTotals(); });
+function renderTosi(rows) {
+  const I = cleanInputs(state), yr = rows.find(r => r.sd > 0) || rows[0], bd = $("tosiBadge");
+  $("tosiPreset").checked = num(state.Sp_Excl) > 0;
+  if (!yr) return;
+  const i0 = rows.indexOf(yr), spA = I.Sp_Age > 0 ? I.Sp_Age + i0 : 0, st = tosiStatus(I, yr.age, spA);
+  const firstSubject = rows.find(r => r.sd > 0 && r.tosi), lastSubject = rows.filter(r => r.sd > 0 && r.tosi).pop();
+  bd.className = "text-xs rounded px-2 py-1 border " + (st.exempt ? "bg-emerald-50 border-emerald-400 text-emerald-800" : "bg-amber-50 border-red-400 text-red-800");
+  bd.innerHTML = st.exempt ? `<b>TOSI-Exempt &mdash; Graduated Rates Apply</b> (${esc(st.reason)}${!rows.some(r => r.tosi) ? "" : "; subject to TOSI in some years, see below"})`
+    : `<b>Subject to TOSI &mdash; Top Marginal Rate Applies</b> (${esc(st.reason)})${lastSubject && lastSubject.age < 65 ? "" : ""}`;
+  if (!st.exempt && I.Sp_Rel < 1) { const y65 = rows.find(r => r.age >= 65); bd.innerHTML += y65 ? `<br>Becomes TOSI-exempt automatically from ${y65.year} (owner age 65): Owner Age 65+ Spousal Rule.` : ""; }
+  // dividend tax calculator: first year with a dividend, graduated vs. top-rate
+  if (!(yr.sd > 0)) { $("tosiCalc").innerHTML = `<p class="text-xs text-slate-500">Enter an annual dividend to spouse to see the tax comparison.</p>`; return; }
+  const idxF = Math.pow(1 + I.Infl, Math.max(0, yr.year - TAX.TaxYear)), idxB = Math.pow(1 + I.Infl, Math.max(0, yr.year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
+  const sA = I.Sp_Age > 0 ? I.Sp_Age + i0 : yr.age, spInc = I.Spouse_Inc * yr.f, gross = yr.sdE * (1 + TAX.GU_E) + yr.sdN * (1 + TAX.GU_N);
+  const base = fedTax(spInc, 0, 0, 0, sA, idxF) + bcTax(spInc, 0, 0, 0, sA, idxB);
+  const grad = fedTax(spInc + gross, yr.sdE, yr.sdN, 0, sA, idxF) + bcTax(spInc + gross, yr.sdE, yr.sdN, 0, sA, idxB) - base;
+  const tt = tosiTax(yr.sdE, yr.sdN), top = tt.fed + tt.bc, df = yr.df;
+  $("tosiCalc").innerHTML = `<table class="mini num w-full"><thead><tr class="text-slate-500"><th>${yr.year} (age ${yr.age})</th><th>Amount</th></tr></thead><tbody>
+    <tr><td>Dividend paid to spouse (${I.Sp_DivType > 0 ? "eligible" : "non-eligible"}, ${I.Sp_DivType > 0 ? "138" : "115"}% gross-up)</td><td>${fmt$(yr.sd / df)}</td></tr>
+    <tr><td>Grossed-up taxable dividend</td><td>${fmt$(gross / df)}</td></tr>
+    <tr class="border-t"><td>Tax if TOSI-exempt (graduated rates, BPA, dividend tax credit)</td><td>${fmt$(grad / df)} (${pct(yr.sd ? grad / yr.sd : 0)})</td></tr>
+    <tr><td>Tax if subject to TOSI (top rate, dividend tax credit only)</td><td>${fmt$(top / df)} (${pct(yr.sd ? top / yr.sd : 0)})</td></tr>
+    <tr class="border-t font-semibold"><td>Tax at stake (${st.exempt ? "currently exempt" : "currently subject to TOSI"})</td><td>${fmt$((top - grad) / df)}</td></tr></tbody></table>`;
+}
+$("tosiPreset").addEventListener("change", e => { state.Sp_Excl = e.target.checked ? 1 : 0; render(); });
+$("tosiLink").addEventListener("click", e => { e.preventDefault(); const c = $("tosiCard"); c.open = true; c.scrollIntoView({ block: "center" }); });
 function holdingTotals() {
   const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort") - sum(arr, "heloc");
   const pRows = sum(state.Accts, "bal"), cRows = sum(state.CAccts, "bal"), pRe = eq(state.Props), cRe = eq(state.CProps);
@@ -1625,10 +1680,10 @@ function holdingTotals() {
   $("corpNW").innerHTML = `<span class="text-slate-600">Total Corporate Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(corp)}</b> <span class="text-xs text-slate-500">(before wind-up tax; CDA ${fmt$(+state.Corp_CDA || 0)}, RDTOH ${fmt$(+state.Corp_RDTOH || 0)})</span>`;
   {   // corporate tax engine table: active income, SBD grind, passive tax, RDTOH pools, spouse dividend
     const rows = (last && last.rows[stratIdx() - 1]) || [], act = rows.filter(r => r.cRev > 0 || r.sal > 0 || r.sd > 0 || r.pTax > 0 || r.aaii > 0), x = (r, v) => fmt$(v / r.df);
-    $("tosiWarn").classList.toggle("hidden", !rows.some(r => r.tosi));
+    renderTosi(rows);
     $("corpEng").innerHTML = !act.length ? `<p class="text-xs text-slate-500">Enter active income, a spouse dividend or passive yields above to see the corporate tax engine by year.</p>` :
       `<table class="mini num w-full"><thead><tr class="text-slate-500"><th>Year</th><th>Age</th><th>Revenue</th><th>Salary</th><th>Active taxable</th><th>SBD limit</th><th>Active tax</th><th>AAII</th><th>Passive tax</th><th>Spouse div</th><th>RDTOH refund</th><th>GRIP</th><th>ERDTOH</th><th>NERDTOH</th><th>RRSP room</th></tr></thead><tbody>` +
-      act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.tosi ? ' <span class="text-red-600 font-medium" title="TOSI may apply">TOSI</span>' : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
+      act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.sd > 0 ? (r.tosi ? ' <span class="text-red-600 font-medium" title="Subject to TOSI: top marginal rate">TOSI</span>' : ` <span class="text-emerald-700" title="${esc(r.tosiWhy)}">exempt</span>`) : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
   }
 }
 // ---------- Annual Report Baseline (Wayne A. Dong Inc. + Lexan Holdings Inc.) ----------
