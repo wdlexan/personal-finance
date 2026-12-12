@@ -241,6 +241,18 @@
             <div><label for="c_Corp_ERDTOH">Opening ERDTOH ($)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
           </div>
           <p class="text-xs text-slate-500">When On, the Corporate return in All inputs is read as a <b>pre-tax</b> return and passive tax is charged explicitly: interest, foreign dividends and rent 50.67% (30.67% to NERDTOH); gains 25.335% (15.335% to NERDTOH, the untaxed half to CDA); Canadian dividends 38.33% Part IV (all to ERDTOH). AAII = passive income + 50% of gains + Canadian dividends (including corporate rent); each $1 above $50,000 cuts next year's $500,000 SBD limit by $5 (nil at $150,000). Eligible dividends recover 38.33% from ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only. Yields must not exceed the return.</p>
+        <div class="border-t pt-2 space-y-1" id="futMod">
+          <h3 class="font-semibold text-sm text-slate-800">Future Corporate Income &amp; Personal Salary</h3>
+          <div class="cgrid">
+            <div class="col-span-2"><label for="sl_Fut">Future annual corporate income ($/yr, today's $; added to active revenue): <b id="v_Fut"></b></label><div class="flex items-center gap-2"><input id="sl_Fut" data-k="Corp_Fut" type="range" min="0" max="800000" step="5000" class="flex-1"><input id="n_Fut" data-k="Corp_Fut" type="number" min="0" max="800000" step="5000" class="!w-28"></div></div>
+            <div><label for="n_FutStart">Start age (0 = now)</label><input id="n_FutStart" data-k="Corp_FutStart" type="number" step="1"></div><div><label for="n_FutEnd">End age (0 = to the horizon)</label><input id="n_FutEnd" data-k="Corp_FutEnd" type="number" step="1"></div>
+            <div><label for="n_FutCPI">Inflation-indexed (CPI)</label><select id="n_FutCPI" data-k="Corp_FutCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div></div>
+            <div class="col-span-2"><label for="sl_Sal">Annual personal salary, T4 ($/yr, today's $): <b id="v_Sal"></b></label><div class="flex items-center gap-2"><input id="sl_Sal" data-k="Corp_Sal" type="range" min="0" max="300000" step="2500" class="flex-1"><input id="n_Sal" data-k="Corp_Sal" type="number" min="0" max="300000" step="2500" class="!w-28"></div></div>
+            <div><label for="n_SalStart">Salary start age (0 = now)</label><input id="n_SalStart" data-k="Corp_SalStart" type="number" step="1"></div><div><label for="n_SalEnd">Salary end age (0 = when work ends)</label><input id="n_SalEnd" data-k="Corp_SalEnd" type="number" step="1"></div>
+            <div><label for="n_SalCPI">Inflation-indexed (CPI)</label><select id="n_SalCPI" data-k="Corp_SalCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div><label for="n_SalCPP">CPP / CPP2 on the salary</label><select id="n_SalCPP" data-k="Corp_SalCPP"><option value="1">Apply during salary years</option><option value="0">Do not apply</option></select></div>
+          </div>
+          <p class="text-xs text-slate-500">Each year in the salary window, the salary and the employer CPP/CPP2 are deducted from corporate active income (never below $0), the salary is taxed in your personal T1 (with the OAS clawback test) and earns RRSP room (18%, up to the annual limit) that can be used the following year. Active income up to the remaining SBD limit (after the passive-income grind) is taxed at 11%, the rest at 27%, and the after-tax amount stays in the corporation as retained earnings. If the salary is larger than the income, the shortfall comes out of corporate savings. The Salary slider is the same input as "Owner salary T4" above.</p>
+        </div>
         <div class="border-t pt-2 space-y-1" id="passMod">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income (adjustable)</h3>
           <div class="cgrid">
@@ -472,6 +484,7 @@ const DEFAULTS = {
   Corp_PassOn: 0, Corp_PInt: 0, Corp_PCG: 0, Corp_PDiv: 0,  // explicit passive tax model on/off (Corp_Ret then = pre-tax return); yields on the corporate balance: interest/foreign/rent, realized gains, Cdn eligible dividends
   Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
   Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
+  Corp_Fut: 0, Corp_FutStart: 0, Corp_FutEnd: 0, Corp_FutCPI: 1, Corp_SalStart: 0, Corp_SalEnd: 0, Corp_SalCPI: 1, Corp_SalCPP: 1,   // future corporate income (added to active revenue) and the salary window / indexing / CPP toggle
   Corp_PassAmt: 0, Corp_PassStart: 0, Corp_PassEnd: 0, Corp_PassCPI: 1, Corp_PassNoProp: 1, Corp_PSOrd: 1, Corp_PSDiv: 0, Corp_PSCG: 0, Corp_CDAFirst: 1,   // passive income module: $/yr (today's $), start/end age (0 = now / horizon), CPI-indexed, net out corporate property rent, split shares (ordinary / eligible dividends / realized gains), CDA ahead of taxable dividends
   Corp_AAII0: 0, Corp_GRIP: 0, Corp_ERDTOH: 0,               // opening prior-year AAII, GRIP and eligible RDTOH balances
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
@@ -655,10 +668,12 @@ function runProjection(inp, S, noCompare) {
     // ---- corporate active income: revenue - overhead - owner salary - employer CPP, taxed at 11% up to the remaining SBD limit and 27% above ----
     const actOn = I.Corp_Rev > 0 || I.Corp_Sal > 0 || I.Corp_Over > 0;
     const stopAge = I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge, working = actOn ? (age < stopAge ? 1 : Math.min(1, Math.max(0, I.Corp_Post))) : 0;
-    const cRev = working * I.Corp_Rev * f * Math.pow(1 + I.Corp_RevG, i), cOver = working * I.Corp_Over * f * Math.pow(1 + I.Corp_OverG, i), sal = working * I.Corp_Sal * f * Math.pow(1 + I.Corp_SalG, i);
+    const futAmt = I.Corp_Fut > 0 && age >= I.Corp_FutStart && (I.Corp_FutEnd <= 0 || age <= I.Corp_FutEnd) ? I.Corp_Fut * (I.Corp_FutCPI > 0 ? f : 1) : 0;   // future corporate income: adds to active revenue inside its age window
+    const salWin = I.Corp_SalStart > 0 || I.Corp_SalEnd > 0, salOn = salWin ? (age >= I.Corp_SalStart && (I.Corp_SalEnd <= 0 || age <= I.Corp_SalEnd) ? 1 : 0) : working;
+    const cRev = working * I.Corp_Rev * f * Math.pow(1 + I.Corp_RevG, i) + futAmt, cOver = working * I.Corp_Over * f * Math.pow(1 + I.Corp_OverG, i), sal = salOn * I.Corp_Sal * (I.Corp_SalCPI > 0 ? f : 1) * Math.pow(1 + I.Corp_SalG, i);
     const ympe = TAX.YMPE * idxF, yampe = TAX.YAMPE * idxF;
-    const payCpp = sal > 0 ? TAX.CPP_Rate * Math.max(0, Math.min(sal, ympe) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, yampe) - ympe) : 0;   // employer share; the employee pays the same
-    const aTI = Math.max(0, cRev - cOver - sal - payCpp);
+    const payCpp = sal > 0 && I.Corp_SalCPP > 0 ? TAX.CPP_Rate * Math.max(0, Math.min(sal, ympe) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, yampe) - ympe) : 0;   // employer share; the employee pays the same
+    const aTI = Math.max(0, cRev - cOver - sal - payCpp);   // salary is deducted first; taxable active income never goes below $0
     const sbdLim = Math.max(0, TAX.SBD_Limit - TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr));
     const aSm = Math.min(aTI, sbdLim), aGen = aTI - aSm, aTax = aSm * TAX.SBR + aGen * TAX.GenR;
     const gripAdd = aGen * (1 - TAX.GenR);
@@ -827,7 +842,7 @@ function runProjection(inp, S, noCompare) {
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
-      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom,
+      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt,
       end: e,
     });
     b = e;
@@ -1461,8 +1476,8 @@ function render() {
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
-    ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
-    ["Corp active tax", r => d(r, r.aTax)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
+    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
+    ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
     ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
     ["Estate Tax (No WL)", r => db(r, r.etNoWl)], ["Estate Tax (With WL)", r => db(r, r.etWl)], ["Estate Tax Saved", r => db(r, r.etSaved)],
@@ -1474,7 +1489,7 @@ function render() {
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   schedCsv = () => WLE.toScheduleCsv(rows, cols.map(([label, fn]) => ({ label, value: fn })));   // every column, whatever is collapsed
-  const GRP = { corp: ["Corp active income", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
+  const GRP = { corp: ["Corp revenue", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
@@ -1494,6 +1509,10 @@ function render() {
     "Total tax paid": "Personal tax + OAS clawback + corporate tax (before RDTOH refunds).",
     "Personal eff. tax %": "(Personal tax + OAS clawback) / household taxable income = gross taxable income + the spouse's grossed-up dividend. Corporate tax is NOT in this ratio.",
     "Total burden %": "(Personal tax + OAS clawback + corporate tax - RDTOH refund) / (household taxable income - grossed-up dividends paid by the corporation + the corporation's taxable income earned this year, active + passive). Dividends are removed from the base so corporate income is counted once.",
+    "Corp revenue": "Active revenue including the Future Corporate Income slider inside its age window.",
+    "Owner salary": "T4 salary paid to you: deducted from corporate active income, taxed in your T1, and the basis for RRSP room.",
+    "Corp after-tax retained": "Revenue - overhead - salary - employer CPP - active corporate tax, added to (or, if negative, drawn from) corporate retained earnings.",
+    "RRSP room earned": "New RRSP room earned this year (18% of salary, up to the annual dollar limit); it can be used from next year. Room available now is in the Corporate tax engine table.",
     "Corp active income": "Revenue - overhead - owner salary - employer CPP (taxable active income of the corporation).",
     "Corp passive income": "Interest/foreign income and net rent + taxable half of realized gains (portfolio and property sales) + Canadian dividends received, earned inside the corporation.",
     "AAII (grind base)": "Adjusted aggregate investment income: 100% of interest/foreign/rent + 50% of realized gains + Canadian dividends. THIS year's AAII cuts NEXT year's SBD limit by $5 per $1 above $50,000 (nil at $150,000).",
@@ -1823,6 +1842,7 @@ function arFromState(sk) {
 function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
 arRender(); arSummary();
 function syncPass() {
+  $("v_Fut").textContent = fmt$(state.Corp_Fut); $("v_Sal").textContent = fmt$(state.Corp_Sal);
   const pc = k => Math.round(num(state[k]) * 100); $("v_PassAmt").textContent = fmt$(state.Corp_PassAmt);
   for (const [k, id] of [["Corp_PSOrd", "PSOrd"], ["Corp_PSDiv", "PSDiv"], ["Corp_PSCG", "PSCG"]]) { $("v_" + id).textContent = pc(k) + "%"; if (document.activeElement !== $("sl_" + id)) $("sl_" + id).value = pc(k); }
 }
