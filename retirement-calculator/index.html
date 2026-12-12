@@ -1544,6 +1544,42 @@ function startingNW(st) {
   const pers = pLiq + pOth + home + pRe, corp = cLiq + cOth + cRe;
   return { pers, corp, total: pers + corp, liquid: pLiq + cLiq, re: home + pRe + cRe, other: pOth + cOth };
 }
+let persWorkOpen = false;
+// "Show work" for Total Personal Net Worth: every line that feeds the number, using the same sources as startingNW().
+function persNWHtml(nw) {
+  const I = rollupHoldings(cleanInputs(state)), rows = (Array.isArray(state.Accts) ? state.Accts : []);
+  const props = Array.isArray(state.Props) ? state.Props : legacyProps(state), cprops = Array.isArray(state.CProps) ? state.CProps : [];
+  const nz = n => String(n ?? "").trim() || "Unnamed";
+  const line = (label, v, cls = "") => `<tr class="${cls}"><td class="!text-left">${label}</td><td>${fmt$(v)}</td></tr>`;
+  const reg = num(state.RRSP_Bal) + num(state.TFSA_Bal), nrBase = num(state.NR_MV);
+  const cash = rows.filter(a => a.type === "cash" || a.type === "alt"), wl = rows.filter(a => a.type === "wlcsv");
+  const acctLines = [
+    line("RRSP / RRIF", state.RRSP_Bal), line("TFSA", state.TFSA_Bal), line("Non-registered (input balance)", nrBase),
+    ...cash.map(a => line(`${esc(nz(a.name))} <span class="text-slate-400">(${a.type === "alt" ? "private equity / alt" : "cash / bank"}, in Non-reg)</span>`, a.bal)),
+    ...wl.map(a => line(`${esc(nz(a.name))} <span class="text-slate-400">(personal whole life CSV)</span>`, a.bal)),
+    num(state.Tx_Bal) ? line("Tax-free / estate pool (input balance)", state.Tx_Bal) : "",
+  ].join("");
+  const accts = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV + num(I.Tx_Bal);
+  const eqOf = p => num(p.val) - num(p.mort) - num(p.heloc), home = num(state.PR_Val);
+  const propLines = props.map(p => `<tr><td class="!text-left">${esc(nz(p.name))}${propPre(p) ? ' <span class="text-slate-400">(principal residence)</span>' : ""}<br><span class="text-slate-500">${fmt$(p.val)} &minus; ${fmt$(p.mort)} &minus; ${fmt$(p.heloc)} =</span></td><td>${fmt$(eqOf(p))}</td></tr>`).join("");
+  const reEq = props.reduce((t, p) => t + eqOf(p), 0), re = home + reEq;
+  const cLiq = I.Corp_Bal, cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0), cRe = cprops.reduce((t, p) => t + eqOf(p), 0);
+  const sub = "border-t font-semibold";
+  return `<div class="flex flex-wrap items-center gap-x-2"><span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(nw.pers)}</b>
+      <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>
+      <button type="button" id="persWorkBtn" class="chip" aria-expanded="${persWorkOpen}">${persWorkOpen ? "Hide work" : "Show work"}</button></div>
+    <div class="text-xs text-slate-600 mt-1">Accounts <b>${fmt$(accts)}</b> + Real estate / home equity <b>${fmt$(re)}</b> = <b>${fmt$(accts + re)}</b>${Math.abs(accts + re - nw.pers) > 0.5 ? ` <span class="text-red-600">(differs from total by ${fmt$(nw.pers - accts - re)})</span>` : ""}</div>
+    <div id="persWork" class="${persWorkOpen ? "" : "hidden"} mt-2"><table class="mini num w-full"><tbody>
+      <tr class="text-slate-500"><td class="!text-left" colspan="2"><b>Accounts</b></td></tr>${acctLines}${line("Accounts subtotal", accts, sub)}
+      <tr class="text-slate-500"><td class="!text-left pt-2" colspan="2"><b>Real estate / home equity</b> (market value &minus; mortgage &minus; HELOC = net equity)</td></tr>
+      ${home ? line("Home equity (input, already net of mortgage)", home) : ""}${propLines || (home ? "" : '<tr><td class="!text-left text-slate-500" colspan="2">No properties entered</td></tr>')}${line("Real estate / home equity subtotal", re, sub)}
+      ${line("Total Personal Net Worth", accts + re, "border-t font-bold text-[#1f3864]")}
+      <tr class="text-slate-500"><td class="!text-left pt-2" colspan="2"><b>Excluded from Personal Net Worth</b> (shown in Total Corporate Net Worth below)</td></tr>
+      ${line("Corporate / Holding Co. investment portfolio", cLiq, "text-slate-500")}${line("Corporate whole life CSV and other corporate assets", cOth, "text-slate-500")}${line("Corporate real estate equity", cRe, "text-slate-500")}
+      <tr class="text-slate-500"><td class="!text-left" colspan="2">Corporate liabilities (corporate mortgage/HELOC) are netted inside the corporate real estate equity above. No personal liabilities other than mortgage and HELOC are modelled.</td></tr>
+    </tbody></table></div>`;
+}
+$("persNW").addEventListener("click", e => { if (!e.target.closest("#persWorkBtn")) return; persWorkOpen = !persWorkOpen; holdingTotals(); });
 function holdingTotals() {
   const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort") - sum(arr, "heloc");
   const pRows = sum(state.Accts, "bal"), cRows = sum(state.CAccts, "bal"), pRe = eq(state.Props), cRe = eq(state.CProps);
@@ -1552,7 +1588,7 @@ function holdingTotals() {
   const rt = (a) => `All properties combined: Value <b>${fmt$(sum(a, "val"))}</b> · Mortgage <b>${fmt$(sum(a, "mort"))}</b> · HELOC <b>${fmt$(sum(a, "heloc"))}</b> · Net equity <b>${fmt$(eq(a))}</b> · Net rental <b>${fmt$(sum(a, "net"))}</b>/yr`;
   $("ppTot").innerHTML = rt(state.Props); $("cpTot").innerHTML = rt(state.CProps);
   const nw = startingNW(state), pers = nw.pers, corp = nw.corp;
-  $("persNW").innerHTML = `<span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(pers)}</b> <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>`;
+  $("persNW").innerHTML = persNWHtml(nw);
   $("corpNW").innerHTML = `<span class="text-slate-600">Total Corporate Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(corp)}</b> <span class="text-xs text-slate-500">(before wind-up tax; CDA ${fmt$(+state.Corp_CDA || 0)}, RDTOH ${fmt$(+state.Corp_RDTOH || 0)})</span>`;
   {   // corporate tax engine table: active income, SBD grind, passive tax, RDTOH pools, spouse dividend
     const rows = (last && last.rows[stratIdx() - 1]) || [], act = rows.filter(r => r.cRev > 0 || r.sal > 0 || r.sd > 0 || r.pTax > 0 || r.aaii > 0), x = (r, v) => fmt$(v / r.df);
