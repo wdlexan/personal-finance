@@ -47,21 +47,40 @@
   table.mini td, table.mini th { padding: 4px 8px; font-size: 12px; text-align: right; white-space: nowrap; }
   table.mini th:first-child, table.mini td:first-child { text-align: left; }
   #drop.drag { background: #eef4ff; border-color: #2f5597; }
+  /* tab bar, collapsible cards, layout in single-card views */
+  html, body { overflow-x: hidden; }
+  #tabBar { position: sticky; top: 0; z-index: 40; background: rgba(255,255,255,.96); border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  #tabBar .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
+  #tabBar .tab { flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #475569; background: transparent; white-space: nowrap; cursor: pointer; }
+  #tabBar .tab:hover { background: #f1f5f9; }
+  #tabBar .tab.on { background: #1f3864; color: #fff; border-color: #1f3864; }
+  #tabBar .tab.hidden { display: none; }
+  .tab-hide { display: none !important; }
+  .tglbtn { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; vertical-align: middle; cursor: pointer; }
+  .tglbtn:hover { background: #f1f5f9; }
+  [data-card] > h2, [data-card] > div > h2 { overflow-wrap: anywhere; }
+  [data-card], [data-card] > * { min-width: 0; }
+  body:not([data-tab="all"]) .layout { display: block; }
+  body:not([data-tab="all"]) .layout > aside, body:not([data-tab="all"]) .layout > main { width: 100%; max-width: none; }
+  body[data-tab="inputs"] .layout > aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
+  body[data-tab="inputs"] .layout > aside > * { margin-top: 0 !important; }
+  #kpis > div { min-width: 0; overflow-wrap: anywhere; }
 </style>
 </head>
-<body class="bg-slate-50">
+<body class="bg-slate-50" data-tab="all">
+<nav id="tabBar" aria-label="Card tabs"><div class="max-w-7xl mx-auto px-4"><div class="tabs" id="tabs" role="tablist"></div></div></nav>
 <div class="max-w-7xl mx-auto px-4 py-6">
   <header class="mb-6">
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
     <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
       Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
-    <div class="mt-2"><button id="collAll" type="button" class="btn text-xs">Expand / Collapse All</button></div>
+    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
   </header>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+  <div class="layout grid grid-cols-1 lg:grid-cols-12 gap-6">
     <!-- ===================== Controls ===================== -->
     <aside class="lg:col-span-4 space-y-4">
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+      <section data-card="strategy" data-title="Drawdown strategy" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Drawdown strategy</h2>
         <div class="seg flex" id="stratSeg">
           <button data-s="1">Standard</button><button data-s="2">RRSP Meltdown</button><button data-s="3">Custom</button><button data-s="4">Bracket-Fill (OAS Cap)</button>
@@ -84,7 +103,7 @@
         </div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+      <section data-card="levers" data-title="Key levers" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Key levers</h2>
         <div>
           <div class="flex justify-between text-sm"><label for="sl_spend" class="font-medium">Annual after-tax spending (today's $)</label><span id="v_spend" class="num font-semibold text-[#1f3864]"></span></div>
@@ -125,7 +144,7 @@
 
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="persCard">
+      <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="persCard">
         <h2 class="font-semibold text-slate-800">Personal Inputs</h2>
         <div class="grid grid-cols-2 gap-x-3 gap-y-2">
           <div><label for="c_RRSP_Bal">RRSP / RRIF ($)</label><input id="c_RRSP_Bal" data-k="RRSP_Bal" type="number" step="1000" ></div><div><label for="c_TFSA_Bal">TFSA ($)</label><input id="c_TFSA_Bal" data-k="TFSA_Bal" type="number" step="1000" ></div><div><label for="c_NR_MV">Non-Registered market value ($)</label><input id="c_NR_MV" data-k="NR_MV" type="number" step="1000" ></div><div><label for="c_NR_ACB">Non-Registered ACB ($)</label><input id="c_NR_ACB" data-k="NR_ACB" type="number" step="1000" ></div>
@@ -145,7 +164,7 @@
         <div id="persNW" class="text-sm border-t pt-3 num"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="corpCard">
+      <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="corpCard">
         <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
         <div class="grid grid-cols-2 gap-x-3 gap-y-2">
           <div><label for="c_Corp_Bal">Corporate investment portfolio, market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corporate ACB ($, blank = gains not modelled)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
@@ -187,7 +206,7 @@
         <div id="corpNW" class="text-sm border-t pt-3 num"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+      <section data-card="import" data-title="Import statements" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Import statements</h2>
         <div id="drop" class="border-2 border-dashed border-slate-300 rounded-lg p-5 text-center text-sm text-slate-600 cursor-pointer">
           Drop Wealthsimple, TD Direct Investing, IBKR (Flex Query) and Quicken <b>.csv</b> exports here (several brokerages at once), or click to choose. PDFs are read heuristically.
@@ -199,7 +218,7 @@
         <div id="importOut" class="text-xs"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+      <section data-card="scenarios" data-title="Scenario manager" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Scenario manager</h2>
         <div class="flex gap-2"><input id="scName" placeholder="Scenario name" class="flex-1 border border-slate-300 rounded-md px-2 py-1 text-sm"><button id="scSave" class="btn btn-primary">Save</button></div>
         <ul id="scList" class="text-sm divide-y border rounded-md max-h-48 overflow-auto"></ul>
@@ -216,26 +235,29 @@
         <p class="text-xs text-slate-500">Saved in this browser only (localStorage). Export to keep a local backup.</p>
       </section>
 
-      <details class="bg-white rounded-xl shadow-sm p-5 fld">
-        <summary class="font-semibold text-slate-800 cursor-pointer">All inputs (same as the Dashboard tab)</summary>
+      <section data-card="allinputs" data-title="All inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 fld">
+        <h2 class="font-semibold text-slate-800">All inputs (same as the Dashboard tab)</h2>
         <div id="advGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4"></div>
-      </details>
+      </section>
     </aside>
 
     <!-- ===================== Results ===================== -->
     <main class="lg:col-span-8 space-y-6">
-      <section class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></section>
+      <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
+      <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
+      <section data-card="wl" data-title="With / without whole life" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#2f5597]"><h2 class="font-semibold text-slate-800 mb-2">With vs. without whole life</h2><div id="kpiWL" class="overflow-x-auto"></div></section>
+      <section data-card="kpis" data-title="Key metrics" class="bg-white rounded-xl shadow-sm p-5"><h2 class="font-semibold text-slate-800 mb-2">Key metrics</h2><div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></div></section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
-        <div class="flex items-baseline justify-between mb-2">
+      <section data-card="chBalCard" data-title="Portfolio chart" class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-1 mb-2">
           <h2 class="font-semibold text-slate-800">Liquid portfolio, net worth and net after-tax estate</h2>
           <span class="text-xs text-slate-500 unitNote"></span>
         </div>
         <div class="relative h-72"><canvas id="chBal" aria-label="Line chart of liquid portfolio, net worth and after-tax estate by age"></canvas></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
-        <div class="flex items-baseline justify-between mb-2">
+      <section data-card="stratCard" data-title="Strategy comparison" class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-1 mb-2">
           <h2 class="font-semibold text-slate-800">Strategy comparison: same inputs, three drawdowns</h2>
           <span class="text-xs text-slate-500 unitNote"></span>
         </div>
@@ -243,7 +265,7 @@
         <div class="overflow-auto mt-3"><table class="mini num w-full" id="stratTable"></table></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 hidden" id="cmpSection">
+      <section data-card="cmpSection" data-title="Scenario comparison" class="bg-white rounded-xl shadow-sm p-5 hidden" id="cmpSection">
         <div class="flex items-baseline justify-between mb-2">
           <h2 class="font-semibold text-slate-800" id="cmpTitle">Saved scenarios</h2>
           <button id="cmpClose" class="btn text-xs">Close</button>
@@ -255,12 +277,12 @@
         <div class="overflow-auto mt-3"><table class="mini num w-full" id="cmpTable"></table></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
+      <section data-card="incCard" data-title="Income sources" class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Where each year's cash comes from (before tax)</h2>
         <div class="relative h-72"><canvas id="chInc" aria-label="Stacked bar chart of income sources by age"></canvas></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
+      <section data-card="schedCard" data-title="Year-by-year schedule" class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule <span class="text-sm font-normal text-slate-500" id="schedNote"></span> <button id="popSched" data-nocollapse type="button" class="btn text-xs ml-2">Open in New Window ↗</button></h2>
         <div id="schedBar" class="flex flex-wrap items-center gap-2 mb-2 text-xs"></div>
         <div class="overflow-auto max-h-[28rem] border rounded-lg">
@@ -1076,7 +1098,8 @@ function applyReturnSlider() {
 }
 
 // ---------- Charts ----------
-const charts = {};
+const charts = {}, specs = {};
+const mk = (id, cfg) => { specs[id] = { type: cfg.type, options: cfg.options }; return new Chart($(id), cfg); };
 const tooltipMoney = { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}`, title: c => `Age ${c[0].label}` } };
 const axisY = () => ({ ticks: { callback: v => fmtK(v), color: css("--text-secondary") }, grid: { color: css("--grid") } });
 const axisX = () => ({ ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true }, grid: { display: false }, title: { display: true, text: "Age", color: css("--text-secondary") } });
@@ -1084,7 +1107,7 @@ const legend = () => ({ position: "bottom", labels: { usePointStyle: true, boxHe
 function lineChart(id, labels, datasets) {
   const ds = datasets.map(s => ({ borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.15, fill: false, backgroundColor: "transparent", ...s }));
   if (charts[id]) { charts[id].data.labels = labels; charts[id].data.datasets = ds; charts[id].update(); return; }
-  charts[id] = new Chart($(id), { type: "line", data: { labels, datasets: ds },
+  charts[id] = mk(id, { type: "line", data: { labels, datasets: ds },
     options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
       plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: axisX(), y: axisY() } } });
 }
@@ -1157,7 +1180,7 @@ function render() {
     ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-600 font-medium" : ""],
   ];
   const T = lastRow.term, de = lastRow.de, k$ = v => fmt$(v / de);
-  const estateCard = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-emerald-700">
+  const estateCard = `<div>
     <div class="text-xs text-slate-500">Final Estate / Net Worth at second death (age ${lastRow.age}), with post-mortem planning</div>
     <table class="w-full text-sm num mt-1"><tbody>
       <tr><td>1. Gross Estate Value (incl. WL Death Benefit ${k$(T.wlDb)})</td><td class="text-right font-semibold">${k$(T.gross)}</td></tr>
@@ -1167,7 +1190,7 @@ function render() {
     </tbody></table>
     <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about <span class="text-red-600 font-medium">${k$(T.unplannedDiv)}</span> (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
     <p class="text-xs text-slate-500 mt-1">Under ITA s. 70(5.3) only the policy's cash surrender value (${k$(T.wlCsv)}), not the death benefit, is included in the corporate share value on the terminal return. A post-mortem pipeline / ITA s. 164(6) loss carryback with a CPA is needed within the Graduated Rate Estate window (first 3 taxation years) to avoid double taxation.</p></div>`;
-  const wlCmp = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#2f5597]">
+  const wlCmp = `<div>
     <div class="text-xs text-slate-500">Estate tax at age ${lastRow.age}: with vs. without the whole life policy (#${esc(String(state.WL_Pol || ""))})</div>
     <table class="w-full text-sm num mt-1"><thead><tr class="text-slate-500 text-xs"><th class="text-left font-normal"></th><th class="text-right font-normal">No WL</th><th class="text-right font-normal">With WL</th><th class="text-right font-normal">Difference</th></tr></thead><tbody>
       <tr><td>Estate Tax</td><td class="text-right text-red-600 font-medium">${k$(lastRow.etNoWl)}</td><td class="text-right text-red-600 font-medium">${k$(lastRow.etWl)}</td><td class="text-right font-semibold ${lastRow.etSaved < 0 ? "text-red-600" : "text-emerald-700"}">Saved ${k$(lastRow.etSaved)}</td></tr>
@@ -1175,10 +1198,11 @@ function render() {
     </tbody></table>
     <p class="text-xs text-slate-500 mt-1">Both runs use the same strategy and inputs. "No WL" drops the premiums and the policy entirely, so the extra net estate also reflects the corporate cash the premiums consumed.</p></div>`;
   const nw0 = startingNW(state);
-  const combined = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#1f3864]"><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
+  const combined = `<div><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
     <div class="text-2xl font-bold num text-[#1f3864]">${fmt$(nw0.total)}</div>
     <div class="text-xs text-slate-600 num">Personal ${fmt$(nw0.pers)} + Corporate ${fmt$(nw0.corp)} · Liquid ${fmt$(nw0.liquid)} · Real estate net equity ${fmt$(nw0.re)}${nw0.other ? ` · Other (whole life CSV) ${fmt$(nw0.other)}` : ""}</div></div>`;
-  $("kpis").innerHTML = combined + estateCard + wlCmp + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
+  $("kpiNW").innerHTML = combined; $("kpiEstate").innerHTML = estateCard; $("kpiWL").innerHTML = wlCmp;
+  $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
 
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
@@ -1211,7 +1235,7 @@ function render() {
   const incData = incSeries.map(([label, fn, c]) => ({ label, data: rows.map(r => d(r, fn(r))), backgroundColor: css(c), borderColor: "#fff", borderWidth: { top: 1 }, borderRadius: 2, borderSkipped: false }));
   const spendLine = { type: "line", label: "After-tax spending need", data: rows.map(r => d(r, r.spend)), borderColor: css("--text-primary"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, fill: false, order: -1 };
   if (!charts.chInc) {
-    charts.chInc = new Chart($("chInc"), { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
+    charts.chInc = mk("chInc", { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
       options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
         plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: { ...axisX(), stacked: true }, y: { ...axisY(), stacked: true } } } });
   } else {
@@ -1257,6 +1281,7 @@ function render() {
   publishSchedule();
 
   if (cmpOpen) renderCompare();
+  syncPops();
 }
 
 // ---------- Scenario manager ----------
@@ -1336,7 +1361,7 @@ function renderCompare() {
   const ds = [{ label: A.name, data: vals(a.sm), backgroundColor: css("--s1"), borderRadius: 4 },
               { label: B.name, data: vals(b.sm), backgroundColor: css("--s2"), borderRadius: 4 }];
   if (charts.chCmpBar) { charts.chCmpBar.data.datasets = ds; charts.chCmpBar.update(); }
-  else charts.chCmpBar = new Chart($("chCmpBar"), { type: "bar", data: { labels, datasets: ds },
+  else charts.chCmpBar = mk("chCmpBar", { type: "bar", data: { labels, datasets: ds },
     options: { maintainAspectRatio: false, animation: { duration: 250 }, plugins: { legend: legend(),
       tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}` } } },
       scales: { x: { ticks: { color: css("--text-secondary") }, grid: { display: false } }, y: axisY() } } });
@@ -1349,7 +1374,7 @@ function renderCompare() {
       return `<tr class="border-t"><td>${l}</td><td>${esc(fn(A, a.sm))}</td><td>${esc(fn(B, b.sm))}</td><td>${diff}</td></tr>`;
     }).join("") + "</tbody>";
 }
-$("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
+$("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); syncPops(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
 $("cmpClose").addEventListener("click", () => { cmpOpen = false; $("cmpSection").classList.add("hidden"); });
 
 // ---------- Personal / corporate cards: scalar fields + four row lists (rows persist in localStorage and in scenarios) ----------
@@ -1566,37 +1591,119 @@ $("impModal").addEventListener("change", e => {
 $("fx").addEventListener("input", () => { if (!$("impModal").classList.contains("hidden")) renderImport(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("impModal").classList.add("hidden"); });
 
-// ---------- Collapsible cards (state kept in localStorage) ----------
-const COLL_KEY = "bcRetirementCalc.collapsed.v1";
-const collapsers = [];
+// ---------- Cards: collapsible, tabs, pop-out charts (state kept in localStorage) ----------
+const COLL_KEY = "bcRetirementCalc.collapsed.v2", COLL_KEY_OLD = "bcRetirementCalc.collapsed.v1", TAB_KEY = "bcRetirementCalc.tab.v1";
+const cards = [];   // { id, title, group, el, set(collapsed, persist), isCollapsed() }
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
 function setupCollapsible() {
-  let saved = {}; try { saved = JSON.parse(localStorage.getItem(COLL_KEY) || "{}"); } catch { /* ignore */ }
-  document.querySelectorAll("aside > section.bg-white, main > section.bg-white").forEach(sec => {
-    let h = sec.querySelector("h2");
-    if (!h) {
-      if (!sec.querySelector("#sl_spend")) return;
-      h = document.createElement("h2"); h.className = "font-semibold text-slate-800"; h.textContent = "Spending & assumptions"; sec.prepend(h);
-    }
-    const title = (h.firstChild ? h.firstChild.textContent : h.textContent).trim();
+  const saved = lsGet(COLL_KEY, {}), old = lsGet(COLL_KEY_OLD, {});
+  document.querySelectorAll("[data-card]").forEach(sec => {
+    const id = sec.dataset.card, title = sec.dataset.title;
+    const h = sec.querySelector("h2");
     let head = h; while (head.parentElement !== sec) head = head.parentElement;
     const body = document.createElement("div");
     body.className = [...sec.classList].find(c => c.startsWith("space-y-")) || "";
     while (head.nextSibling) body.appendChild(head.nextSibling);
     sec.appendChild(body);
     const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "mr-2 text-slate-500 w-4 inline-block"; h.prepend(btn); h.classList.add("cursor-pointer", "select-none");
+    btn.type = "button"; btn.className = "tglbtn"; btn.setAttribute("data-nocollapse", ""); h.prepend(btn); h.classList.add("cursor-pointer", "select-none");
     const set = (collapsed, persist = true) => {
-      body.classList.toggle("hidden", collapsed); btn.textContent = collapsed ? "▶" : "▼"; btn.setAttribute("aria-expanded", String(!collapsed));
-      btn.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + title);
-      if (persist) { saved[title] = collapsed; try { localStorage.setItem(COLL_KEY, JSON.stringify(saved)); } catch { /* ignore */ } }
+      body.classList.toggle("hidden", collapsed);
+      btn.innerHTML = `<span aria-hidden="true">${collapsed ? "▶" : "▼"}</span><span>${collapsed ? "Expand" : "Collapse"}</span>`;
+      btn.setAttribute("aria-expanded", String(!collapsed)); btn.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + title);
+      if (persist) { saved[id] = collapsed; lsSet(COLL_KEY, saved); }
       if (!collapsed) window.dispatchEvent(new Event("resize"));      // charts re-measure
     };
-    h.addEventListener("click", e => { if (!e.target.closest("[data-nocollapse]")) set(!body.classList.contains("hidden")); });
-    set(!!saved[title], false);
-    collapsers.push({ set, isCollapsed: () => body.classList.contains("hidden") });
+    const toggle = () => set(!body.classList.contains("hidden"));
+    btn.addEventListener("click", e => { e.stopPropagation(); toggle(); });
+    h.addEventListener("click", e => { if (!e.target.closest("[data-nocollapse]")) toggle(); });
+    // chart cards get an "Open in Window" button
+    if (sec.querySelector("canvas")) {
+      const ow = document.createElement("button");
+      ow.type = "button"; ow.className = "btn text-xs ml-2"; ow.setAttribute("data-nocollapse", ""); ow.textContent = "Open in Window ↗";
+      ow.addEventListener("click", e => { e.stopPropagation(); openChartWindow(sec, title); });
+      (head === h ? h : head).appendChild(ow);
+    }
+    set(saved[id] ?? !!old[title], false);
+    cards.push({ id, title, group: sec.dataset.group || "", el: sec, set, isCollapsed: () => body.classList.contains("hidden") });
   });
 }
-$("collAll").addEventListener("click", () => { const collapse = collapsers.some(c => !c.isCollapsed()); collapsers.forEach(c => c.set(collapse)); });
+$("expAll").addEventListener("click", () => cards.forEach(c => c.set(false)));
+$("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
+
+const TAB_LABELS = { all: "All Cards", inputs: "Inputs" };
+function setupTabs() {
+  const bar = $("tabs");
+  const defs = [["all", TAB_LABELS.all], ["inputs", TAB_LABELS.inputs], ...cards.map(c => [c.id, c.title])];
+  bar.innerHTML = defs.map(([id, label]) => `<button type="button" role="tab" class="tab" data-tab="${id}">${esc(label)}</button>`).join("");
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) selectTab(b.dataset.tab); });
+  const cmp = $("cmpSection");
+  const syncCmpTab = () => {   // the comparison card only exists while open
+    const t = bar.querySelector('[data-tab="cmpSection"]'); const open = !cmp.classList.contains("hidden");
+    t.classList.toggle("hidden", !open);
+    if (!open && document.body.dataset.tab === "cmpSection") selectTab("all");
+    if (open) applyTab();
+  };
+  new MutationObserver(syncCmpTab).observe(cmp, { attributes: true, attributeFilter: ["class"] });
+  syncCmpTab();
+  let t = lsGet(TAB_KEY, "all"); if (!defs.some(d => d[0] === t) || t === "cmpSection") t = "all";
+  selectTab(t, false);
+}
+function applyTab() {
+  const t = document.body.dataset.tab;
+  cards.forEach(c => c.el.classList.toggle("tab-hide", !(t === "all" || t === c.id || (t === "inputs" && c.group === "inputs"))));
+  document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  $("allTools").classList.toggle("hidden", t !== "all");
+}
+function selectTab(t, userClick = true) {
+  document.body.dataset.tab = t;
+  if (t !== "all") cards.forEach(c => { if ((t === c.id || (t === "inputs" && c.group === "inputs")) && c.isCollapsed()) c.set(false); });
+  applyTab(); lsSet(TAB_KEY, t);
+  if (userClick) window.scrollTo(0, 0);
+  window.dispatchEvent(new Event("resize"));
+  const on = document.querySelector("#tabs .tab.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// ---------- Open a card's charts in a separate window (live: same Chart.js, drawn on the pop-up's own canvas) ----------
+const pops = [];
+const cloneData = d => ({ labels: [...d.labels], datasets: d.datasets.map(ds => ({ ...ds, data: [...ds.data] })) });
+function syncPops() {
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    if (p.win.closed) { Object.values(p.charts).forEach(c => { try { c.destroy(); } catch { /* gone */ } }); pops.splice(i, 1); continue; }
+    for (const [id, c] of Object.entries(p.charts)) { if (!charts[id]) continue; c.data = cloneData(charts[id].data); c.update("none"); }
+  }
+}
+const CHART_POP_CSS = `body{font-family:ui-sans-serif,system-ui,Arial,sans-serif;margin:0;color:#191919;background:#fff}
+.bar{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid #e2e8f0;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar h1{font-size:16px;margin:0 8px 0 0;color:#1f3864;flex:1 1 auto}.bar span{font-size:12px;color:#666}
+button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}button:hover{background:#f1f5f9}
+main{padding:12px;display:flex;flex-direction:column;gap:16px}.cw{position:relative;width:100%;height:calc((100vh - 90px) / var(--n));min-height:300px}
+@media print{.bar{display:none}.cw{height:340px;break-inside:avoid}@page{margin:10mm}}`;
+function openChartWindow(sec, title) {
+  const ids = [...sec.querySelectorAll("canvas")].map(c => c.id).filter(id => charts[id]);
+  if (!ids.length) return;
+  const win = window.open("", "_blank", "width=1100,height=760");
+  if (!win) { alert("The browser blocked the pop-up. Allow pop-ups for this page and try again."); return; }
+  const doc = win.document;
+  doc.open();
+  doc.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CHART_POP_CSS}</style></head><body>` +
+    `<div class="bar"><h1>${esc(title)}</h1><span class="note">${esc(state.Strategy)}</span><button id="print" type="button">Print</button><button id="close" type="button">Close</button></div><main id="wrap" style="--n:${ids.length}"></main></body></html>`);
+  doc.close();
+  doc.getElementById("print").onclick = () => win.print();
+  doc.getElementById("close").onclick = () => win.close();
+  const p = { win, charts: {} };
+  for (const id of ids) {
+    const cw = doc.createElement("div"); cw.className = "cw"; cw.style.setProperty("--n", ids.length);
+    const cv = doc.createElement("canvas"); cv.setAttribute("aria-label", $(id).getAttribute("aria-label") || title);
+    cw.appendChild(cv); doc.getElementById("wrap").appendChild(cw);
+    p.charts[id] = new Chart(cv, { type: specs[id].type, data: cloneData(charts[id].data), options: { ...specs[id].options, animation: { duration: 0 } } });
+  }
+  pops.push(p);
+  win.addEventListener("pagehide", () => { Object.values(p.charts).forEach(c => { try { c.destroy(); } catch { /* gone */ } }); const i = pops.indexOf(p); if (i >= 0) pops.splice(i, 1); });
+}
+window.addEventListener("pagehide", () => pops.forEach(p => { try { p.win.close(); } catch { /* gone */ } }));
 
 // ---------- Pop-out year-by-year schedule (live via localStorage 'storage' events) ----------
 const SCHED_KEY = "bcRetirementCalc.schedule.v1";
@@ -1649,6 +1756,7 @@ $("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(
 for (const id of ["bf_hold", "wl_On", "wl_Loan", "wl_Pol", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
 refreshScenarioList();
 setupCollapsible();
+setupTabs();
 render();
 }
 </script>
