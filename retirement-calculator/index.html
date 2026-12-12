@@ -1723,10 +1723,10 @@ function setupCollapsible() {
 $("expAll").addEventListener("click", () => cards.forEach(c => c.set(false)));
 $("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
 
-const TAB_LABELS = { all: "All Cards", inputs: "All Inputs" };
+const TAB_LABELS = { all: "All Sections (inputs + charts)", inputs: "All Inputs" };
 function setupTabs() {
   const bar = $("tabs");
-  const defs = [["all", TAB_LABELS.all], ["inputs", TAB_LABELS.inputs], ...cards.map(c => [c.id, c.title])];
+  const defs = [["inputs", TAB_LABELS.inputs], ["all", TAB_LABELS.all], ...cards.map(c => [c.id, c.title])];
   bar.innerHTML = defs.map(([id, label]) => `<button type="button" role="tab" class="tab" data-tab="${id}">${esc(label)}</button>`).join("");
   bar.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) selectTab(b.dataset.tab); });
   const cmp = $("cmpSection");
