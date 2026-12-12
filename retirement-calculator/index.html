@@ -47,21 +47,40 @@
   table.mini td, table.mini th { padding: 4px 8px; font-size: 12px; text-align: right; white-space: nowrap; }
   table.mini th:first-child, table.mini td:first-child { text-align: left; }
   #drop.drag { background: #eef4ff; border-color: #2f5597; }
+  /* tab bar, collapsible cards, layout in single-card views */
+  html, body { overflow-x: hidden; }
+  #tabBar { position: sticky; top: 0; z-index: 40; background: rgba(255,255,255,.96); border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  #tabBar .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 6px 0; scrollbar-width: thin; }
+  #tabBar .tab { flex: 0 0 auto; border: 1px solid transparent; border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: #475569; background: transparent; white-space: nowrap; cursor: pointer; }
+  #tabBar .tab:hover { background: #f1f5f9; }
+  #tabBar .tab.on { background: #1f3864; color: #fff; border-color: #1f3864; }
+  #tabBar .tab.hidden { display: none; }
+  .tab-hide { display: none !important; }
+  .tglbtn { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; vertical-align: middle; cursor: pointer; }
+  .tglbtn:hover { background: #f1f5f9; }
+  [data-card] > h2, [data-card] > div > h2 { overflow-wrap: anywhere; }
+  [data-card], [data-card] > * { min-width: 0; }
+  body:not([data-tab="all"]) .layout { display: block; }
+  body:not([data-tab="all"]) .layout > aside, body:not([data-tab="all"]) .layout > main { width: 100%; max-width: none; }
+  body[data-tab="inputs"] .layout > aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
+  body[data-tab="inputs"] .layout > aside > * { margin-top: 0 !important; }
+  #kpis > div { min-width: 0; overflow-wrap: anywhere; }
 </style>
 </head>
-<body class="bg-slate-50">
+<body class="bg-slate-50" data-tab="all">
+<nav id="tabBar" aria-label="Card tabs"><div class="max-w-7xl mx-auto px-4"><div class="tabs" id="tabs" role="tablist"></div></div></nav>
 <div class="max-w-7xl mx-auto px-4 py-6">
   <header class="mb-6">
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
     <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
       Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
-    <div class="mt-2"><button id="collAll" type="button" class="btn text-xs">Expand / Collapse All</button></div>
+    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
   </header>
 
-  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+  <div class="layout grid grid-cols-1 lg:grid-cols-12 gap-6">
     <!-- ===================== Controls ===================== -->
     <aside class="lg:col-span-4 space-y-4">
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+      <section data-card="strategy" data-title="Drawdown strategy" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Drawdown strategy</h2>
         <div class="seg flex" id="stratSeg">
           <button data-s="1">Standard</button><button data-s="2">RRSP Meltdown</button><button data-s="3">Custom</button><button data-s="4">Bracket-Fill (OAS Cap)</button>
@@ -84,7 +103,7 @@
         </div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-5">
+      <section data-card="levers" data-title="Key levers" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-5">
         <h2 class="font-semibold text-slate-800">Key levers</h2>
         <div>
           <div class="flex justify-between text-sm"><label for="sl_spend" class="font-medium">Annual after-tax spending (today's $)</label><span id="v_spend" class="num font-semibold text-[#1f3864]"></span></div>
@@ -125,7 +144,7 @@
 
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="persCard">
+      <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="persCard">
         <h2 class="font-semibold text-slate-800">Personal Inputs</h2>
         <div class="grid grid-cols-2 gap-x-3 gap-y-2">
           <div><label for="c_RRSP_Bal">RRSP / RRIF ($)</label><input id="c_RRSP_Bal" data-k="RRSP_Bal" type="number" step="1000" ></div><div><label for="c_TFSA_Bal">TFSA ($)</label><input id="c_TFSA_Bal" data-k="TFSA_Bal" type="number" step="1000" ></div><div><label for="c_NR_MV">Non-Registered market value ($)</label><input id="c_NR_MV" data-k="NR_MV" type="number" step="1000" ></div><div><label for="c_NR_ACB">Non-Registered ACB ($)</label><input id="c_NR_ACB" data-k="NR_ACB" type="number" step="1000" ></div>
@@ -140,12 +159,12 @@
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Personal Real Estate</h3><button id="ppAdd" type="button" class="btn text-xs">+ Add Personal Property</button></div>
           <div id="ppList" class="space-y-2"></div>
           <div id="ppTot" class="text-xs text-slate-600 num"></div>
-          <p class="text-xs text-slate-500">Blank sale age = hold for the estate. A sale (or death) realizes the gain with 50% personal inclusion; net sale proceeds join Non-Registered cash. Mortgage principal paid / yr is under All inputs.</p>
+          <p class="text-xs text-slate-500">Enter the true ACB (purchase price + eligible capital improvements and closing costs), not 0 or 1. With <b>Principal Residence Exemption</b> checked, the gain on a sale or at the deemed disposition at death is sheltered (0% capital gains tax); unchecked, the gain (sale / FMV &minus; ACB) is taxed at the 50% inclusion rate. Net proceeds (market value &minus; mortgage &minus; HELOC &minus; selling costs) join Non-Registered cash, and at death flow to the estate. Blank sale age = hold for the estate. Only one property per family should claim the exemption for any given year. Mortgage principal paid / yr is under All inputs.</p>
         </div>
         <div id="persNW" class="text-sm border-t pt-3 num"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="corpCard">
+      <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="corpCard">
         <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
         <div class="grid grid-cols-2 gap-x-3 gap-y-2">
           <div><label for="c_Corp_Bal">Corporate investment portfolio, market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corporate ACB ($, blank = gains not modelled)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
@@ -187,7 +206,7 @@
         <div id="corpNW" class="text-sm border-t pt-3 num"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+      <section data-card="import" data-title="Import statements" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Import statements</h2>
         <div id="drop" class="border-2 border-dashed border-slate-300 rounded-lg p-5 text-center text-sm text-slate-600 cursor-pointer">
           Drop Wealthsimple, TD Direct Investing, IBKR (Flex Query) and Quicken <b>.csv</b> exports here (several brokerages at once), or click to choose. PDFs are read heuristically.
@@ -199,7 +218,7 @@
         <div id="importOut" class="text-xs"></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+      <section data-card="scenarios" data-title="Scenario manager" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Scenario manager</h2>
         <div class="flex gap-2"><input id="scName" placeholder="Scenario name" class="flex-1 border border-slate-300 rounded-md px-2 py-1 text-sm"><button id="scSave" class="btn btn-primary">Save</button></div>
         <ul id="scList" class="text-sm divide-y border rounded-md max-h-48 overflow-auto"></ul>
@@ -216,26 +235,36 @@
         <p class="text-xs text-slate-500">Saved in this browser only (localStorage). Export to keep a local backup.</p>
       </section>
 
-      <details class="bg-white rounded-xl shadow-sm p-5 fld">
-        <summary class="font-semibold text-slate-800 cursor-pointer">All inputs (same as the Dashboard tab)</summary>
+      <section data-card="allinputs" data-title="All inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 fld">
+        <h2 class="font-semibold text-slate-800">All inputs (same as the Dashboard tab)</h2>
         <div id="advGrid" class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4"></div>
-      </details>
+      </section>
     </aside>
 
     <!-- ===================== Results ===================== -->
     <main class="lg:col-span-8 space-y-6">
-      <section class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></section>
+      <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
+      <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
+      <section data-card="wl" data-title="With / without whole life" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#2f5597]"><h2 class="font-semibold text-slate-800 mb-2">With vs. without whole life</h2><div id="kpiWL" class="overflow-x-auto"></div></section>
+      <section data-card="kpis" data-title="Key metrics" class="bg-white rounded-xl shadow-sm p-5"><h2 class="font-semibold text-slate-800 mb-2">Key metrics</h2><div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></div></section>
+      <section data-card="onetime" data-title="One-Time Expenses" class="bg-white rounded-xl shadow-sm p-5 space-y-4">
+        <h2 class="font-semibold text-slate-800">One-Time Expenses</h2>
+        <p class="text-xs text-slate-500">Lump-sum purchases in a given calendar year or age (amount in that year's dollars). Each active row is deducted from its funding account in that year and flows through taxes, the RRSP meltdown, net worth and the age-95 estate. A corporate taxable dividend is grossed up for the top BC + federal dividend tax so that it nets the amount; a CDA payment is tax-free and limited to the CDA balance, and any amount an account cannot cover is drawn through the normal withdrawal order.</p>
+        <div class="overflow-x-auto"><table class="mini w-full" id="otTable"></table></div>
+        <div class="flex flex-wrap gap-2"><button id="otAdd" type="button" class="btn text-xs">+ Add one-time expense</button><button id="otReset" type="button" class="btn text-xs">Restore example row</button></div>
+        <div id="otCmp" class="border-t pt-3"></div>
+      </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
-        <div class="flex items-baseline justify-between mb-2">
+      <section data-card="chBalCard" data-title="Portfolio chart" class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-1 mb-2">
           <h2 class="font-semibold text-slate-800">Liquid portfolio, net worth and net after-tax estate</h2>
           <span class="text-xs text-slate-500 unitNote"></span>
         </div>
         <div class="relative h-72"><canvas id="chBal" aria-label="Line chart of liquid portfolio, net worth and after-tax estate by age"></canvas></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
-        <div class="flex items-baseline justify-between mb-2">
+      <section data-card="stratCard" data-title="Strategy comparison" class="bg-white rounded-xl shadow-sm p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-1 mb-2">
           <h2 class="font-semibold text-slate-800">Strategy comparison: same inputs, three drawdowns</h2>
           <span class="text-xs text-slate-500 unitNote"></span>
         </div>
@@ -243,7 +272,7 @@
         <div class="overflow-auto mt-3"><table class="mini num w-full" id="stratTable"></table></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5 hidden" id="cmpSection">
+      <section data-card="cmpSection" data-title="Scenario comparison" class="bg-white rounded-xl shadow-sm p-5 hidden" id="cmpSection">
         <div class="flex items-baseline justify-between mb-2">
           <h2 class="font-semibold text-slate-800" id="cmpTitle">Saved scenarios</h2>
           <button id="cmpClose" class="btn text-xs">Close</button>
@@ -255,12 +284,12 @@
         <div class="overflow-auto mt-3"><table class="mini num w-full" id="cmpTable"></table></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
+      <section data-card="incCard" data-title="Income sources" class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Where each year's cash comes from (before tax)</h2>
         <div class="relative h-72"><canvas id="chInc" aria-label="Stacked bar chart of income sources by age"></canvas></div>
       </section>
 
-      <section class="bg-white rounded-xl shadow-sm p-5">
+      <section data-card="schedCard" data-title="Year-by-year schedule" class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Year-by-year schedule <span class="text-sm font-normal text-slate-500" id="schedNote"></span> <button id="popSched" data-nocollapse type="button" class="btn text-xs ml-2">Open in New Window ↗</button></h2>
         <div id="schedBar" class="flex flex-wrap items-center gap-2 mb-2 text-xs"></div>
         <div class="overflow-auto max-h-[28rem] border rounded-lg">
@@ -340,6 +369,7 @@ const DEFAULTS = {
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
+  OneTime: [],   // one-time lump-sum expenses: [{on, by: "year"|"age", when, label, amt (nominal $ of that year), src: nr|tf|div|cda}]
 };
 const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom", "Bracket-Fill (OAS Cap)"];
 const BUCKETS = ["nr", "cda", "div", "rr", "tf"];
@@ -386,7 +416,12 @@ function strategyParams(I, S) {
 }
 
 // ---- Holdings lists -> engine buckets ----
-// I.Props: [{name, val, acb, mort, net, saleAge}] real-estate rows (falls back to the single legacy Rent_* inputs).
+// HELOC_RATE_DEFAULT: interest rate used when a property's HELOC rate is left blank (interest-only; the drawn balance is repaid from sale proceeds).
+const HELOC_RATE_DEFAULT = 0.06;
+// Principal Residence Exemption: an explicit true/false on the row wins; rows without one are treated as exempt only when named like a primary home.
+const PRIMARY_RE = /primary|principal|residence|\bhome\b|\bhouse\b/i;
+const propPre = p => typeof p.pre === "boolean" ? p.pre : PRIMARY_RE.test(String(p.name || ""));
+// I.Props: [{name, val, acb, mort, heloc, hRate, hUse: "personal"|"inv", net, saleAge}] real-estate rows (falls back to the single legacy Rent_* inputs).
 // I.Accts: [{name, type: cash|alt|corp|wlcsv, bal, acb, ret}] rolled into Non-Registered, Corporate or the Tax-Free/Estate pool.
 const legacyProps = I => (I.Rent_Val > 0 || I.Rent_Mort > 0)
   ? [{ name: "Rental property", val: I.Rent_Val, acb: I.Rent_ACB, mort: I.Rent_Mort, net: I.Rent_Net, saleAge: I.Rent_SaleAge }] : [];
@@ -426,12 +461,15 @@ function runProjection(inp, S, noCompare) {
   if (!S) S = Math.max(1, STRATEGIES.indexOf(I.Strategy) + 1);
   const PR = strategyParams(I, S), rank = PR.rank;
   const rows = [];
-  const mkProps = L => L.map(p => ({ rp: +p.val || 0, mo: +p.mort || 0,
+  const mkProps = (L, corp) => L.map(p => ({ pre: !corp && propPre(p), rp: +p.val || 0, mo: +p.mort || 0, hl: Math.max(0, +p.heloc || 0),
+    hr: p.hRate === "" || p.hRate == null || !isFinite(+p.hRate) ? HELOC_RATE_DEFAULT : Math.max(0, +p.hRate), hd: p.hUse === "inv",
     acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0 }));
-  const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : []);
+  const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : [], true);   // a corporation cannot claim the PRE
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
   props.concat(cprops).forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });   // principal paid / yr is split by opening debt
   const acbOn = hasCorpAcb(I);
+  const otList = (Array.isArray(I.OneTime) ? I.OneTime : []).filter(x => x && x.on !== false && num(x.amt) > 0);
+  const otDivRate = I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N;   // top BC + federal tax on the dividend that funds a corporate-funded expense
   const wlOn = I.WL_On > 0 && (I.WL_CSV > 0 || I.WL_DB > 0), wlCons = I.WL_Scale === "Conservative";
   const wlSched = wlOn ? WLE.buildWholeLifeEstateSchedule({ curAge: I.CurAge, startYear: I.StartYear, years: YEARS, base: I.WL_Base, edo: I.WL_EDO, edoStopAge: I.WL_EDOStop,
     offsetAge: I.WL_Offset, csv0: I.WL_CSV, db0: I.WL_DB, acb0: I.WL_ACB, gPay: I.WL_GPay, gPost: I.WL_GPost, dbSpread: WL_DB_SPREAD, haircut: wlCons ? 0.01 : 0 }) : null;
@@ -447,37 +485,44 @@ function runProjection(inp, S, noCompare) {
     const idxB = Math.pow(1 + I.Infl, Math.max(0, year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
     const ret = age >= I.RetAge ? 1 : 0;
     const spend = ret * I.Spend * f;
+    const ot = { nr: 0, tf: 0, div: 0, cda: 0 }; let otTot = 0;   // one-time expenses falling in this year (nominal $)
+    for (const x of otList) if ((x.by === "age" ? age : year) === Math.round(num(x.when))) { const k = x.src in ot ? x.src : "nr"; ot[k] += num(x.amt); otTot += num(x.amt); }
+    const spendT = spend + otTot;
     const cpp = age >= PR.cppS ? I.CPP_Mo * 12 * (1 + (PR.cppS - 65) * 12 * (PR.cppS < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
     const oas = age >= PR.oasS ? I.OAS_Mo * 12 * (1 + Math.max(0, PR.oasS - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
     // real estate events: each property can have its own planned sale age
-    let rent = 0, prin = 0, saleCg = 0, saleCash = 0;
+    let rent = 0, prin = 0, saleCg = 0, saleCash = 0, pInt = 0, pDed = 0;   // pInt: HELOC interest paid; pDed: the investment-use part, deducted from net income
     const pe = b.props.map(p => {
       const sale = (p.saleAge > 0 && age === p.saleAge && p.rp > 0) ? 1 : 0, holding = p.rp > 0 && sale === 0;
       const pp = holding ? Math.min(p.mo, I.Rent_Principal * p.share) : 0;
       const px = sale * p.rp * (1 - I.SellCost);
       if (holding) rent += p.net * f;
+      if (holding && p.hl > 0) { pInt += p.hl * p.hr; if (p.hd) pDed += p.hl * p.hr; }
       prin += pp;
-      saleCg += sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year
-      saleCash += sale * Math.max(0, px - p.mo);                  // net proceeds join Non-Registered cash
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
+      saleCg += p.pre ? 0 : sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year; a Principal Residence Exemption property is 0%
+      saleCash += sale * Math.max(0, px - p.mo - p.hl);           // net proceeds (after mortgage and HELOC) join Non-Registered cash
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     // corporate real estate: rent is taxed inside the corporation at the passive rate (30.67% of it feeds RDTOH);
     // a sale pays corporate tax on the taxable half of the gain, credits the CDA with the other half and adds RDTOH
-    let crent = 0, cprin = 0, cSaleNet = 0, cCda = 0, cRd = 0, cGtax = 0;
+    let crent = 0, cprin = 0, cSaleNet = 0, cCda = 0, cRd = 0, cGtax = 0, cInt = 0, cIntD = 0;
     const ce = b.cprops.map(p => {
       const sale = (p.saleAge > 0 && age === p.saleAge && p.rp > 0) ? 1 : 0, holding = p.rp > 0 && sale === 0;
       const pp = holding ? Math.min(p.mo, I.Rent_Principal * p.share) : 0;
       const px = sale * p.rp * (1 - I.SellCost), gain = Math.max(0, px - p.acb);
       if (holding) crent += p.net * f;
+      if (holding && p.hl > 0) { cInt += p.hl * p.hr; if (p.hd) cIntD += p.hl * p.hr; }
       cprin += pp;
-      cSaleNet += sale * Math.max(0, px - p.mo) - gain * TAX.CG_Incl * TAX.Corp_Pass;
+      cSaleNet += sale * Math.max(0, px - p.mo - p.hl) - gain * TAX.CG_Incl * TAX.Corp_Pass;
       cGtax += gain * TAX.CG_Incl * TAX.Corp_Pass;
       cCda += gain * (1 - TAX.CG_Incl); cRd += gain * TAX.CG_Incl * TAX.RDTOH_Add;
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
-    cRd += crent * TAX.RDTOH_Add;
+    const cShield = Math.min(cIntD, crent);   // deductible HELOC interest shelters corporate rent at the passive rate
+    cRd += (crent - cShield) * TAX.RDTOH_Add;
+    const spendX = spendT + pInt;           // HELOC interest is a cash cost; personal interest is paid from personal cash flow
     const wlPrem = wlOn ? wlSched[i].prem : 0;                          // premium paid from the corporate portfolio (nominal, level)
-    const cIn = crent * (1 - TAX.Corp_Pass) - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
+    const cIn = crent * (1 - TAX.Corp_Pass) - cInt + cShield * TAX.Corp_Pass - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
     const coA = Math.max(0, b.co + cIn), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
@@ -487,17 +532,19 @@ function runProjection(inp, S, noCompare) {
     const penOk = (age >= 65 && conv === 1) ? 1 : 0;
     const splitR = (I.Split === "Yes" && penOk === 1) ? Math.min(0.5, I.SplitPct) : 0;
     const meltOn = (S === 2 && age >= I.Melt_Start && conv === 1) ? 1 : 0;
-    const fd0 = ret * Math.min(I.Corp_Draw * f, Math.max(0, coA - Math.min(cdaA, coA)));   // target taxable dividend draw (personal tax)
+    const dvAv0 = Math.max(0, coA - Math.min(cdaA, coA));
+    const otDiv = ot.div > 0 ? ot.div / (1 - otDivRate) : 0;   // dividend grossed up so that, after top-rate tax, it covers the expense
+    const fd0 = Math.min(dvAv0, ret * Math.min(I.Corp_Draw * f, dvAv0) + otDiv);   // target taxable dividend draw (personal tax) + one-time dividend
     // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
     // CPP, OAS, rent, RRIF minimums and non-reg yield already use up part of the room. Spending shortfalls are then topped up by the rank order.
     const gDiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N);
-    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
+    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
     const dAvail = Math.max(0, coA - Math.min(cdaA, coA) - fd0, 0), dCap = I.Corp_Cap > 0 ? Math.max(0, Math.min(dAvail, I.Corp_Cap * f - fd0)) : dAvail;
     let fillDiv = Math.min(dCap, bfRoom * 0.5 / gDiv);
     const fillRR = Math.min(Math.max(0, b.rr - rrifMin), (bfRoom - fillDiv * gDiv) / Math.max(1e-9, 1 - splitR));
     fillDiv = Math.min(dCap, fillDiv + Math.max(0, bfRoom - fillDiv * gDiv - fillRR * (1 - splitR)) / gDiv);   // any room RRSP cannot use goes to dividends
     const fd = fd0 + fillDiv;
-    const meltBase = cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
+    const meltBase = cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
     const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
     const rrBase = Math.max(rrifMin, meltTgt) + fillRR;
     // guaranteed cash & buckets
@@ -506,7 +553,11 @@ function runProjection(inp, S, noCompare) {
     const avCda = Math.min(cdaA, coA);
     const av = { nr: nrA, cda: avCda, div: I.Corp_Cap > 0 ? Math.max(0, Math.min(coA - avCda - fd, I.Corp_Cap * f - fd)) : Math.max(0, coA - avCda - fd),
                  rr: b.rr - rrBase, tf: b.tf };
-    const avTot = av.nr + av.cda + av.div + av.rr + av.tf;
+    // one-time expenses funded from a named account are withdrawn from it first; the secant solver then covers the rest
+    const fz = { nr: Math.min(ot.nr, nrA), cda: Math.min(ot.cda, avCda), div: 0, rr: 0, tf: Math.min(ot.tf, b.tf) };
+    const Fcash = fz.nr + fz.cda + fz.tf;
+    const avF = {}; for (const k of BUCKETS) avF[k] = av[k] - fz[k];
+    const avTot = avF.nr + avF.cda + avF.div + avF.rr + avF.tf;
     const gfrac = nrA > 0 ? Math.max(0, 1 - acbA / nrA) : 0;
     const spInc = I.Spouse_Inc * f;
     const spFed0 = fedTax(spInc, 0, 0, 0, age, idxF), spBc0 = bcTax(spInc, 0, 0, 0, age, idxB);
@@ -516,25 +567,25 @@ function runProjection(inp, S, noCompare) {
       const a = {};
       for (const k of BUCKETS) {
         let ahead = 0;
-        for (const j of BUCKETS) if (j !== k && rank[j] < rank[k]) ahead += av[j];
-        a[k] = Math.min(av[k], Math.max(0, W - ahead));
+        for (const j of BUCKETS) if (j !== k && rank[j] < rank[k]) ahead += avF[j];
+        a[k] = fz[k] + Math.min(avF[k], Math.max(0, W - ahead));
       }
       const E = nrDiv + (a.div + fd) * I.Corp_Elig, N = (a.div + fd) * (1 - I.Corp_Elig);
       const rrif = rrBase + a.rr, spl = splitR * rrif;
       const O = baseO + rrif - spl + a.nr * gfrac * TAX.CG_Incl;
       const P = penOk * (rrif - spl);
-      const NI = O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N);
+      const NI = Math.max(0, O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N) - pDed);   // pDed: deductible (investment-use) HELOC interest
       const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
       const TI = NI - cl;
       const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
       const sTI = spInc + spl;
       const sfed = fedTax(sTI, 0, 0, spl, age, idxF), sbc = bcTax(sTI, 0, 0, spl, age, idxB);
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
-      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + W - tax - spend };
+      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
     // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
     const clamp = w => Math.min(avTot, Math.max(0, w));
-    const ev = [evalW(clamp(spend - G))];
+    const ev = [evalW(clamp(spendX - G - Fcash))];
     ev.push(evalW(clamp(ev[0].W - ev[0].g)));
     for (let k = 2; k < N_EVAL; k++) {
       const p1 = ev[k - 1], p2 = ev[k - 2];
@@ -561,7 +612,7 @@ function runProjection(inp, S, noCompare) {
       rd: Math.max(0, rdA - refund),
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
       rp: pe.reduce((t, p) => t + p.rp, 0),
-      mo: pe.reduce((t, p) => t + p.mo, 0),
+      mo: pe.reduce((t, p) => t + p.mo + p.hl, 0),   // mortgage + HELOC drawn
       tx: b.tx * (1 + I.Tx_Ret), props: pe,
       cprops: ce, cw: b.cw * (1 + (I.CW_Ret || 0)), cwAcb: b.cwAcb,
       wc: 0, wd: 0, wa: 0, wl: 0,
@@ -572,7 +623,7 @@ function runProjection(inp, S, noCompare) {
       e.wl = b.wl * (1 + WL_LOAN_RATE) + loanDraw;
     }
     e.cacb = Math.min(Math.max(0, b.cacb + Math.max(0, cIn) - (coA > 0 ? corp * (b.cacb + Math.max(0, cIn)) / coA : 0)), e.co);
-    const reC = ce.reduce((t, p) => t + p.rp - p.mo, 0);
+    const reC = ce.reduce((t, p) => t + p.rp - p.mo - p.hl, 0);
     const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx + e.cw + e.wc - e.wl + reC;   // tx / cw / reC: not part of liquid
     // terminal estate valuation (death at the end of this year)
     const etRr = e.rr * TAX.Top_Rate;
@@ -585,7 +636,7 @@ function runProjection(inp, S, noCompare) {
     const refT = Math.min(rdT, TAX.RDTOH_Refund * Math.max(0, eqC - Math.min(cdaT, eqC))), eqD = eqC + refT;
     const etCoDiv = Math.max(0, eqD - Math.min(cdaT, eqD)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
     const etCo = etCoDiv + cgTax;
-    const etRe = pe.reduce((t, p) => t + (p.rp > 0 ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);
+    const etRe = pe.reduce((t, p) => t + (p.rp > 0 && !p.pre ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);   // deemed disposition at death; exempt for a PRE property
     const et = etRr + etNr + etCo + etRe;
     // Second-death waterfall with post-mortem planning (pipeline / s. 164(6)): the corporate shares are valued with the policy at CSV (ITA 70(5.3)),
     // gains are taxed at 26.75%, and the death benefit above the ACB is extractable tax-free through the CDA. Unplanned = wind-up as taxable dividends.
@@ -602,7 +653,7 @@ function runProjection(inp, S, noCompare) {
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
       corpTax: crent * TAX.Corp_Pass + cGtax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
-      gross: G + R.W, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
+      gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       end: e,
     });
     b = e;
@@ -1076,7 +1127,8 @@ function applyReturnSlider() {
 }
 
 // ---------- Charts ----------
-const charts = {};
+const charts = {}, specs = {};
+const mk = (id, cfg) => { specs[id] = { type: cfg.type, options: cfg.options }; return new Chart($(id), cfg); };
 const tooltipMoney = { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}`, title: c => `Age ${c[0].label}` } };
 const axisY = () => ({ ticks: { callback: v => fmtK(v), color: css("--text-secondary") }, grid: { color: css("--grid") } });
 const axisX = () => ({ ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true }, grid: { display: false }, title: { display: true, text: "Age", color: css("--text-secondary") } });
@@ -1084,7 +1136,7 @@ const legend = () => ({ position: "bottom", labels: { usePointStyle: true, boxHe
 function lineChart(id, labels, datasets) {
   const ds = datasets.map(s => ({ borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.15, fill: false, backgroundColor: "transparent", ...s }));
   if (charts[id]) { charts[id].data.labels = labels; charts[id].data.datasets = ds; charts[id].update(); return; }
-  charts[id] = new Chart($(id), { type: "line", data: { labels, datasets: ds },
+  charts[id] = mk(id, { type: "line", data: { labels, datasets: ds },
     options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
       plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: axisX(), y: axisY() } } });
 }
@@ -1157,7 +1209,7 @@ function render() {
     ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-600 font-medium" : ""],
   ];
   const T = lastRow.term, de = lastRow.de, k$ = v => fmt$(v / de);
-  const estateCard = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-emerald-700">
+  const estateCard = `<div>
     <div class="text-xs text-slate-500">Final Estate / Net Worth at second death (age ${lastRow.age}), with post-mortem planning</div>
     <table class="w-full text-sm num mt-1"><tbody>
       <tr><td>1. Gross Estate Value (incl. WL Death Benefit ${k$(T.wlDb)})</td><td class="text-right font-semibold">${k$(T.gross)}</td></tr>
@@ -1167,7 +1219,7 @@ function render() {
     </tbody></table>
     <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about <span class="text-red-600 font-medium">${k$(T.unplannedDiv)}</span> (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
     <p class="text-xs text-slate-500 mt-1">Under ITA s. 70(5.3) only the policy's cash surrender value (${k$(T.wlCsv)}), not the death benefit, is included in the corporate share value on the terminal return. A post-mortem pipeline / ITA s. 164(6) loss carryback with a CPA is needed within the Graduated Rate Estate window (first 3 taxation years) to avoid double taxation.</p></div>`;
-  const wlCmp = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#2f5597]">
+  const wlCmp = `<div>
     <div class="text-xs text-slate-500">Estate tax at age ${lastRow.age}: with vs. without the whole life policy (#${esc(String(state.WL_Pol || ""))})</div>
     <table class="w-full text-sm num mt-1"><thead><tr class="text-slate-500 text-xs"><th class="text-left font-normal"></th><th class="text-right font-normal">No WL</th><th class="text-right font-normal">With WL</th><th class="text-right font-normal">Difference</th></tr></thead><tbody>
       <tr><td>Estate Tax</td><td class="text-right text-red-600 font-medium">${k$(lastRow.etNoWl)}</td><td class="text-right text-red-600 font-medium">${k$(lastRow.etWl)}</td><td class="text-right font-semibold ${lastRow.etSaved < 0 ? "text-red-600" : "text-emerald-700"}">Saved ${k$(lastRow.etSaved)}</td></tr>
@@ -1175,11 +1227,13 @@ function render() {
     </tbody></table>
     <p class="text-xs text-slate-500 mt-1">Both runs use the same strategy and inputs. "No WL" drops the premiums and the policy entirely, so the extra net estate also reflects the corporate cash the premiums consumed.</p></div>`;
   const nw0 = startingNW(state);
-  const combined = `<div class="col-span-2 md:col-span-4 bg-white rounded-xl shadow-sm p-4 border-l-4 border-[#1f3864]"><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
+  const combined = `<div><div class="text-xs text-slate-500">Combined Starting Net Worth (Personal + Corporate)</div>
     <div class="text-2xl font-bold num text-[#1f3864]">${fmt$(nw0.total)}</div>
     <div class="text-xs text-slate-600 num">Personal ${fmt$(nw0.pers)} + Corporate ${fmt$(nw0.corp)} · Liquid ${fmt$(nw0.liquid)} · Real estate net equity ${fmt$(nw0.re)}${nw0.other ? ` · Other (whole life CSV) ${fmt$(nw0.other)}` : ""}</div></div>`;
-  $("kpis").innerHTML = combined + estateCard + wlCmp + kpis.map(([l, v, c]) => `<div class="bg-white rounded-xl shadow-sm p-4"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
+  $("kpiNW").innerHTML = combined; $("kpiEstate").innerHTML = estateCard; $("kpiWL").innerHTML = wlCmp;
+  $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
 
+  renderOneTime(rows, sm, S);
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
     { label: "Liquid portfolio", data: rows.map(r => db(r, r.liq)), borderColor: css("--s1"), backgroundColor: css("--s1") + "22", fill: true },
@@ -1211,7 +1265,7 @@ function render() {
   const incData = incSeries.map(([label, fn, c]) => ({ label, data: rows.map(r => d(r, fn(r))), backgroundColor: css(c), borderColor: "#fff", borderWidth: { top: 1 }, borderRadius: 2, borderSkipped: false }));
   const spendLine = { type: "line", label: "After-tax spending need", data: rows.map(r => d(r, r.spend)), borderColor: css("--text-primary"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, fill: false, order: -1 };
   if (!charts.chInc) {
-    charts.chInc = new Chart($("chInc"), { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
+    charts.chInc = mk("chInc", { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
       options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
         plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: { ...axisX(), stacked: true }, y: { ...axisY(), stacked: true } } } });
   } else {
@@ -1257,6 +1311,7 @@ function render() {
   publishSchedule();
 
   if (cmpOpen) renderCompare();
+  syncPops();
 }
 
 // ---------- Scenario manager ----------
@@ -1285,7 +1340,9 @@ $("scList").addEventListener("click", e => {
   const list = loadScenarios();
   if (e.target.dataset.load !== undefined) {
     const inp = JSON.parse(JSON.stringify(list[+e.target.dataset.load].inputs));
-    Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));                       // older snapshots: single rental inputs, "corp" rows
+    const keepOT = state.OneTime;
+    Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
+    state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();                       // older snapshots: single rental inputs, "corp" rows
     cleanState(state);
     saveHoldings(); renderHoldings(); pushStateToControls(); render();
   }
@@ -1336,7 +1393,7 @@ function renderCompare() {
   const ds = [{ label: A.name, data: vals(a.sm), backgroundColor: css("--s1"), borderRadius: 4 },
               { label: B.name, data: vals(b.sm), backgroundColor: css("--s2"), borderRadius: 4 }];
   if (charts.chCmpBar) { charts.chCmpBar.data.datasets = ds; charts.chCmpBar.update(); }
-  else charts.chCmpBar = new Chart($("chCmpBar"), { type: "bar", data: { labels, datasets: ds },
+  else charts.chCmpBar = mk("chCmpBar", { type: "bar", data: { labels, datasets: ds },
     options: { maintainAspectRatio: false, animation: { duration: 250 }, plugins: { legend: legend(),
       tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}` } } },
       scales: { x: { ticks: { color: css("--text-secondary") }, grid: { display: false } }, y: axisY() } } });
@@ -1349,7 +1406,7 @@ function renderCompare() {
       return `<tr class="border-t"><td>${l}</td><td>${esc(fn(A, a.sm))}</td><td>${esc(fn(B, b.sm))}</td><td>${diff}</td></tr>`;
     }).join("") + "</tbody>";
 }
-$("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
+$("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); syncPops(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
 $("cmpClose").addEventListener("click", () => { cmpOpen = false; $("cmpSection").classList.add("hidden"); });
 
 // ---------- Personal / corporate cards: scalar fields + four row lists (rows persist in localStorage and in scenarios) ----------
@@ -1362,7 +1419,7 @@ const LISTS = [   // key = state array; types only apply to account lists
 ];
 const ROW_RET = { cash: 0.03, alt: 0.06, wlcsv: 0.04, ccash: 0.03, ceq: 0.06, cwl: 0.04 };
 function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts })); } catch { /* storage blocked */ } }
-const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), net: num(p.net), saleAge: num(p.saleAge) });
+const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
 const cleanAcct = a => Object.assign({}, a, { name: String(a.name ?? ""), type: String(a.type || "cash"), bal: num(a.bal), acb: Number.isFinite(parseFloat(a.acb)) ? parseFloat(a.acb) : "", ret: num(a.ret, ROW_RET[a.type] ?? 0.03) });
 function cleanState(o) {          // numeric scalars from saved scenarios / storage: anything non-finite falls back to its default
   for (const k in DEFAULTS) if (typeof DEFAULTS[k] === "number") o[k] = num(o[k], DEFAULTS[k]);
@@ -1387,12 +1444,17 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
 const numAttr = v => (v === "" || v === null || v === undefined ? "" : +v);
 const box = (label, f, v, extra = "") => `<div><label>${label}</label><input data-f="${f}" type="number" step="1000" value="${numAttr(v)}" ${extra}></div>`;
 const rowHead = (name, ph) => `<div class="flex gap-1"><input data-f="name" type="text" value="${esc(name || "")}" placeholder="${ph}" aria-label="${ph}" class="!text-left"><button type="button" data-del class="btn !px-2 !py-0" aria-label="Delete ${esc(name || "row")}">×</button></div>`;
+const propSum = r => `Value <b>${fmt$(num(r.val))}</b> · Mortgage <b>${fmt$(num(r.mort))}</b> · HELOC <b>${fmt$(num(r.heloc))}</b> · Net equity <b>${fmt$(num(r.val) - num(r.mort) - num(r.heloc))}</b>${r.acb !== "" && num(r.val) > num(r.acb) ? ` · Unrealized gain <b>${fmt$(num(r.val) - num(r.acb))}</b> (${propPre(r) ? "exempt, 0% tax" : "50% taxable"})` : ""}`;   // drawn balance only, never the credit limit
 function renderHoldings() {
   for (const L of LISTS) {
     $(L.pfx + "List").innerHTML = state[L.key].map((r, i) => L.kind === "prop"
       ? `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Property name")}
-        <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}
+        <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($, true cost base)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}${box("HELOC drawn ($, not the limit)", "heloc", r.heloc || 0)}
+          <div><label>HELOC rate (%, blank = ${HELOC_RATE_DEFAULT * 100}%)</label><input data-f="hRate" type="number" step="0.1" min="0" value="${r.hRate === "" || r.hRate == null ? "" : +(num(r.hRate) * 100).toFixed(3)}" placeholder="${HELOC_RATE_DEFAULT * 100}"></div>
+          <div><label>HELOC use</label><select data-f="hUse" aria-label="HELOC use" class="!text-left"><option value="personal" ${r.hUse !== "inv" ? "selected" : ""}>Personal / Non-Deductible</option><option value="inv" ${r.hUse === "inv" ? "selected" : ""}>Investment / Deductible</option></select></div>
           ${box(L.key === "CProps" ? "Net rental cash flow ($/yr, taxed in the corp)" : "Net rental cash flow ($/yr, pre-tax)", "net", r.net)}
+          ${L.key === "CProps" ? "" : `<label class="col-span-2 flex items-center gap-2 !text-[13px] !text-slate-700"><input data-f="pre" type="checkbox" class="!w-auto accent-[#1f3864]" ${propPre(r) ? "checked" : ""}> Principal Residence Exemption (100% exempt)</label>`}
+          <div class="col-span-2 text-xs text-slate-600 num" data-sum>${propSum(r)}</div>
           <div class="col-span-2"><label>Planned sale age (blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
       : `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Account / asset name")}
         <select data-f="type" aria-label="Type" class="!text-left">${L.types.map(([v, l]) => `<option value="${v}" ${v === r.type ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -1403,18 +1465,18 @@ function renderHoldings() {
 }
 // Starting net worth, split the way the engine sees it (rows folded into their buckets). Whole life CSV counts as "other".
 function startingNW(st) {
-  const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort), 0);
+  const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort) - num(p.heloc), 0);
   const pRe = eq(Array.isArray(st.Props) ? st.Props : legacyProps(st)), cRe = eq(st.CProps), home = num(st.PR_Val);
   const pLiq = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV, cLiq = I.Corp_Bal, pOth = num(I.Tx_Bal), cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0);
   const pers = pLiq + pOth + home + pRe, corp = cLiq + cOth + cRe;
   return { pers, corp, total: pers + corp, liquid: pLiq + cLiq, re: home + pRe + cRe, other: pOth + cOth };
 }
 function holdingTotals() {
-  const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort");
+  const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort") - sum(arr, "heloc");
   const pRows = sum(state.Accts, "bal"), cRows = sum(state.CAccts, "bal"), pRe = eq(state.Props), cRe = eq(state.CProps);
   $("paTot").innerHTML = `Accounts total <b>${fmt$(pRows)}</b>`;
   $("caTot").innerHTML = `Accounts total <b>${fmt$(cRows)}</b>`;
-  const rt = (a) => `Value <b>${fmt$(sum(a, "val"))}</b> · Debt <b>${fmt$(sum(a, "mort"))}</b> · Net equity <b>${fmt$(eq(a))}</b> · Net rental <b>${fmt$(sum(a, "net"))}</b>/yr`;
+  const rt = (a) => `All properties combined: Value <b>${fmt$(sum(a, "val"))}</b> · Mortgage <b>${fmt$(sum(a, "mort"))}</b> · HELOC <b>${fmt$(sum(a, "heloc"))}</b> · Net equity <b>${fmt$(eq(a))}</b> · Net rental <b>${fmt$(sum(a, "net"))}</b>/yr`;
   $("ppTot").innerHTML = rt(state.Props); $("cpTot").innerHTML = rt(state.CProps);
   const nw = startingNW(state), pers = nw.pers, corp = nw.corp;
   $("persNW").innerHTML = `<span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(pers)}</b> <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>`;
@@ -1430,25 +1492,29 @@ document.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input",
 for (const L of LISTS) {
   const list = $(L.pfx + "List");
   list.addEventListener("input", e => holdingEdit(L.key, e));
-  list.addEventListener("change", e => { if (e.target.dataset.f === "type") holdingEdit(L.key, e); });
+  list.addEventListener("change", e => { if (e.target.dataset.f === "type" || e.target.dataset.f === "hUse") holdingEdit(L.key, e); });
   list.addEventListener("click", e => {
     const d = e.target.closest("[data-del]"); if (!d) return;
     state[L.key].splice(+d.closest("[data-i]").dataset.i, 1); saveHoldings(); renderHoldings(); render();
   });
   $(L.pfx + "Add").addEventListener("click", () => {
-    state[L.key].push(L.kind === "prop" ? { name: "", val: 0, acb: "", mort: 0, net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
+    state[L.key].push(L.kind === "prop" ? { name: "", pre: false, val: 0, acb: "", mort: 0, heloc: 0, hRate: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
     saveHoldings(); renderHoldings();
   });
 }
 function holdingEdit(key, e) {
   const row = e.target.closest("[data-i]"); if (!row || !e.target.dataset.f) return;
   const item = state[key][+row.dataset.i], f = e.target.dataset.f, v = e.target.value;
-  if (f === "name") item.name = v;
+  if (f === "pre") { item.pre = e.target.checked; item.touchedPre = true; }
+  else if (f === "name") { item.name = v; if (!item.touchedPre && key === "Props") { item.pre = PRIMARY_RE.test(v); const cb = row.querySelector('[data-f="pre"]'); if (cb) cb.checked = item.pre; } }
+  else if (f === "hUse") item.hUse = v === "inv" ? "inv" : "personal";
+  else if (f === "hRate") item.hRate = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = default rate
   else if (f === "type") { item.type = v; if (!item.touchedRet) item.ret = ROW_RET[v]; }
   else if (f === "ret") { item.ret = num(v) / 100; item.touchedRet = true; }
   else if (f === "acb") item.acb = Number.isFinite(parseFloat(v)) ? parseFloat(v) : "";          // blank ACB = same as value
   else item[f] = num(v);
   delete item.seed; delete item.imp;
+  const sm = row.querySelector("[data-sum]"); if (sm) sm.innerHTML = propSum(item);
   saveHoldings(); render();
 }
 renderHoldings();
@@ -1566,37 +1632,172 @@ $("impModal").addEventListener("change", e => {
 $("fx").addEventListener("input", () => { if (!$("impModal").classList.contains("hidden")) renderImport(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("impModal").classList.add("hidden"); });
 
-// ---------- Collapsible cards (state kept in localStorage) ----------
-const COLL_KEY = "bcRetirementCalc.collapsed.v1";
-const collapsers = [];
+// ---------- One-time expenses ----------
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
+const OT_KEY = "bcRetirementCalc.oneTime.v1";
+const OT_SRC = [["nr", "Non-Registered / Cash"], ["tf", "TFSA"], ["div", "Corporate Taxable Dividend (grossed up)"], ["cda", "Corporate CDA (tax-free)"]];
+const otSeed = () => [{ on: true, by: "year", when: 2027, label: "Car Purchase", amt: 150000, src: "nr" }];
+state.OneTime = (() => { const v = lsGet(OT_KEY, null); return Array.isArray(v) ? v : otSeed(); })();
+const saveOT = () => lsSet(OT_KEY, state.OneTime);
+function renderOTTable() {
+  const L = state.OneTime;
+  $("otTable").innerHTML = `<thead><tr class="text-slate-500"><th>On</th><th>By</th><th>When</th><th>Label</th><th>Amount ($)</th><th>Funding source</th><th></th></tr></thead><tbody class="fld">` +
+    (L.length ? L.map((x, i) => `<tr class="border-t" data-i="${i}">
+      <td><input type="checkbox" data-f="on" ${x.on !== false ? "checked" : ""} aria-label="Enable expense ${i + 1}" class="!w-auto accent-[#1f3864]"></td>
+      <td><select data-f="by"><option value="year" ${x.by !== "age" ? "selected" : ""}>Year</option><option value="age" ${x.by === "age" ? "selected" : ""}>Age</option></select></td>
+      <td><input type="number" step="1" data-f="when" value="${esc(String(x.when ?? ""))}" class="min-w-[4.5rem]"></td>
+      <td><input type="text" data-f="label" value="${esc(String(x.label ?? ""))}" class="!text-left min-w-[8rem]"></td>
+      <td><input type="number" step="1000" min="0" data-f="amt" value="${esc(String(x.amt ?? ""))}" class="min-w-[6rem]"></td>
+      <td><select data-f="src">${OT_SRC.map(([v, l]) => `<option value="${v}" ${x.src === v ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td><button type="button" class="btn text-xs" data-del="${i}" aria-label="Delete expense ${i + 1}">✕</button></td></tr>`).join("")
+    : `<tr><td colspan="7" class="text-slate-500 text-left py-2">No one-time expenses.</td></tr>`) + "</tbody>";
+}
+function renderOneTime(rows, sm, S) {
+  const act = (state.OneTime || []).filter(x => x && x.on !== false && num(x.amt) > 0);
+  const el = $("otCmp");
+  if (!act.length) { el.innerHTML = `<p class="text-sm text-slate-600">No active one-time expenses: the projection is the baseline.</p>`; return; }
+  const baseRows = runProjection(Object.assign({}, state, { OneTime: [] }), S), bsm = summarize(baseRows, runProjection(Object.assign({}, state, { OneTime: [] }), 1));
+  const yrs = [...new Set(rows.filter(r => r.ote > 0).map(r => r.year))];
+  const last = rows[rows.length - 1], ageE = last.age;
+  const dEst = sm.estateEnd - bsm.estateEnd, dTax = sm.lifeTax - bsm.lifeTax;
+  const col = v => v < -0.5 ? "text-red-600 font-medium" : v > 0.5 ? "text-emerald-700 font-medium" : "";
+  const sgn = v => (v < 0 ? "-" : "+") + fmt$(Math.abs(v));
+  const out = yrs.map(y => {
+    const r = rows.find(q => q.year === y), b0 = baseRows.find(q => q.year === y);
+    const dt = r.tax - b0.tax;
+    return `<tr class="border-t"><td>${y} (age ${r.age})</td><td>${fmt$(r.ote)}</td><td class="${dt > 0.5 ? "text-red-600" : ""}">${fmt$(dt)}</td><td class="font-semibold">${fmt$(r.ote + dt)}</td></tr>`;
+  }).join("");
+  const dep = x => x.depletion ? `age ${x.depletion}` : `none by ${ageE}`;
+  el.innerHTML = `<h3 class="font-semibold text-sm text-slate-800 mb-2">Before vs. After One-Time Expenses <span class="text-xs font-normal text-slate-500">(${esc(STRATEGIES[S - 1])} strategy; estate and tax figures in ${state.DisplayMode === "Real" ? "today's" : "nominal"} dollars)</span></h3>
+    <div class="overflow-x-auto"><table class="mini num w-full mb-3"><thead><tr class="text-slate-500"><th>Expense year</th><th>One-time expense (that year's $)</th><th>Extra tax that year</th><th>Immediate cash + tax outlay</th></tr></thead><tbody>${out || `<tr><td colspan="4" class="text-left text-slate-500">Active expenses fall outside the ${rows[0].year}-${last.year} projection.</td></tr>`}</tbody></table></div>
+    <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th></th><th>Baseline</th><th>With one-time expenses</th><th>Delta</th></tr></thead><tbody>
+      <tr class="border-t"><td>Net after-tax estate at age ${ageE}</td><td>${fmt$(bsm.estateEnd)}</td><td class="font-semibold">${fmt$(sm.estateEnd)}</td><td class="${col(dEst)}">${sgn(dEst)}</td></tr>
+      <tr class="border-t"><td>Lifetime taxes + OAS clawback</td><td>${fmt$(bsm.lifeTax)}</td><td class="font-semibold">${fmt$(sm.lifeTax)}</td><td class="${col(-dTax)}">${sgn(dTax)}</td></tr>
+      <tr class="border-t"><td>Portfolio depletion</td><td>${dep(bsm)}</td><td class="font-semibold">${dep(sm)}</td><td class="${(sm.depletion ? 1 : 0) > (bsm.depletion ? 1 : 0) || (sm.depletion && bsm.depletion && sm.depletion < bsm.depletion) ? "text-red-600 font-medium" : ""}">${sm.depletion === bsm.depletion ? "No change" : "Changed"}</td></tr>
+    </tbody></table></div>`;
+}
+$("otTable").addEventListener("input", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr || !e.target.dataset.f) return;
+  const x = state.OneTime[+tr.dataset.i], f = e.target.dataset.f;
+  x[f] = f === "on" ? e.target.checked : (f === "when" || f === "amt") ? num(e.target.value) : e.target.value;
+  saveOT(); render();
+});
+$("otTable").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; state.OneTime.splice(+b.dataset.del, 1); saveOT(); renderOTTable(); render(); });
+$("otAdd").addEventListener("click", () => { state.OneTime.push({ on: true, by: "year", when: state.StartYear + 1, label: "", amt: 0, src: "nr" }); saveOT(); renderOTTable(); render(); });
+$("otReset").addEventListener("click", () => { if (!state.OneTime.some(x => x.label === "Car Purchase" && x.when === 2027 && x.by === "year")) state.OneTime.unshift(otSeed()[0]); saveOT(); renderOTTable(); render(); });
+
+// ---------- Cards: collapsible, tabs, pop-out charts (state kept in localStorage) ----------
+const COLL_KEY = "bcRetirementCalc.collapsed.v2", COLL_KEY_OLD = "bcRetirementCalc.collapsed.v1", TAB_KEY = "bcRetirementCalc.tab.v1";
+const cards = [];   // { id, title, group, el, set(collapsed, persist), isCollapsed() }
 function setupCollapsible() {
-  let saved = {}; try { saved = JSON.parse(localStorage.getItem(COLL_KEY) || "{}"); } catch { /* ignore */ }
-  document.querySelectorAll("aside > section.bg-white, main > section.bg-white").forEach(sec => {
-    let h = sec.querySelector("h2");
-    if (!h) {
-      if (!sec.querySelector("#sl_spend")) return;
-      h = document.createElement("h2"); h.className = "font-semibold text-slate-800"; h.textContent = "Spending & assumptions"; sec.prepend(h);
-    }
-    const title = (h.firstChild ? h.firstChild.textContent : h.textContent).trim();
+  const saved = lsGet(COLL_KEY, {}), old = lsGet(COLL_KEY_OLD, {});
+  document.querySelectorAll("[data-card]").forEach(sec => {
+    const id = sec.dataset.card, title = sec.dataset.title;
+    const h = sec.querySelector("h2");
     let head = h; while (head.parentElement !== sec) head = head.parentElement;
     const body = document.createElement("div");
     body.className = [...sec.classList].find(c => c.startsWith("space-y-")) || "";
     while (head.nextSibling) body.appendChild(head.nextSibling);
     sec.appendChild(body);
     const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "mr-2 text-slate-500 w-4 inline-block"; h.prepend(btn); h.classList.add("cursor-pointer", "select-none");
+    btn.type = "button"; btn.className = "tglbtn"; btn.setAttribute("data-nocollapse", ""); h.prepend(btn); h.classList.add("cursor-pointer", "select-none");
     const set = (collapsed, persist = true) => {
-      body.classList.toggle("hidden", collapsed); btn.textContent = collapsed ? "▶" : "▼"; btn.setAttribute("aria-expanded", String(!collapsed));
-      btn.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + title);
-      if (persist) { saved[title] = collapsed; try { localStorage.setItem(COLL_KEY, JSON.stringify(saved)); } catch { /* ignore */ } }
+      body.classList.toggle("hidden", collapsed);
+      btn.innerHTML = `<span aria-hidden="true">${collapsed ? "▶" : "▼"}</span><span>${collapsed ? "Expand" : "Collapse"}</span>`;
+      btn.setAttribute("aria-expanded", String(!collapsed)); btn.setAttribute("aria-label", (collapsed ? "Expand " : "Collapse ") + title);
+      if (persist) { saved[id] = collapsed; lsSet(COLL_KEY, saved); }
       if (!collapsed) window.dispatchEvent(new Event("resize"));      // charts re-measure
     };
-    h.addEventListener("click", e => { if (!e.target.closest("[data-nocollapse]")) set(!body.classList.contains("hidden")); });
-    set(!!saved[title], false);
-    collapsers.push({ set, isCollapsed: () => body.classList.contains("hidden") });
+    const toggle = () => set(!body.classList.contains("hidden"));
+    btn.addEventListener("click", e => { e.stopPropagation(); toggle(); });
+    h.addEventListener("click", e => { if (!e.target.closest("[data-nocollapse]")) toggle(); });
+    // chart cards get an "Open in Window" button
+    if (sec.querySelector("canvas")) {
+      const ow = document.createElement("button");
+      ow.type = "button"; ow.className = "btn text-xs ml-2"; ow.setAttribute("data-nocollapse", ""); ow.textContent = "Open in Window ↗";
+      ow.addEventListener("click", e => { e.stopPropagation(); openChartWindow(sec, title); });
+      (head === h ? h : head).appendChild(ow);
+    }
+    set(saved[id] ?? !!old[title], false);
+    cards.push({ id, title, group: sec.dataset.group || "", el: sec, set, isCollapsed: () => body.classList.contains("hidden") });
   });
 }
-$("collAll").addEventListener("click", () => { const collapse = collapsers.some(c => !c.isCollapsed()); collapsers.forEach(c => c.set(collapse)); });
+$("expAll").addEventListener("click", () => cards.forEach(c => c.set(false)));
+$("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
+
+const TAB_LABELS = { all: "All Cards", inputs: "Inputs" };
+function setupTabs() {
+  const bar = $("tabs");
+  const defs = [["all", TAB_LABELS.all], ["inputs", TAB_LABELS.inputs], ...cards.map(c => [c.id, c.title])];
+  bar.innerHTML = defs.map(([id, label]) => `<button type="button" role="tab" class="tab" data-tab="${id}">${esc(label)}</button>`).join("");
+  bar.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) selectTab(b.dataset.tab); });
+  const cmp = $("cmpSection");
+  const syncCmpTab = () => {   // the comparison card only exists while open
+    const t = bar.querySelector('[data-tab="cmpSection"]'); const open = !cmp.classList.contains("hidden");
+    t.classList.toggle("hidden", !open);
+    if (!open && document.body.dataset.tab === "cmpSection") selectTab("all");
+    if (open) applyTab();
+  };
+  new MutationObserver(syncCmpTab).observe(cmp, { attributes: true, attributeFilter: ["class"] });
+  syncCmpTab();
+  let t = lsGet(TAB_KEY, "all"); if (!defs.some(d => d[0] === t) || t === "cmpSection") t = "all";
+  selectTab(t, false);
+}
+function applyTab() {
+  const t = document.body.dataset.tab;
+  cards.forEach(c => c.el.classList.toggle("tab-hide", !(t === "all" || t === c.id || (t === "inputs" && c.group === "inputs"))));
+  document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  $("allTools").classList.toggle("hidden", t !== "all");
+}
+function selectTab(t, userClick = true) {
+  document.body.dataset.tab = t;
+  if (t !== "all") cards.forEach(c => { if ((t === c.id || (t === "inputs" && c.group === "inputs")) && c.isCollapsed()) c.set(false); });
+  applyTab(); lsSet(TAB_KEY, t);
+  if (userClick) window.scrollTo(0, 0);
+  window.dispatchEvent(new Event("resize"));
+  const on = document.querySelector("#tabs .tab.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// ---------- Open a card's charts in a separate window (live: same Chart.js, drawn on the pop-up's own canvas) ----------
+const pops = [];
+const cloneData = d => ({ labels: [...d.labels], datasets: d.datasets.map(ds => ({ ...ds, data: [...ds.data] })) });
+function syncPops() {
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    if (p.win.closed) { Object.values(p.charts).forEach(c => { try { c.destroy(); } catch { /* gone */ } }); pops.splice(i, 1); continue; }
+    for (const [id, c] of Object.entries(p.charts)) { if (!charts[id]) continue; c.data = cloneData(charts[id].data); c.update("none"); }
+  }
+}
+const CHART_POP_CSS = `body{font-family:ui-sans-serif,system-ui,Arial,sans-serif;margin:0;color:#191919;background:#fff}
+.bar{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid #e2e8f0;padding:8px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar h1{font-size:16px;margin:0 8px 0 0;color:#1f3864;flex:1 1 auto}.bar span{font-size:12px;color:#666}
+button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}button:hover{background:#f1f5f9}
+main{padding:12px;display:flex;flex-direction:column;gap:16px}.cw{position:relative;width:100%;height:calc((100vh - 90px) / var(--n));min-height:300px}
+@media print{.bar{display:none}.cw{height:340px;break-inside:avoid}@page{margin:10mm}}`;
+function openChartWindow(sec, title) {
+  const ids = [...sec.querySelectorAll("canvas")].map(c => c.id).filter(id => charts[id]);
+  if (!ids.length) return;
+  const win = window.open("", "_blank", "width=1100,height=760");
+  if (!win) { alert("The browser blocked the pop-up. Allow pop-ups for this page and try again."); return; }
+  const doc = win.document;
+  doc.open();
+  doc.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CHART_POP_CSS}</style></head><body>` +
+    `<div class="bar"><h1>${esc(title)}</h1><span class="note">${esc(state.Strategy)}</span><button id="print" type="button">Print</button><button id="close" type="button">Close</button></div><main id="wrap" style="--n:${ids.length}"></main></body></html>`);
+  doc.close();
+  doc.getElementById("print").onclick = () => win.print();
+  doc.getElementById("close").onclick = () => win.close();
+  const p = { win, charts: {} };
+  for (const id of ids) {
+    const cw = doc.createElement("div"); cw.className = "cw"; cw.style.setProperty("--n", ids.length);
+    const cv = doc.createElement("canvas"); cv.setAttribute("aria-label", $(id).getAttribute("aria-label") || title);
+    cw.appendChild(cv); doc.getElementById("wrap").appendChild(cw);
+    p.charts[id] = new Chart(cv, { type: specs[id].type, data: cloneData(charts[id].data), options: { ...specs[id].options, animation: { duration: 0 } } });
+  }
+  pops.push(p);
+  win.addEventListener("pagehide", () => { Object.values(p.charts).forEach(c => { try { c.destroy(); } catch { /* gone */ } }); const i = pops.indexOf(p); if (i >= 0) pops.splice(i, 1); });
+}
+window.addEventListener("pagehide", () => pops.forEach(p => { try { p.win.close(); } catch { /* gone */ } }));
 
 // ---------- Pop-out year-by-year schedule (live via localStorage 'storage' events) ----------
 const SCHED_KEY = "bcRetirementCalc.schedule.v1";
@@ -1648,7 +1849,9 @@ for (const id of ["sl_spend", "sl_melt", "sl_bf", "sl_infl", "sl_cpp", "sl_oas"]
 $("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(); render(); });
 for (const id of ["bf_hold", "wl_On", "wl_Loan", "wl_Pol", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
 refreshScenarioList();
+renderOTTable();
 setupCollapsible();
+setupTabs();
 render();
 }
 </script>
