@@ -66,16 +66,22 @@
   body[data-tab="inputs"] #inputsCol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; align-items: start; }
   body[data-tab="inputs"] #inputsCol > * { margin-top: 0 !important; }
   #kpis > div { min-width: 0; overflow-wrap: anywhere; }
+  #nwStrip { position: sticky; top: 0; z-index: 30; max-height: 70vh; overflow-y: auto; }
+  .cgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 10px; }
+  .cgrid label { display: block; font-size: 11px; line-height: 1.15; margin-bottom: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #persCard .fld input, #persCard .fld select, #corpCard input, #corpCard select, #persCard input, #persCard select { padding-top: 2px; padding-bottom: 2px; }
 </style>
 </head>
 <body class="bg-slate-50" data-tab="all">
 <div class="max-w-7xl mx-auto px-4 py-6">
-  <header class="mb-6">
+  <header class="mb-3">
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
     <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
       Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
     <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
   </header>
+
+  <div id="nwStrip" class="bg-white rounded-xl shadow-sm border-l-4 border-[#1f3864] px-3 py-2 mb-3"><div id="persNW" class="text-sm num"></div></div>
 
   <nav id="tabBar" aria-label="Card tabs"><div class="tabs" id="tabs" role="tablist"></div></nav>
 
@@ -146,79 +152,78 @@
 
       </section>
 
-      <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="persCard">
+      <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="persCard">
         <h2 class="font-semibold text-slate-800">Personal Inputs</h2>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-2">
-          <div><label for="c_RRSP_Bal">RRSP / RRIF ($)</label><input id="c_RRSP_Bal" data-k="RRSP_Bal" type="number" step="1000" ></div><div><label for="c_TFSA_Bal">TFSA ($)</label><input id="c_TFSA_Bal" data-k="TFSA_Bal" type="number" step="1000" ></div><div><label for="c_NR_MV">Non-Registered market value ($)</label><input id="c_NR_MV" data-k="NR_MV" type="number" step="1000" ></div><div><label for="c_NR_ACB">Non-Registered ACB ($)</label><input id="c_NR_ACB" data-k="NR_ACB" type="number" step="1000" ></div>
+        <div class="cgrid">
+          <div><label for="c_RRSP_Bal">RRSP / RRIF ($)</label><input id="c_RRSP_Bal" data-k="RRSP_Bal" type="number" step="1000" ></div><div><label for="c_TFSA_Bal">TFSA ($)</label><input id="c_TFSA_Bal" data-k="TFSA_Bal" type="number" step="1000" ></div><div><label for="c_NR_MV">Non-Reg. market value ($)</label><input id="c_NR_MV" data-k="NR_MV" type="number" step="1000" ></div><div><label for="c_NR_ACB">Non-Registered ACB ($)</label><input id="c_NR_ACB" data-k="NR_ACB" type="number" step="1000" ></div>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Personal Bank Accounts &amp; Alt Assets</h3><button id="paAdd" type="button" class="btn text-xs">+ Add Personal Account</button></div>
           <div id="paList" class="space-y-2"></div>
           <div id="paTot" class="text-xs text-slate-600 num"></div>
           <p class="text-xs text-slate-500">Cash and Private Equity roll into Non-Registered (balance, ACB, blended return). Personal Whole Life CSV is a tax-free estate asset: it counts in net worth and the estate at 0% tax, is never drawn on, and is not liquid.</p>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Personal Real Estate</h3><button id="ppAdd" type="button" class="btn text-xs">+ Add Personal Property</button></div>
           <div id="ppList" class="space-y-2"></div>
           <div id="ppTot" class="text-xs text-slate-600 num"></div>
           <p class="text-xs text-slate-500">Enter the true ACB (purchase price + eligible capital improvements and closing costs), not 0 or 1. With <b>Principal Residence Exemption</b> checked, the gain on a sale or at the deemed disposition at death is sheltered (0% capital gains tax); unchecked, the gain (sale / FMV &minus; ACB) is taxed at the 50% inclusion rate. Net proceeds (market value &minus; mortgage &minus; HELOC &minus; selling costs) join Non-Registered cash, and at death flow to the estate. Blank sale age = hold for the estate. Only one property per family should claim the exemption for any given year. Mortgage principal paid / yr is under All inputs.</p>
         </div>
-        <div id="persNW" class="text-sm border-t pt-3 num"></div>
-      </section>
+              </section>
 
-      <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld" id="corpCard">
+      <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="corpCard">
         <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-2">
-          <div><label for="c_Corp_Bal">Corporate investment portfolio, market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corporate ACB ($, blank = gains not modelled)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
+        <div class="cgrid">
+          <div><label for="c_Corp_Bal">Corp. portfolio market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corp. ACB ($, blank = n/a)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
           <div><label for="c_Corp_CDA">Existing CDA balance ($)</label><input id="c_Corp_CDA" data-k="Corp_CDA" type="number" step="1000" ></div><div><label for="c_Corp_RDTOH">Existing RDTOH balance ($)</label><input id="c_Corp_RDTOH" data-k="Corp_RDTOH" type="number" step="1000" ></div>
-          <div class="col-span-2"><div><label for="c_Corp_Draw">Target annual corporate dividend draw ($/yr, today's $, from retirement)</label><input id="c_Corp_Draw" data-k="Corp_Draw" type="number" step="1000" ></div></div>
+          <div style="grid-column:1/-1"><div><label for="c_Corp_Draw">Target corp. dividend draw ($/yr, today's $)</label><input id="c_Corp_Draw" data-k="Corp_Draw" type="number" step="1000" ></div></div>
         </div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <h3 class="font-semibold text-sm text-slate-800">Active Business Income, Owner Salary &amp; Overhead</h3>
-          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
-            <div><label for="c_Corp_Rev">Annual active business income / gross corporate revenue ($/yr, today's $)</label><input id="c_Corp_Rev" data-k="Corp_Rev" type="number" step="1000"></div><div><label for="c_Corp_Over">General overhead / deductible operating expenses ($/yr, excl. owner salary)</label><input id="c_Corp_Over" data-k="Corp_Over" type="number" step="1000"></div>
-            <div><label for="c_Corp_Sal">Owner salary, T4 to Wayne ($/yr, today's $)</label><input id="c_Corp_Sal" data-k="Corp_Sal" type="number" step="1000"></div><div><label for="c_Corp_RevStop">Clinical work ends at age (0 = at retirement age)</label><input id="c_Corp_RevStop" data-k="Corp_RevStop" type="number" step="1"></div>
+          <div class="cgrid">
+            <div><label for="c_Corp_Rev">Active revenue ($/yr)</label><input id="c_Corp_Rev" data-k="Corp_Rev" type="number" step="1000"></div><div><label for="c_Corp_Over">Deductible overhead ($/yr)</label><input id="c_Corp_Over" data-k="Corp_Over" type="number" step="1000"></div>
+            <div><label for="c_Corp_Sal">Owner salary T4 ($/yr)</label><input id="c_Corp_Sal" data-k="Corp_Sal" type="number" step="1000"></div><div><label for="c_Corp_RevStop">Work ends at age (0 = retire)</label><input id="c_Corp_RevStop" data-k="Corp_RevStop" type="number" step="1"></div>
           </div>
           <p class="text-xs text-slate-500">Salary plus employer CPP/CPP2 is a deductible corporate expense. The first $500,000 (less the passive-income grind) of the remaining active income is taxed at 11% (9% federal + 2% BC) and the rest at 27% (15% + 12%); 27% income after tax adds to GRIP. The salary is taxed personally in the T1 and earns RRSP room (18%, capped). Employee CPP is paid from salary; the CPP credit is not modelled. Revenue, overhead and salary stop at the age above.</p>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <h3 class="font-semibold text-sm text-slate-800">Dividend to Spouse</h3>
-          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
-            <div><label for="c_Sp_Div">Annual dividend paid to spouse ($/yr, today's $)</label><input id="c_Sp_Div" data-k="Sp_Div" type="number" step="1000"></div><div><label for="c_Sp_DivType">Dividend type</label><select id="c_Sp_DivType" data-k="Sp_DivType"><option value="0">Non-eligible</option><option value="1">Eligible (limited to GRIP)</option></select></div>
-            <div><label for="c_Sp_Age">Spouse current age (0 = unknown)</label><input id="c_Sp_Age" data-k="Sp_Age" type="number" step="1"></div><div><label for="c_Sp_Excl">TOSI excluded business / exempt?</label><select id="c_Sp_Excl" data-k="Sp_Excl"><option value="0">No</option><option value="1">Yes (excluded)</option></select></div>
+          <div class="cgrid">
+            <div><label for="c_Sp_Div">Spouse dividend ($/yr)</label><input id="c_Sp_Div" data-k="Sp_Div" type="number" step="1000"></div><div><label for="c_Sp_DivType">Dividend type</label><select id="c_Sp_DivType" data-k="Sp_DivType"><option value="0">Non-eligible</option><option value="1">Eligible (limited to GRIP)</option></select></div>
+            <div><label for="c_Sp_Age">Spouse age (0 = unknown)</label><input id="c_Sp_Age" data-k="Sp_Age" type="number" step="1"></div><div><label for="c_Sp_Excl">TOSI exempt?</label><select id="c_Sp_Excl" data-k="Sp_Excl"><option value="0">No</option><option value="1">Yes (excluded)</option></select></div>
           </div>
           <div id="tosiWarn" class="hidden text-xs rounded px-2 py-1 bg-amber-50 border border-amber-300 text-amber-800"><b>TOSI warning:</b> dividends to a spouse under 65 without an excluded-business exemption may be taxed at the top rate (tax on split income). Not modelled; confirm with your accountant.</div>
           <p class="text-xs text-slate-500">Paid from after-tax retained earnings, so it is not deducted from corporate active income. The grossed-up dividend and the federal and BC dividend tax credits flow into the spouse's T1, and the dividend recovers RDTOH.</p>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income, SBD Grind &amp; RDTOH</h3>
-          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+          <div class="cgrid">
             <div><label for="c_Corp_PassOn">Explicit passive tax model</label><select id="c_Corp_PassOn" data-k="Corp_PassOn"><option value="0">Off (Corp return is after tax)</option><option value="1">On (Corp return is pre-tax)</option></select></div><div><label for="c_Corp_AAII0">Prior-year AAII at start ($)</label><input id="c_Corp_AAII0" data-k="Corp_AAII0" type="number" step="1000"></div>
-            <div><label for="c_Corp_PInt">Interest / foreign div. / passive rent (% of balance)</label><input id="c_Corp_PInt" data-k="Corp_PInt" data-pct type="number" step="0.1"></div><div><label for="c_Corp_PCG">Realized capital gains (% of balance)</label><input id="c_Corp_PCG" data-k="Corp_PCG" data-pct type="number" step="0.1"></div>
-            <div><label for="c_Corp_PDiv">Cdn eligible portfolio dividends (% of balance)</label><input id="c_Corp_PDiv" data-k="Corp_PDiv" data-pct type="number" step="0.1"></div><div><label for="c_Corp_GRIP">Opening GRIP ($)</label><input id="c_Corp_GRIP" data-k="Corp_GRIP" type="number" step="1000"></div>
-            <div><label for="c_Corp_ERDTOH">Opening eligible RDTOH ($; non-eligible = RDTOH above)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
+            <div><label for="c_Corp_PInt">Interest / rent (% bal)</label><input id="c_Corp_PInt" data-k="Corp_PInt" data-pct type="number" step="0.1"></div><div><label for="c_Corp_PCG">Realized cap. gains (% bal)</label><input id="c_Corp_PCG" data-k="Corp_PCG" data-pct type="number" step="0.1"></div>
+            <div><label for="c_Corp_PDiv">Cdn eligible div. (% bal)</label><input id="c_Corp_PDiv" data-k="Corp_PDiv" data-pct type="number" step="0.1"></div><div><label for="c_Corp_GRIP">Opening GRIP ($)</label><input id="c_Corp_GRIP" data-k="Corp_GRIP" type="number" step="1000"></div>
+            <div><label for="c_Corp_ERDTOH">Opening ERDTOH ($)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
           </div>
           <p class="text-xs text-slate-500">When On, the Corporate return in All inputs is read as a <b>pre-tax</b> return and passive tax is charged explicitly: interest, foreign dividends and rent 50.67% (30.67% to NERDTOH); gains 25.335% (15.335% to NERDTOH, the untaxed half to CDA); Canadian dividends 38.33% Part IV (all to ERDTOH). AAII = passive income + 50% of gains + Canadian dividends (including corporate rent); each $1 above $50,000 cuts next year's $500,000 SBD limit by $5 (nil at $150,000). Eligible dividends recover 38.33% from ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only. Yields must not exceed the return.</p>
           <div id="corpEng" class="overflow-x-auto"></div>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Corporate Bank Accounts &amp; Alt Assets</h3><button id="caAdd" type="button" class="btn text-xs">+ Add Corporate Account</button></div>
           <div id="caList" class="space-y-2"></div>
           <div id="caTot" class="text-xs text-slate-600 num"></div>
           <p class="text-xs text-slate-500">Cash and equities roll into the corporate portfolio (returns are after corporate tax). Corporate Whole Life CSV is held outside the portfolio, never drawn on, and at death its value above its ACB credits the CDA.</p>
         </div>
-        <div class="border-t pt-3 space-y-2">
+        <div class="border-t pt-2 space-y-1">
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Corporate Real Estate</h3><button id="cpAdd" type="button" class="btn text-xs">+ Add Corporate Property</button></div>
           <div id="cpList" class="space-y-2"></div>
           <div id="cpTot" class="text-xs text-slate-600 num"></div>
           <p class="text-xs text-slate-500">Net rental cash flow is taxed inside the corporation at the BC passive rate (50.67%); 30.67% of it feeds RDTOH. A sale taxes the taxable half of the gain in the corporation and credits the other half to the CDA.</p>
         </div>
-        <details id="wlCard" class="border-t pt-3" open>
+        <details id="wlCard" class="border-t pt-2" open>
           <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Corporate Whole Life Policy (Equitable Equimax Estate Builder)</summary>
           <div class="space-y-2 mt-2">
             <label class="flex items-center gap-2 text-sm"><input id="wl_On" type="checkbox" checked class="accent-[#1f3864]"> Include policy</label>
-            <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div class="cgrid">
               <div><label for="wl_Pol">Policy number (Joint Last-to-Die, Exempt)</label><input id="wl_Pol" type="text" class="!text-left"></div>
               <div class="flex items-end"><label class="flex items-center gap-2 text-sm"><input id="wl_Loan" type="checkbox" class="accent-[#1f3864]"> Collateral / policy-loan drawdown</label></div>
               <div><label for="c_WL_CSV">Starting cash surrender value ($)</label><input id="c_WL_CSV" data-k="WL_CSV" type="number" step="1000"></div>
