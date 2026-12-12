@@ -416,7 +416,9 @@ function strategyParams(I, S) {
 }
 
 // ---- Holdings lists -> engine buckets ----
-// I.Props: [{name, val, acb, mort, net, saleAge}] real-estate rows (falls back to the single legacy Rent_* inputs).
+// HELOC_RATE_DEFAULT: interest rate used when a property's HELOC rate is left blank (interest-only; the drawn balance is repaid from sale proceeds).
+const HELOC_RATE_DEFAULT = 0.06;
+// I.Props: [{name, val, acb, mort, heloc, hRate, hUse: "personal"|"inv", net, saleAge}] real-estate rows (falls back to the single legacy Rent_* inputs).
 // I.Accts: [{name, type: cash|alt|corp|wlcsv, bal, acb, ret}] rolled into Non-Registered, Corporate or the Tax-Free/Estate pool.
 const legacyProps = I => (I.Rent_Val > 0 || I.Rent_Mort > 0)
   ? [{ name: "Rental property", val: I.Rent_Val, acb: I.Rent_ACB, mort: I.Rent_Mort, net: I.Rent_Net, saleAge: I.Rent_SaleAge }] : [];
@@ -456,7 +458,8 @@ function runProjection(inp, S, noCompare) {
   if (!S) S = Math.max(1, STRATEGIES.indexOf(I.Strategy) + 1);
   const PR = strategyParams(I, S), rank = PR.rank;
   const rows = [];
-  const mkProps = L => L.map(p => ({ rp: +p.val || 0, mo: +p.mort || 0,
+  const mkProps = L => L.map(p => ({ rp: +p.val || 0, mo: +p.mort || 0, hl: Math.max(0, +p.heloc || 0),
+    hr: p.hRate === "" || p.hRate == null || !isFinite(+p.hRate) ? HELOC_RATE_DEFAULT : Math.max(0, +p.hRate), hd: p.hUse === "inv",
     acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0 }));
   const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : []);
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
@@ -485,34 +488,38 @@ function runProjection(inp, S, noCompare) {
     const cpp = age >= PR.cppS ? I.CPP_Mo * 12 * (1 + (PR.cppS - 65) * 12 * (PR.cppS < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
     const oas = age >= PR.oasS ? I.OAS_Mo * 12 * (1 + Math.max(0, PR.oasS - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
     // real estate events: each property can have its own planned sale age
-    let rent = 0, prin = 0, saleCg = 0, saleCash = 0;
+    let rent = 0, prin = 0, saleCg = 0, saleCash = 0, pInt = 0, pDed = 0;   // pInt: HELOC interest paid; pDed: the investment-use part, deducted from net income
     const pe = b.props.map(p => {
       const sale = (p.saleAge > 0 && age === p.saleAge && p.rp > 0) ? 1 : 0, holding = p.rp > 0 && sale === 0;
       const pp = holding ? Math.min(p.mo, I.Rent_Principal * p.share) : 0;
       const px = sale * p.rp * (1 - I.SellCost);
       if (holding) rent += p.net * f;
+      if (holding && p.hl > 0) { pInt += p.hl * p.hr; if (p.hd) pDed += p.hl * p.hr; }
       prin += pp;
       saleCg += sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year
-      saleCash += sale * Math.max(0, px - p.mo);                  // net proceeds join Non-Registered cash
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
+      saleCash += sale * Math.max(0, px - p.mo - p.hl);           // net proceeds (after mortgage and HELOC) join Non-Registered cash
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     // corporate real estate: rent is taxed inside the corporation at the passive rate (30.67% of it feeds RDTOH);
     // a sale pays corporate tax on the taxable half of the gain, credits the CDA with the other half and adds RDTOH
-    let crent = 0, cprin = 0, cSaleNet = 0, cCda = 0, cRd = 0, cGtax = 0;
+    let crent = 0, cprin = 0, cSaleNet = 0, cCda = 0, cRd = 0, cGtax = 0, cInt = 0, cIntD = 0;
     const ce = b.cprops.map(p => {
       const sale = (p.saleAge > 0 && age === p.saleAge && p.rp > 0) ? 1 : 0, holding = p.rp > 0 && sale === 0;
       const pp = holding ? Math.min(p.mo, I.Rent_Principal * p.share) : 0;
       const px = sale * p.rp * (1 - I.SellCost), gain = Math.max(0, px - p.acb);
       if (holding) crent += p.net * f;
+      if (holding && p.hl > 0) { cInt += p.hl * p.hr; if (p.hd) cIntD += p.hl * p.hr; }
       cprin += pp;
-      cSaleNet += sale * Math.max(0, px - p.mo) - gain * TAX.CG_Incl * TAX.Corp_Pass;
+      cSaleNet += sale * Math.max(0, px - p.mo - p.hl) - gain * TAX.CG_Incl * TAX.Corp_Pass;
       cGtax += gain * TAX.CG_Incl * TAX.Corp_Pass;
       cCda += gain * (1 - TAX.CG_Incl); cRd += gain * TAX.CG_Incl * TAX.RDTOH_Add;
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
-    cRd += crent * TAX.RDTOH_Add;
+    const cShield = Math.min(cIntD, crent);   // deductible HELOC interest shelters corporate rent at the passive rate
+    cRd += (crent - cShield) * TAX.RDTOH_Add;
+    const spendX = spendT + pInt;           // HELOC interest is a cash cost; personal interest is paid from personal cash flow
     const wlPrem = wlOn ? wlSched[i].prem : 0;                          // premium paid from the corporate portfolio (nominal, level)
-    const cIn = crent * (1 - TAX.Corp_Pass) - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
+    const cIn = crent * (1 - TAX.Corp_Pass) - cInt + cShield * TAX.Corp_Pass - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
     const coA = Math.max(0, b.co + cIn), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
@@ -528,13 +535,13 @@ function runProjection(inp, S, noCompare) {
     // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
     // CPP, OAS, rent, RRIF minimums and non-reg yield already use up part of the room. Spending shortfalls are then topped up by the rank order.
     const gDiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N);
-    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
+    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
     const dAvail = Math.max(0, coA - Math.min(cdaA, coA) - fd0, 0), dCap = I.Corp_Cap > 0 ? Math.max(0, Math.min(dAvail, I.Corp_Cap * f - fd0)) : dAvail;
     let fillDiv = Math.min(dCap, bfRoom * 0.5 / gDiv);
     const fillRR = Math.min(Math.max(0, b.rr - rrifMin), (bfRoom - fillDiv * gDiv) / Math.max(1e-9, 1 - splitR));
     fillDiv = Math.min(dCap, fillDiv + Math.max(0, bfRoom - fillDiv * gDiv - fillRR * (1 - splitR)) / gDiv);   // any room RRSP cannot use goes to dividends
     const fd = fd0 + fillDiv;
-    const meltBase = cpp + oas + rent + saleCg + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
+    const meltBase = cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
     const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
     const rrBase = Math.max(rrifMin, meltTgt) + fillRR;
     // guaranteed cash & buckets
@@ -564,18 +571,18 @@ function runProjection(inp, S, noCompare) {
       const rrif = rrBase + a.rr, spl = splitR * rrif;
       const O = baseO + rrif - spl + a.nr * gfrac * TAX.CG_Incl;
       const P = penOk * (rrif - spl);
-      const NI = O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N);
+      const NI = Math.max(0, O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N) - pDed);   // pDed: deductible (investment-use) HELOC interest
       const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
       const TI = NI - cl;
       const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
       const sTI = spInc + spl;
       const sfed = fedTax(sTI, 0, 0, spl, age, idxF), sbc = bcTax(sTI, 0, 0, spl, age, idxB);
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
-      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendT };
+      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
     // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
     const clamp = w => Math.min(avTot, Math.max(0, w));
-    const ev = [evalW(clamp(spendT - G - Fcash))];
+    const ev = [evalW(clamp(spendX - G - Fcash))];
     ev.push(evalW(clamp(ev[0].W - ev[0].g)));
     for (let k = 2; k < N_EVAL; k++) {
       const p1 = ev[k - 1], p2 = ev[k - 2];
@@ -602,7 +609,7 @@ function runProjection(inp, S, noCompare) {
       rd: Math.max(0, rdA - refund),
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
       rp: pe.reduce((t, p) => t + p.rp, 0),
-      mo: pe.reduce((t, p) => t + p.mo, 0),
+      mo: pe.reduce((t, p) => t + p.mo + p.hl, 0),   // mortgage + HELOC drawn
       tx: b.tx * (1 + I.Tx_Ret), props: pe,
       cprops: ce, cw: b.cw * (1 + (I.CW_Ret || 0)), cwAcb: b.cwAcb,
       wc: 0, wd: 0, wa: 0, wl: 0,
@@ -613,7 +620,7 @@ function runProjection(inp, S, noCompare) {
       e.wl = b.wl * (1 + WL_LOAN_RATE) + loanDraw;
     }
     e.cacb = Math.min(Math.max(0, b.cacb + Math.max(0, cIn) - (coA > 0 ? corp * (b.cacb + Math.max(0, cIn)) / coA : 0)), e.co);
-    const reC = ce.reduce((t, p) => t + p.rp - p.mo, 0);
+    const reC = ce.reduce((t, p) => t + p.rp - p.mo - p.hl, 0);
     const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx + e.cw + e.wc - e.wl + reC;   // tx / cw / reC: not part of liquid
     // terminal estate valuation (death at the end of this year)
     const etRr = e.rr * TAX.Top_Rate;
@@ -643,7 +650,7 @@ function runProjection(inp, S, noCompare) {
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
       corpTax: crent * TAX.Corp_Pass + cGtax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
-      gross: G + Fcash + R.W, ote: otTot, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
+      gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       end: e,
     });
     b = e;
@@ -1409,7 +1416,7 @@ const LISTS = [   // key = state array; types only apply to account lists
 ];
 const ROW_RET = { cash: 0.03, alt: 0.06, wlcsv: 0.04, ccash: 0.03, ceq: 0.06, cwl: 0.04 };
 function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts })); } catch { /* storage blocked */ } }
-const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), net: num(p.net), saleAge: num(p.saleAge) });
+const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", hUse: p.hUse === "inv" ? "inv" : "personal", net: num(p.net), saleAge: num(p.saleAge) });
 const cleanAcct = a => Object.assign({}, a, { name: String(a.name ?? ""), type: String(a.type || "cash"), bal: num(a.bal), acb: Number.isFinite(parseFloat(a.acb)) ? parseFloat(a.acb) : "", ret: num(a.ret, ROW_RET[a.type] ?? 0.03) });
 function cleanState(o) {          // numeric scalars from saved scenarios / storage: anything non-finite falls back to its default
   for (const k in DEFAULTS) if (typeof DEFAULTS[k] === "number") o[k] = num(o[k], DEFAULTS[k]);
@@ -1434,12 +1441,16 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
 const numAttr = v => (v === "" || v === null || v === undefined ? "" : +v);
 const box = (label, f, v, extra = "") => `<div><label>${label}</label><input data-f="${f}" type="number" step="1000" value="${numAttr(v)}" ${extra}></div>`;
 const rowHead = (name, ph) => `<div class="flex gap-1"><input data-f="name" type="text" value="${esc(name || "")}" placeholder="${ph}" aria-label="${ph}" class="!text-left"><button type="button" data-del class="btn !px-2 !py-0" aria-label="Delete ${esc(name || "row")}">×</button></div>`;
+const propSum = r => `Value <b>${fmt$(num(r.val))}</b> · Mortgage <b>${fmt$(num(r.mort))}</b> · HELOC <b>${fmt$(num(r.heloc))}</b> · Net equity <b>${fmt$(num(r.val) - num(r.mort) - num(r.heloc))}</b>`;   // drawn balance only, never the credit limit
 function renderHoldings() {
   for (const L of LISTS) {
     $(L.pfx + "List").innerHTML = state[L.key].map((r, i) => L.kind === "prop"
       ? `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Property name")}
-        <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}
+        <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}${box("HELOC drawn ($, not the limit)", "heloc", r.heloc || 0)}
+          <div><label>HELOC rate (%, blank = ${HELOC_RATE_DEFAULT * 100}%)</label><input data-f="hRate" type="number" step="0.1" min="0" value="${r.hRate === "" || r.hRate == null ? "" : +(num(r.hRate) * 100).toFixed(3)}" placeholder="${HELOC_RATE_DEFAULT * 100}"></div>
+          <div><label>HELOC use</label><select data-f="hUse" aria-label="HELOC use" class="!text-left"><option value="personal" ${r.hUse !== "inv" ? "selected" : ""}>Personal / Non-Deductible</option><option value="inv" ${r.hUse === "inv" ? "selected" : ""}>Investment / Deductible</option></select></div>
           ${box(L.key === "CProps" ? "Net rental cash flow ($/yr, taxed in the corp)" : "Net rental cash flow ($/yr, pre-tax)", "net", r.net)}
+          <div class="col-span-2 text-xs text-slate-600 num" data-sum>${propSum(r)}</div>
           <div class="col-span-2"><label>Planned sale age (blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
       : `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Account / asset name")}
         <select data-f="type" aria-label="Type" class="!text-left">${L.types.map(([v, l]) => `<option value="${v}" ${v === r.type ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -1450,18 +1461,18 @@ function renderHoldings() {
 }
 // Starting net worth, split the way the engine sees it (rows folded into their buckets). Whole life CSV counts as "other".
 function startingNW(st) {
-  const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort), 0);
+  const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort) - num(p.heloc), 0);
   const pRe = eq(Array.isArray(st.Props) ? st.Props : legacyProps(st)), cRe = eq(st.CProps), home = num(st.PR_Val);
   const pLiq = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV, cLiq = I.Corp_Bal, pOth = num(I.Tx_Bal), cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0);
   const pers = pLiq + pOth + home + pRe, corp = cLiq + cOth + cRe;
   return { pers, corp, total: pers + corp, liquid: pLiq + cLiq, re: home + pRe + cRe, other: pOth + cOth };
 }
 function holdingTotals() {
-  const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort");
+  const sum = (arr, k) => arr.reduce((s, r) => s + (+r[k] || 0), 0), eq = arr => sum(arr, "val") - sum(arr, "mort") - sum(arr, "heloc");
   const pRows = sum(state.Accts, "bal"), cRows = sum(state.CAccts, "bal"), pRe = eq(state.Props), cRe = eq(state.CProps);
   $("paTot").innerHTML = `Accounts total <b>${fmt$(pRows)}</b>`;
   $("caTot").innerHTML = `Accounts total <b>${fmt$(cRows)}</b>`;
-  const rt = (a) => `Value <b>${fmt$(sum(a, "val"))}</b> · Debt <b>${fmt$(sum(a, "mort"))}</b> · Net equity <b>${fmt$(eq(a))}</b> · Net rental <b>${fmt$(sum(a, "net"))}</b>/yr`;
+  const rt = (a) => `Value <b>${fmt$(sum(a, "val"))}</b> · Mortgage <b>${fmt$(sum(a, "mort"))}</b> · HELOC <b>${fmt$(sum(a, "heloc"))}</b> · Net equity <b>${fmt$(eq(a))}</b> · Net rental <b>${fmt$(sum(a, "net"))}</b>/yr`;
   $("ppTot").innerHTML = rt(state.Props); $("cpTot").innerHTML = rt(state.CProps);
   const nw = startingNW(state), pers = nw.pers, corp = nw.corp;
   $("persNW").innerHTML = `<span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(pers)}</b> <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>`;
@@ -1477,13 +1488,13 @@ document.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input",
 for (const L of LISTS) {
   const list = $(L.pfx + "List");
   list.addEventListener("input", e => holdingEdit(L.key, e));
-  list.addEventListener("change", e => { if (e.target.dataset.f === "type") holdingEdit(L.key, e); });
+  list.addEventListener("change", e => { if (e.target.dataset.f === "type" || e.target.dataset.f === "hUse") holdingEdit(L.key, e); });
   list.addEventListener("click", e => {
     const d = e.target.closest("[data-del]"); if (!d) return;
     state[L.key].splice(+d.closest("[data-i]").dataset.i, 1); saveHoldings(); renderHoldings(); render();
   });
   $(L.pfx + "Add").addEventListener("click", () => {
-    state[L.key].push(L.kind === "prop" ? { name: "", val: 0, acb: "", mort: 0, net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
+    state[L.key].push(L.kind === "prop" ? { name: "", val: 0, acb: "", mort: 0, heloc: 0, hRate: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
     saveHoldings(); renderHoldings();
   });
 }
@@ -1491,11 +1502,14 @@ function holdingEdit(key, e) {
   const row = e.target.closest("[data-i]"); if (!row || !e.target.dataset.f) return;
   const item = state[key][+row.dataset.i], f = e.target.dataset.f, v = e.target.value;
   if (f === "name") item.name = v;
+  else if (f === "hUse") item.hUse = v === "inv" ? "inv" : "personal";
+  else if (f === "hRate") item.hRate = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = default rate
   else if (f === "type") { item.type = v; if (!item.touchedRet) item.ret = ROW_RET[v]; }
   else if (f === "ret") { item.ret = num(v) / 100; item.touchedRet = true; }
   else if (f === "acb") item.acb = Number.isFinite(parseFloat(v)) ? parseFloat(v) : "";          // blank ACB = same as value
   else item[f] = num(v);
   delete item.seed; delete item.imp;
+  const sm = row.querySelector("[data-sum]"); if (sm) sm.innerHTML = propSum(item);
   saveHoldings(); render();
 }
 renderHoldings();
