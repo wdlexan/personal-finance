@@ -383,6 +383,7 @@ function num(v, fallback = 0) { const n = parseFloat(v); return Number.isFinite(
 const cleanInputs = inp => {       // every numeric default is forced to a finite number; strings and row arrays pass through
   const I = Object.assign({}, DEFAULTS, inp);
   for (const k in DEFAULTS) if (typeof DEFAULTS[k] === "number") I[k] = num(I[k], DEFAULTS[k]);
+  I.PR_Val = 0;   // legacy standalone home equity: ignored so old scenarios and snapshots cannot re-add it
   return I;
 };
 const DEFAULTS = {
@@ -393,7 +394,7 @@ const DEFAULTS = {
   TFSA_Bal: 109000, TFSA_Ret: 0.065, TFSA_Room: 7000,
   NR_MV: 400000, NR_ACB: 260000, NR_Yield: 0.025, NR_Appr: 0.035,
   Corp_Bal: 1500000, Corp_CDA: 150000, Corp_Ret: 0.045, Corp_Elig: 0.40, Corp_Cap: 0,
-  PR_Val: 1600000, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,
+  PR_Val: 0, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,   // PR_Val is retired: the principal residence is a Real Estate card (Principal Residence Exemption ticked); any saved value is ignored
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
   Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
@@ -1085,7 +1086,7 @@ function summarizeImport(rows) {
     else if (a.bucket === "TFSA") add("TFSA_Bal", a.mv_cad);
     else if (a.bucket === "NONREG") { add("NR_MV", a.mv_cad); add("NR_ACB", a.acb_cad); }
     else if (a.bucket === "CPORT") { add("Corp_Bal", a.mv_cad); add("Corp_ACB", a.acb_cad); }
-    else if (a.bucket === "HOME") add("PR_Val", a.mv_cad);
+    else if (a.bucket === "HOME") pprops.push({ name: a.account, val: a.mv_cad, acb: a.acb_cad, mort: 0, net: 0, saleAge: 0, pre: true, home: true, imp: true });   // principal residence: a property card with the exemption ticked
     else if (a.bucket === "PPROP" || a.bucket === "CPROP") (a.bucket === "PPROP" ? pprops : cprops).push({ name: a.account, val: a.mv_cad, acb: a.acb_cad, mort: 0, net: 0, saleAge: 0, imp: true });
     else if (a.bucket === "PBANK") { const k = { BANK: "cash", ALT: "alt", WLCSV: "wlcsv" }[subKind(a.account)]; paccts.push(row({ type: k, ret: RET[k] })); }
     else if (a.bucket === "CBANK") { const k = { BANK: "ccash", ALT: "ceq", WLCSV: "cwl" }[subKind(a.account)]; caccts.push(row({ type: k, ret: RET[k] })); }
@@ -1097,7 +1098,11 @@ function summarizeImport(rows) {
     const p = m.length >= 3 && all.find(q => { const n = norm(q.name); return n === m || n.includes(m) || m.includes(n); });
     if (p) p.mort += Math.abs(d.mv_cad);
     else if (d.rental) { (CORP_HINT.test(d.account.toLowerCase()) ? cprops : pprops).push({ name: d.account + " (debt only)", val: 0, acb: 0, mort: Math.abs(d.mv_cad), net: 0, saleAge: 0, imp: true }); notes.push(`Mortgage "${d.account}" matched no property: added as a debt-only row.`); }
-    else { add("PR_Val", -Math.abs(d.mv_cad)); notes.push(`Home mortgage "${d.account}" subtracted from principal-residence equity.`); }
+    else {
+      const h = pprops.find(q => q.home);
+      if (h) { h.mort += Math.abs(d.mv_cad); notes.push(`Home mortgage "${d.account}" attached to "${h.name}".`); }
+      else { pprops.push({ name: d.account + " (debt only)", val: 0, acb: 0, mort: Math.abs(d.mv_cad), net: 0, saleAge: 0, pre: true, imp: true }); notes.push(`Home mortgage "${d.account}" matched no property: added as a debt-only card.`); }
+    }
   }
   if (pprops.length + cprops.length) notes.push("Imported properties have no rental cash flow or sale age: set those in the Real Estate lists.");
   if (paccts.length + caccts.length) notes.push("Imported account rows use default returns (cash 3%, alt/equities 6%, whole life 4%): adjust in the lists. Corporate returns are after corporate tax.");
@@ -1138,7 +1143,6 @@ const ADV = [
   ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
   ["Corp_Ret", "Corp after-tax return", "%"],
   ["Corp_ShareACB", "Corporate share ACB / PUC (terminal gain base)", "$"], ["WL_GPay", "WL policy growth while paying", "%"], ["WL_GPost", "WL policy growth after offset", "%"], ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
-  ["PR_Val", "Home value (net of mortgage)", "$"], ["PR_Appr", "Home appreciation", "%"], ["PR_DownAge", "Downsize age (0=never)", "int"], ["PR_DownPct", "Equity released", "%"],
   ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
@@ -1544,9 +1548,9 @@ function renderHoldings() {
 // Starting net worth, split the way the engine sees it (rows folded into their buckets). Whole life CSV counts as "other".
 function startingNW(st) {
   const I = rollupHoldings(cleanInputs(st)), eq = L => (Array.isArray(L) ? L : []).reduce((t, p) => t + num(p.val) - num(p.mort) - num(p.heloc), 0);
-  const pRe = eq(Array.isArray(st.Props) ? st.Props : legacyProps(st)), cRe = eq(st.CProps), home = num(st.PR_Val);
+  const pRe = eq(Array.isArray(st.Props) ? st.Props : legacyProps(st)), cRe = eq(st.CProps), home = 0;
   const pLiq = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV, cLiq = I.Corp_Bal, pOth = num(I.Tx_Bal), cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0);
-  const pers = pLiq + pOth + home + pRe, corp = cLiq + cOth + cRe;
+  const pers = pLiq + pOth + pRe, corp = cLiq + cOth + cRe;
   return { pers, corp, total: pers + corp, liquid: pLiq + cLiq, re: home + pRe + cRe, other: pOth + cOth };
 }
 let persWorkOpen = false;
@@ -1565,19 +1569,19 @@ function persNWHtml(nw) {
     num(state.Tx_Bal) ? line("Tax-free / estate pool (input balance)", state.Tx_Bal) : "",
   ].join("");
   const accts = I.RRSP_Bal + I.TFSA_Bal + I.NR_MV + num(I.Tx_Bal);
-  const eqOf = p => num(p.val) - num(p.mort) - num(p.heloc), home = num(state.PR_Val);
+  const eqOf = p => num(p.val) - num(p.mort) - num(p.heloc);
   const propLines = props.map(p => `<tr><td class="!text-left">${esc(nz(p.name))}${propPre(p) ? ' <span class="text-slate-400">(principal residence)</span>' : ""}<br><span class="text-slate-500">${fmt$(p.val)} &minus; ${fmt$(p.mort)} &minus; ${fmt$(p.heloc)} =</span></td><td>${fmt$(eqOf(p))}</td></tr>`).join("");
-  const reEq = props.reduce((t, p) => t + eqOf(p), 0), re = home + reEq;
+  const re = props.reduce((t, p) => t + eqOf(p), 0);
   const cLiq = I.Corp_Bal, cOth = num(I.CW_Bal) + (I.WL_On > 0 ? num(I.WL_CSV) : 0), cRe = cprops.reduce((t, p) => t + eqOf(p), 0);
   const sub = "border-t font-semibold";
   return `<div class="flex flex-wrap items-center gap-x-2"><span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(nw.pers)}</b>
-      <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>
+      <span class="text-xs text-slate-500">(accounts + real estate net equity)</span>
       <button type="button" id="persWorkBtn" class="chip" aria-expanded="${persWorkOpen}">${persWorkOpen ? "Hide work" : "Show work"}</button></div>
-    <div class="text-xs text-slate-600 mt-1">Accounts <b>${fmt$(accts)}</b> + Real estate / home equity <b>${fmt$(re)}</b> = <b>${fmt$(accts + re)}</b>${Math.abs(accts + re - nw.pers) > 0.5 ? ` <span class="text-red-600">(differs from total by ${fmt$(nw.pers - accts - re)})</span>` : ""}</div>
+    <div class="text-xs text-slate-600 mt-1">Accounts <b>${fmt$(accts)}</b> + Real estate net equity <b>${fmt$(re)}</b> = <b>${fmt$(accts + re)}</b>${Math.abs(accts + re - nw.pers) > 0.5 ? ` <span class="text-red-600">(differs from total by ${fmt$(nw.pers - accts - re)})</span>` : ""}</div>
     <div id="persWork" class="${persWorkOpen ? "" : "hidden"} mt-2"><table class="mini num w-full"><tbody>
       <tr class="text-slate-500"><td class="!text-left" colspan="2"><b>Accounts</b></td></tr>${acctLines}${line("Accounts subtotal", accts, sub)}
-      <tr class="text-slate-500"><td class="!text-left pt-2" colspan="2"><b>Real estate / home equity</b> (market value &minus; mortgage &minus; HELOC = net equity)</td></tr>
-      ${home ? line("Home equity (input, already net of mortgage)", home) : ""}${propLines || (home ? "" : '<tr><td class="!text-left text-slate-500" colspan="2">No properties entered</td></tr>')}${line("Real estate / home equity subtotal", re, sub)}
+      <tr class="text-slate-500"><td class="!text-left pt-2" colspan="2"><b>Real estate net equity</b> (market value &minus; mortgage &minus; HELOC = net equity)</td></tr>
+      ${propLines || '<tr><td class="!text-left text-slate-500" colspan="2">No properties entered</td></tr>'}${line("Real estate net equity subtotal", re, sub)}
       ${line("Total Personal Net Worth", accts + re, "border-t font-bold text-[#1f3864]")}
       <tr class="text-slate-500"><td class="!text-left pt-2" colspan="2"><b>Excluded from Personal Net Worth</b> (shown in Total Corporate Net Worth below)</td></tr>
       ${line("Corporate / Holding Co. investment portfolio", cLiq, "text-slate-500")}${line("Corporate whole life CSV and other corporate assets", cOth, "text-slate-500")}${line("Corporate real estate equity", cRe, "text-slate-500")}
