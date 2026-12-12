@@ -382,6 +382,13 @@
     Net after-tax estate assumes death at the end of each year with no spousal rollover.</footer>
 </div>
 
+<div id="pdfModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-start justify-center overflow-auto p-4" role="dialog" aria-modal="true" aria-labelledby="pdfTitle">
+  <div class="bg-white rounded-xl shadow-xl w-full max-w-4xl p-5 my-6 space-y-3 text-xs">
+    <div class="flex items-center justify-between"><h2 id="pdfTitle" class="font-semibold text-lg text-[#1f3864]">PDF Import Preview &amp; Confirm</h2><button id="pdfX" class="btn" aria-label="Close">✕</button></div>
+    <div id="pdfBody" class="space-y-3"></div>
+  </div>
+</div>
+
 <div id="impModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-start justify-center overflow-auto p-4" role="dialog" aria-modal="true" aria-labelledby="impTitle">
   <div class="bg-white rounded-xl shadow-xl w-full max-w-5xl p-5 my-6 space-y-3">
     <div class="flex items-center justify-between"><h2 id="impTitle" class="font-semibold text-lg text-[#1f3864]">Imported accounts and holdings</h2><button id="impX" class="btn" aria-label="Close">✕</button></div>
@@ -1804,24 +1811,116 @@ renderHoldings();
 const DEMO_FILES = [["wealthsimple_holdings_2026-11-30.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,34.00,CAD,150000.00,170000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,100.00,CAD,30000.00,40000.00,CAD\n"], ["wealthsimple_holdings_2026-12-08.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Book Value Currency (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,35.00,CAD,150000.00,CAD,175000.00,CAD\nMy RRSP,RRSP,11111111,CAD,Cash,Cash,5000,1.00,CAD,5000.00,CAD,5000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,115.00,CAD,30000.00,CAD,46000.00,CAD\nMy TFSA,TFSA,22222222,CAD,Cash,Cash,2000,1.00,CAD,2000.00,CAD,2000.00,CAD\nJoint,Non-registered,33333333,AAPL,Apple Inc.,Equity,100,230.00,USD,20000.00,CAD,23000.00,USD\nJoint,Non-registered,33333333,XIU,iShares S&P/TSX 60,Exchange Traded Fund,500,40.00,CAD,15000.00,CAD,20000.00,CAD\nSavings,Cash,44444444,CAD,Cash,Cash,12000,1.00,CAD,12000.00,CAD,12000.00,CAD\nFamily Holdings,Corporate,55555555,ZAG,BMO Aggregate Bond,Exchange Traded Fund,4000,14.00,CAD,60000.00,CAD,56000.00,CAD\n"], ["td_rrsp_holdings.csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_rrsp_holdings (1).csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_tfsa_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nXBB.TO,ISHARES CORE CAD BOND,1.0E+03,28.00,27000.00,28000.00,CAD\nCASH,CASH BALANCE,,,1200.00,1200.00,CAD\n"], ["td_corp_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nENB.TO,ENBRIDGE INC,2.0E+03,60.00,90000.00,120000.00,CAD\nCASH,CASH BALANCE,,,10000.00,10000.00,CAD\n"], ["td_activity_2026-11.csv", "Trade Date,Settle Date,Description,Symbol,Action,Quantity,Price,Commission,Net Amount,Security Type,Currency\n2026-11-02,2026-11-04,TORONTO-DOMINION BANK,TD.TO,Buy,100,80.00,9.99,-8009.99,Equity,CAD\n"], ["ibkr_flex_2026-12-08.csv", "\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"Symbol\",\"Description\",\"AssetClass\",\"Position\",\"MarkPrice\",\"PositionValue\",\"CostBasisMoney\",\"LevelOfDetail\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"SUMMARY\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"LOT\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"XIU\",\"iShares S&P/TSX 60\",\"STK\",\"1000\",\"40\",\"40000\",\"30000\",\"SUMMARY\"\n\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"EndingCash\"\n\"U1111111\",\"Taxable\",\"USD\",\"5000.50\"\n\"U1111111\",\"Taxable\",\"BASE_SUMMARY\",\"6900.69\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"2500\"\n"], ["quicken_net_worth.csv", "Net Worth Report\nAs of 12/08/2026\nAccount,Balance\nCash and Bank Accounts,\n  Credit Union HISA (TFSA),\"9,000.00\"\nReal Estate,\n  Principal Residence,\"1,600,000.00\"\n  Rental Condo (rental property),\"850,000.00\"\nLiabilities,\n  Home Mortgage,\"-300,000.00\"\n  Rental Mortgage,\"-250,000.00\"\nTotal,\"1,909,000.00\"\n"]];
 const DEMO_MAP = { U1111111: "Non-Registered", HoldCo: "Corporate" };
 const imp = { sources: [], map: Object.assign({}, IBKR_ACCOUNT_MAP), overrides: {}, cur: null };
-async function pdfLines(file) {
-  if (!window.pdfjsLib) throw new Error("PDF.js did not load");
-  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
-  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-  const lines = [];
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const items = (await (await pdf.getPage(p)).getTextContent()).items;
-    const byY = new Map();
-    for (const it of items) { const y = Math.round(it.transform[5]); if (!byY.has(y)) byY.set(y, []); byY.get(y).push(it); }
-    [...byY.entries()].sort((a, b) => b[0] - a[0]).forEach(([, its]) => lines.push(its.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(" ")));
+// ---------- PDF text extraction (pdf.js, with OCR fallback) and number normalisation ----------
+// Used by both the brokerage-statement PDF fallback and the corporate annual-report importer.
+const PDFJS_VER = "3.11.174";
+const PDFJS_SOURCES = [
+  [`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.min.js`, `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.worker.min.js`],
+  [`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.min.js`, `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/pdf.worker.min.js`],
+];
+const TESSERACT_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+function pdfLog(level, ...args) { try { (console[level] || console.log).call(console, "[PDF import]", ...args); } catch { /* no console */ } }
+function loadScript(src) {
+  return new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error(`could not load ${src}`)); document.head.appendChild(sc); });
+}
+async function ensurePdfJs() {   // never throws silently: tries each CDN, then reports every failure
+  const fails = [];
+  for (const [lib, worker] of PDFJS_SOURCES) {
+    if (!window.pdfjsLib) { try { await loadScript(lib); } catch (e) { fails.push(e.message); pdfLog("warn", e.message); continue; } }
+    if (window.pdfjsLib) { try { pdfjsLib.GlobalWorkerOptions.workerSrc = worker; } catch (e) { pdfLog("warn", "worker setup", e); } return; }
   }
+  throw new Error("PDF.js could not be loaded (" + (fails.join("; ") || "unknown error") + "). Check your internet connection or content blocker; you can still paste text or enter values manually");
+}
+// Stray OCR characters, "S" for "$", thousands-separator periods: normalise so every money figure is a plain number.
+//   "S 210.665" -> "210665", "26.930" -> "26930", "(76.820)" -> "(76820)"; "3.25", "12.5%", "0.125" and "1,234.56" are left alone.
+function normalizeNumbers(s) {
+  return String(s)
+    .replace(/[   ]/g, " ")
+    .replace(/[−–]/g, "-")                                              // unicode minus / en dash
+    .replace(/(^|[\s(\-])[S§](?=\s?\$?\s?\(?-?\d)/g, "$1")                        // "S 210,665" / "S210.665" -> OCR'd "$"
+    .replace(/(?<![\d,.])([1-9]\d{0,2})((?:\.\d{3})+)(?![\d%]|\.\d|\s?%)/g, (_, a, b) => a + b.replace(/\./g, ""));
+}
+function groupItemsIntoLines(items) {     // rebuild rows by Y, order tokens by X; wide gaps (table columns) get a wider separator
+  const toks = [];
+  for (const it of items) {
+    if (!it || typeof it.str !== "string" || !it.str.trim() || !it.transform) continue;
+    const h = Math.abs(it.height) || Math.abs(it.transform[3]) || 10;
+    toks.push({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || 0, h });
+  }
+  toks.sort((a, b) => b.y - a.y || a.x - b.x);
+  const rows = [];
+  for (const t of toks) {
+    const r = rows[rows.length - 1];
+    if (r && Math.abs(r.y - t.y) <= Math.max(2, 0.45 * Math.min(r.h, t.h))) { r.toks.push(t); r.y = (r.y * (r.toks.length - 1) + t.y) / r.toks.length; r.h = Math.max(r.h, t.h); }
+    else rows.push({ y: t.y, h: t.h, toks: [t] });
+  }
+  return rows.map(r => {
+    r.toks.sort((a, b) => a.x - b.x);
+    let out = "", prevEnd = null;
+    for (const t of r.toks) {
+      if (prevEnd !== null) {
+        const gap = t.x - prevEnd, fs = t.h || 10;
+        if (gap > fs * 1.5) out += "   ";                                      // column break
+        else if (gap > fs * 0.12 && !/\s$/.test(out) && !/^\s/.test(t.s)) out += " ";
+      }
+      out += t.s; prevEnd = t.x + (t.w || t.s.length * (t.h || 10) * 0.5);
+    }
+    return out.replace(/[ \t]+$/, "");
+  }).filter(Boolean);
+}
+async function openPdf(file) {
+  await ensurePdfJs();
+  return pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+}
+async function pdfExtract(file) {          // -> { lines, numPages, warnings }
+  const pdf = await openPdf(file), lines = [], warnings = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    try {
+      const items = (await (await pdf.getPage(p)).getTextContent()).items;
+      lines.push(...groupItemsIntoLines(items));
+    } catch (e) { warnings.push(`page ${p} could not be read (${e.message})`); pdfLog("warn", `page ${p} of ${file.name}`, e); }
+  }
+  return { lines, numPages: pdf.numPages, warnings };
+}
+async function pdfLines(file) { return (await pdfExtract(file)).lines; }
+function assessText(lines, numPages) {    // { ok, kind: ok|empty|garbled|nodigits, reason }
+  const nonWs = lines.join("").replace(/\s/g, "");
+  if (nonWs.length < Math.max(30, 15 * (numPages || 1))) return { ok: false, kind: "empty", reason: `Very little text could be extracted (${nonWs.length} characters across ${numPages || 0} page${numPages === 1 ? "" : "s"}). The PDF is probably a scan or an image` };
+  const bad = (nonWs.match(/[�\u0000-\u0008\u000e-\u001f-]|\(cid:\d+\)/g) || []).length;
+  const good = (nonWs.match(/[A-Za-z0-9$%.,()\-\/&:;'"]/g) || []).length;
+  const words = nonWs.length ? lines.join(" ").split(/\s+/).filter(w => /^[A-Za-z]{3,}$/.test(w)) : [];
+  const vowelly = words.length ? words.filter(w => /[aeiouyAEIOUY]/.test(w)).length / words.length : 1;
+  if (bad / nonWs.length > 0.03 || good / nonWs.length < 0.75 || vowelly < 0.6) return { ok: false, kind: "garbled", reason: "The extracted text looks garbled (unreadable fonts or a poor embedded OCR layer)" };
+  if ((nonWs.match(/\d/g) || []).length < 5) return { ok: false, kind: "nodigits", reason: "The extracted text contains almost no numbers" };
+  return { ok: true, kind: "ok", reason: "" };
+}
+async function ocrPdf(file, onProgress) {  // optional client-side OCR (tesseract.js, loaded on demand); returns lines
+  if (!window.Tesseract) await loadScript(TESSERACT_SRC);
+  if (!window.Tesseract) throw new Error("tesseract.js did not initialise");
+  const pdf = await openPdf(file), lines = [];
+  const worker = await Tesseract.createWorker("eng");
+  try {
+    for (let p = 1; p <= pdf.numPages; p++) {
+      onProgress && onProgress(`OCR page ${p} of ${pdf.numPages}…`);
+      const page = await pdf.getPage(p), vp = page.getViewport({ scale: 2.5 });
+      const cv = document.createElement("canvas"); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+      await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+      const { data } = await worker.recognize(cv);
+      lines.push(...String(data.text || "").split(/\r?\n/).map(s => s.replace(/\s+/g, " ").trim()).filter(Boolean));
+    }
+  } finally { try { await worker.terminate(); } catch { /* ignore */ } }
   return lines;
 }
 async function handleFiles(files) {
   const errs = [];
   for (const f of files) {
     try {
-      const src = /\.pdf$/i.test(f.name) ? { name: f.name, mtime: f.lastModified, holdings: parsePdfLines(await pdfLines(f), f.name) }
+      const src = /\.pdf$/i.test(f.name) ? await (async () => {
+          const ex = await pdfExtract(f), q = assessText(ex.lines, ex.numPages);
+          ex.warnings.forEach(w => errs.push(`${f.name}: ${w}`));
+          if (!q.ok) { pdfLog("warn", f.name, q.reason); errs.push(`${f.name}: ${q.reason}. No holdings could be read; use the CSV export, or import it through the Corporate Annual Report box (which offers OCR and manual entry).`); }
+          return { name: f.name, mtime: f.lastModified, holdings: parsePdfLines(ex.lines.map(normalizeNumbers), f.name) };
+        })()
         : /\.csv$/i.test(f.name) ? { name: f.name, mtime: f.lastModified, text: await f.text() } : null;
       if (!src) { errs.push(`${f.name}: not a .csv or .pdf`); continue; }
       imp.sources = imp.sources.filter(s => s.name !== f.name).concat(src);
@@ -1893,39 +1992,64 @@ function applyImport() {
 }
 
 // ---------- Corporate accountant annual report / T2 (PDF or pasted text; 100% in-browser) ----------
-// Fields: [key, label, state target, default treatment, how it applies]. kind: "rec" = recurring baseline, "one" = one-time (excluded from the forward baseline).
+// Fields: [key, label, state target, default treatment, include pattern, exclude pattern]. kind: "rec" = recurring baseline, "one" = one-time (excluded from the forward baseline).
+// Fields with no target ("ni", "re", "ta", "tl") are shown for reference and are not applied to the model.
 const CORP_FIELDS = [
   ["rev", "Gross active revenue / professional fees", "Corp_Rev", "rec", /gross (active )?(revenue|income)|total revenue|professional fees?|medical fees?|fee revenue|^revenue|^sales|^fees/i, /interest|investment|rental|dividend|gain/i],
   ["over", "Operating expenses / overhead (excl. owner salary)", "Corp_Over", "rec", /operating expenses|overhead|total (operating )?expenses|general and administrative/i, /salar|wage|remuneration/i],
   ["sal", "Owner salary / management wages", "Corp_Sal", "rec", /salar(y|ies)|wages|officer.?s? remuneration|management (salary|wages|compensation)|payroll/i, /payable|accrued|deduction/i],
-  ["div", "Dividends paid (spouse / shareholders)", "Sp_Div", "rec", /dividends? (paid|declared)|dividends to (shareholder|spouse)|shareholder dividends/i, /receiv|income/i],
+  ["div", "Dividends paid (spouse / shareholders)", "Sp_Div", "rec", /dividends? (paid|declared)|dividends to (shareholder|spouse)|shareholder dividends|^dividends?$/i, /receiv|income/i],
   ["pint", "Passive: interest, foreign dividends, net rental ($)", "Corp_PInt", "rec", /interest income|interest and (other )?investment|foreign (dividend|income)|(net )?rental income|investment income|interest earned/i, /expense|payable|mortgage/i],
-  ["pdiv", "Passive: Canadian dividends received ($)", "Corp_PDiv", "rec", /(canadian |eligible |portfolio )?dividends? (income|received)|dividend income/i, /paid|declared|foreign/i],
+  ["pdiv", "Passive: Canadian dividends received ($)", "Corp_PDiv", "rec", /(canadian |eligible |portfolio )?dividends? (income|received)|dividend income|dividends? from/i, /paid|declared|foreign/i],
   ["cg", "Realized capital gains / non-recurring gains", "Corp_PCG", "one", /(realized )?(capital )?gains?|gain on (sale|disposal|disposition)|non-?recurring/i, /unrealized|loss on/i],
   ["bal", "Corporate cash / investments at year end", "Corp_Bal", "rec", /marketable securities|investments?|cash and (cash equivalents|short)|^cash/i, /gain|income|receivable|real estate|property|interest/i],
-  ["re", "Closing retained earnings (info only)", "", "rec", /retained earnings|closing retained|earnings, end of/i, /^$/],
+  ["ni", "Net income (info only)", "", "rec", /net (income|earnings)|profit for the (year|period)|net profit/i, /before|pre-?tax|per share|comprehensive|attributable/i],
+  ["re", "Closing / ending retained earnings", "", "rec", /retained earnings|closing retained|earnings,? (at )?(end|close) of|retained income/i, /beginning|opening|start of|prior period|adjust/i],
+  ["ta", "Total assets (info only)", "", "rec", /total assets/i, /current|other/i],
+  ["tl", "Total liabilities (info only)", "", "rec", /total liabilities/i, /and (shareholders|equity)|current/i],
   ["nerd", "Non-eligible RDTOH (NERDTOH)", "Corp_RDTOH", "rec", /non-?eligible rdtoh|nerdtoh|rdtoh$|^rdtoh|refundable dividend tax on hand/i, /(?<!non-?)\beligible rdtoh/i],
   ["erd", "Eligible RDTOH (ERDTOH)", "Corp_ERDTOH", "rec", /(?<!non-?)\beligible rdtoh|erdtoh/i, /non-?eligible|nerdtoh/i],
   ["grip", "General rate income pool (GRIP)", "Corp_GRIP", "rec", /\bGRIP\b|general rate income pool/i, /^$/],
   ["cda", "Capital dividend account (CDA)", "Corp_CDA", "rec", /capital dividend account|\bCDA\b/i, /^$/],
 ];
-function corpNums(line) {   // every money figure on a line, in order; (1,234) is negative
+function corpNums(line) {   // every money figure on a line, in order; (1,234) is negative; OCR quirks are normalised first
+  line = normalizeNumbers(line);
   const out = []; const re = /\(?-?\$?\s?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\$?\s?\d+(?:\.\d+)?\)?/g; let m;
   while ((m = re.exec(line))) { const t = m[0], v = parseFloat(t.replace(/[^\d.]/g, "")); if (Number.isFinite(v)) out.push(/\(|^-/.test(t.trim()) ? -v : v); }
   return out;
 }
+function corpYearColumns(lines) {   // first header row with 2+ distinct fiscal years, e.g. "2026   2025" -> { years:[2026,2025], cur:0 }
+  for (const l of lines.slice(0, 400)) {
+    const ys = [...l.matchAll(/\b(20[0-4]\d)\b/g)].map(m => +m[1]);
+    const letters = (l.match(/[A-Za-z]/g) || []).length;
+    if (ys.length >= 2 && new Set(ys).size === ys.length && letters < 40 && !/\d,\d{3}/.test(l)) return { years: ys, cur: ys.indexOf(Math.max(...ys)) };
+  }
+  return null;
+}
+function corpPick(nums, cols) {      // the current-year figure from a multi-column row
+  let a = nums.slice();
+  if (cols && a.length >= cols.years.length) return a.slice(-cols.years.length)[cols.cur];
+  if (a.length >= 2 && Number.isInteger(a[0]) && Math.abs(a[0]) < 100 && a.slice(1).some(n => Math.abs(n) >= 1000)) a = a.slice(1);   // drop a leading note reference
+  return a[0];
+}
+function corpLabelVariants(label) {  // tolerate odd spacing / case / camel-joined OCR words
+  const spaced = label.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_•·]+/g, " ").replace(/\s+/g, " ").trim();
+  return spaced === label ? [label] : [label, spaced];
+}
 function parseCorpReport(text) {
-  const lines = String(text).split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
-  const found = {};
+  const lines = String(text).split(/\r?\n/).map(l => normalizeNumbers(l).replace(/\s+/g, " ").trim()).filter(Boolean);
+  const cols = corpYearColumns(lines), found = {};
   for (const [key, , , , inc, exc] of CORP_FIELDS) {
     for (let i = 0; i < lines.length; i++) {
       const label = lines[i].replace(/[\d,.$()\-\s]+$/, "").trim() || lines[i];
-      if (!inc.test(label) || (exc.source !== "^$" && exc.test(label))) continue;
+      const vs = corpLabelVariants(label), hit = vs.find(v => inc.test(v));
+      if (!hit || (exc.source !== "^$" && exc.test(hit))) continue;
       let nums = corpNums(lines[i].replace(/\b(19|20)\d\d\b(?!,\d)/g, m => /note|year|december|june|march|sept/i.test(lines[i]) ? "" : m));   // ignore a bare year in the label
       nums = nums.filter(n => Math.abs(n) >= 1 || nums.length === 1);
-      if (!nums.length && lines[i + 1]) nums = corpNums(lines[i + 1]);
+      if (!nums.length && lines[i + 1] && !/[A-Za-z]{4,}/.test(lines[i + 1])) nums = corpNums(lines[i + 1]);
       if (!nums.length) continue;
-      const v = Math.abs(nums[0]);
+      const raw = corpPick(nums, cols); if (!Number.isFinite(raw)) continue;
+      const v = (key === "re" || key === "ni") ? raw : Math.abs(raw);   // retained earnings / net income may legitimately be negative
       if (key === "pint") { found[key] = found[key] ? { value: found[key].value + v, line: found[key].line + " + " + label } : { value: v, line: lines[i] }; continue; }   // interest + foreign dividends + rental add up
       found[key] = { value: v, line: lines[i] }; break;
     }
@@ -1935,50 +2059,112 @@ function parseCorpReport(text) {
   const nL = (String(text).match(/lexan holdings/gi) || []).length, nW = (String(text).match(/wayne a\.? dong/gi) || []).length;
   const ym = String(text).match(/(?:year|period|fiscal year)\s+ended?[^\n]{0,30}?\b(20\d\d)\b/i) || String(text).match(/\b(?:december|june|march|september)\s+\d{1,2},?\s+(20\d\d)/i);
   const ent = nL > nW ? "lexan" : nW > nL ? "wayne" : "";   // the name that appears more often; a tie means choose the corporation yourself
-  return { found, entity: ent, year: ym ? +ym[1] : 0 };
+  return { found, entity: ent, year: ym ? +ym[1] : cols ? Math.max(...cols.years) : 0 };
 }
-let corpRev = null;   // { entity, rows: [{key,label,target,kind,value,line}], src }
-function showCorpReview(parsed, src) {
-  const sel = $("corpEntity").value, ent = sel === "auto" ? parsed.entity : sel;
-  const rows = CORP_FIELDS.filter(f => parsed.found[f[0]]).map(f => ({ key: f[0], label: f[1], target: f[2], kind: f[3], value: parsed.found[f[0]].value, line: parsed.found[f[0]].line }));
-  corpRev = { entity: ent, rows, src, year: parsed.year };
-  const name = { wayne: "Dr. Wayne A. Dong Inc.", lexan: "Lexan Holdings Inc." }[ent] || "Corporation not detected (choose one above)";
-  if (!rows.length) { $("corpImpOut").innerHTML = `<p class="text-red-600 mt-1">No recognisable line items found in ${esc(src)}. If the PDF is scanned or protected, paste its text above instead.</p>`; return; }
-  $("corpImpOut").innerHTML = `<div class="mt-2 font-semibold text-slate-800">Review Extracted Corporate Figures &mdash; ${esc(name)} <span class="font-normal text-slate-500">(${esc(src)})</span></div>
-    <div class="overflow-x-auto"><table class="mini w-full"><thead><tr class="text-slate-500"><th>Line item</th><th>Figure ($)</th><th>Treatment</th><th>Found on</th></tr></thead><tbody>` +
-    rows.map((r, i) => `<tr class="border-t" data-ci="${i}"><td>${esc(r.label)}</td><td><input data-cv type="number" step="1" value="${r.value}" class="!w-28 !text-right"></td>
-      <td><select data-ck class="!text-left"><option value="rec" ${r.kind === "rec" ? "selected" : ""}>Recurring (extrapolate forward)</option><option value="one" ${r.kind === "one" ? "selected" : ""}>One-Time (exclude)</option></select></td><td class="!text-left text-slate-500 max-w-[12rem] truncate" title="${esc(r.line)}">${esc(r.line)}</td></tr>`).join("") +
-    `</tbody></table></div><button id="corpApply" type="button" class="btn w-full mt-2">Apply to Corporate Baseline</button>
-    <p class="text-slate-500 mt-1">Recurring figures replace the matching Corporate inputs. One-Time lines (such as capital gains) are left out of the forward baseline. Passive income is converted to a % yield on the corporate balance. Both corporations feed the one combined corporate baseline.</p>`;
+// ----- PDF Import Preview & Confirm modal: always opens after a PDF (or pasted text) is read -----
+let pdfSess = null;   // { src, file, lines, numPages, status:[{level,text}], found, entity, year, busy }
+function pdfStatusHtml(sess) {
+  const cls = { error: "bg-red-50 border-red-300 text-red-800", warn: "bg-amber-50 border-amber-300 text-amber-900", ok: "bg-emerald-50 border-emerald-300 text-emerald-800", info: "bg-slate-50 border-slate-300 text-slate-700" };
+  return sess.status.map(s => `<div class="border rounded px-2 py-1 ${cls[s.level] || cls.info}">${esc(s.text)}</div>`).join("");
+}
+function renderPdfModal() {
+  const s = pdfSess; if (!s) return;
+  const found = s.found || {}, ent = s.entity;
+  const rowsHtml = CORP_FIELDS.map(f => {
+    const hit = found[f[0]], info = !f[2];
+    return `<tr class="border-t" data-key="${f[0]}"><td>${esc(f[1])}${hit ? ' <span class="text-emerald-700 font-semibold">auto</span>' : ' <span class="text-amber-700">not found</span>'}</td>
+      <td><input data-pv type="number" step="any" value="${hit ? hit.value : ""}" placeholder="enter" class="!w-32 !text-right"></td>
+      <td>${info ? '<span class="text-slate-400">reference only</span>' : `<select data-pk class="!text-left"><option value="rec" ${f[3] === "rec" ? "selected" : ""}>Recurring (extrapolate forward)</option><option value="one" ${f[3] === "one" ? "selected" : ""}>One-Time (exclude)</option></select>`}</td>
+      <td class="!text-left text-slate-500 max-w-[14rem] truncate" title="${hit ? esc(hit.line) : ""}">${hit ? esc(hit.line) : ""}</td></tr>`;
+  }).join("");
+  $("pdfBody").innerHTML = `
+    <div class="text-slate-600">Source: <b>${esc(s.src)}</b> &mdash; ${s.lines.length} text line${s.lines.length === 1 ? "" : "s"} read${s.numPages ? ` from ${s.numPages} page${s.numPages === 1 ? "" : "s"}` : ""}. Review and edit every figure, or type in anything the automatic reader missed (blank rows are skipped). Nothing is saved until you click Apply.</div>
+    <div id="pdfStatus" class="space-y-1">${pdfStatusHtml(s)}</div>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="fld"><label for="pdfEntity">Corporation</label><select id="pdfEntity"><option value="" ${!ent ? "selected" : ""}>Not detected (Wayne A. Dong Inc. is used)</option><option value="wayne" ${ent === "wayne" ? "selected" : ""}>Dr. Wayne A. Dong Inc.</option><option value="lexan" ${ent === "lexan" ? "selected" : ""}>Lexan Holdings Inc.</option></select></div>
+      <div class="fld"><label for="pdfYear">Fiscal year</label><input id="pdfYear" type="number" step="1" value="${s.year || ""}" placeholder="e.g. 2026"></div>
+    </div>
+    <div class="overflow-x-auto"><table class="mini w-full"><thead><tr class="text-slate-500 text-left"><th>Line item</th><th>Figure ($)</th><th>Treatment</th><th>Found on</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+    <details ${s.lines.length ? "" : "open"} class="border rounded p-2"><summary class="cursor-pointer font-semibold text-slate-700">Raw extracted text (${s.lines.length} lines)</summary>
+      <textarea id="pdfRaw" rows="12" class="w-full border rounded p-1 mt-1 font-mono text-xs" spellcheck="false" placeholder="Nothing was extracted. Paste text from the PDF here, or run OCR.">${esc(s.lines.join("\n"))}</textarea>
+      <div class="flex flex-wrap gap-2 mt-1"><button id="pdfReparse" type="button" class="btn text-xs">Re-parse this text (replaces the figures above)</button>
+      ${s.file ? '<button id="pdfOcr" type="button" class="btn text-xs">Run OCR on this PDF (tesseract.js, in your browser)</button>' : ""}</div></details>
+    <div class="flex gap-2 justify-end"><button id="pdfCancel" type="button" class="btn">Cancel</button><button id="pdfApply" type="button" class="btn btn-primary">Apply to Corporate Baseline</button></div>`;
+}
+function openPdfModal(sess) {
+  const sel = $("corpEntity").value;
+  if (sel !== "auto") sess.entity = sel;
+  sess.found = {}; const parsed = parseCorpReport(sess.lines.join("\n"));
+  sess.found = parsed.found; sess.year = sess.year || parsed.year; if (sel === "auto") sess.entity = parsed.entity;
+  const n = Object.keys(parsed.found).length;
+  if (sess.lines.length && sess.quality && sess.quality.ok && !n) sess.status.push({ level: "warn", text: "Text was read but no known line items were recognised. Enter the figures below manually, or edit the raw text and re-parse." });
+  else if (n) sess.status.push({ level: "ok", text: `${n} line item${n === 1 ? "" : "s"} recognised automatically. Please check them against the PDF.` });
+  pdfSess = sess; renderPdfModal(); $("pdfModal").classList.remove("hidden");
+  $("corpImpOut").innerHTML = `<p class="mt-1 text-slate-600">Preview opened for ${esc(sess.src)}. <button id="corpReopen" type="button" class="underline text-[#1f3864]">Reopen preview</button></p>`;
+}
+function closePdfModal() { $("pdfModal").classList.add("hidden"); }
+function readPdfRows() {   // [{key,label,target,value,rec}] from the modal inputs; blank inputs are skipped
+  const out = [];
+  $("pdfBody").querySelectorAll("tr[data-key]").forEach(tr => {
+    const raw = tr.querySelector("[data-pv]").value; if (String(raw).trim() === "") return;
+    const f = CORP_FIELDS.find(x => x[0] === tr.dataset.key), k = tr.querySelector("[data-pk]");
+    out.push({ key: f[0], label: f[1], target: f[2], value: num(raw), rec: k ? k.value === "rec" : true });
+  });
+  return out;
 }
 const CORP_TO_AR = { rev: "rev", over: "over", sal: "sal", div: "spd", pint: "int", pdiv: "pdv", cg: "cg", re: "reC", nerd: "rd", erd: "erd", grip: "grip", cda: "cda" };
 function applyCorpReview() {
-  if (!corpRev) return;
-  const en = corpRev.entity === "lexan" ? "l" : "w", applied = [];
-  const val = r => { const tr = $("corpImpOut").querySelector(`tr[data-ci="${corpRev.rows.indexOf(r)}"]`); return { v: Math.max(0, num(tr.querySelector("[data-cv]").value)), rec: tr.querySelector("[data-ck]").value === "rec" }; };
-  for (const r of corpRev.rows) {
-    const { v, rec } = val(r), k = CORP_TO_AR[r.key];
+  if (!pdfSess) return;
+  const rows = readPdfRows(), entity = $("pdfEntity").value, year = Math.round(num($("pdfYear").value));
+  const en = entity === "lexan" ? "l" : "w", applied = [];
+  for (const r of rows) {
+    const v = Math.max(0, r.value), rec = r.rec, k = CORP_TO_AR[r.key];
     if (r.key === "bal") { if (rec) { state.Corp_Bal = v; applied.push(`${r.label}: ${fmt$(v)}`); } continue; }   // the portfolio the passive yields are measured against
     if (r.key === "cg") { AR[en].cg = v; AR.excl = rec ? false : true; if (v > 0 && !rec) state.Corp_OTCG = v; applied.push(`${r.label}: ${fmt$(v)} (${rec ? "recurring, kept in the yield" : "one-time, excluded from the baseline"})`); continue; }
     if (!rec || !k) continue;
     AR[en][k] = v; applied.push(`${r.label}: ${fmt$(v)}`);
   }
-  if (corpRev.year) AR.year = corpRev.year;
+  if (year >= 1990 && year <= 2100) AR.year = year;
   if (!num(state.Corp_OTCGYear) && num(state.Corp_OTCG) > 0) state.Corp_OTCGYear = num(state.StartYear) + 1;
   saveAR(); arRender(); arApply(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
   const entName = en === "w" ? "Wayne A. Dong Inc." : "Lexan Holdings Inc.";
-  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${corpRev.entity ? "" : "; corporation not detected, so Wayne A. Dong Inc. was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
-  corpRev = null;
+  closePdfModal();
+  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Wayne A. Dong Inc. was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
+  pdfSess = null;
 }
-async function ensurePdfJs() {
-  if (window.pdfjsLib) return;
-  await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("PDF.js could not be loaded")); document.head.appendChild(sc); });
+async function runPdfOcr() {
+  const s = pdfSess; if (!s || !s.file || s.busy) return;
+  s.busy = true; const btn = $("pdfOcr"), say = t => { if (btn) btn.textContent = t; };
+  try {
+    say("Running OCR… (first run downloads the OCR engine)");
+    const lines = await ocrPdf(s.file, say);
+    s.lines = lines; s.status = [{ level: lines.length ? "info" : "warn", text: lines.length ? `OCR finished: ${lines.length} lines read. OCR can misread digits, so check every figure against the PDF.` : "OCR finished but found no text. Enter the figures manually." }];
+    s.quality = assessText(lines, s.numPages); s.found = {};
+    const parsed = parseCorpReport(lines.join("\n")); s.found = parsed.found; if (!s.entity) s.entity = parsed.entity; if (!s.year) s.year = parsed.year;
+    renderPdfModal();
+  } catch (e) {
+    pdfLog("error", "OCR failed", e);
+    s.status.push({ level: "error", text: `OCR failed: ${e.message}. You can still enter the figures manually or paste text.` });
+    renderPdfModal();
+  } finally { s.busy = false; }
 }
 async function handleCorpFiles(files) {
-  const f = files.find(x => /\.pdf$/i.test(x.name)); if (!f) { $("corpImpOut").innerHTML = `<p class="text-red-600">Choose a .pdf file.</p>`; return; }
+  const f = files.find(x => /\.pdf$/i.test(x.name) || x.type === "application/pdf");
+  if (!f) { $("corpImpOut").innerHTML = `<p class="text-red-600">Choose a .pdf file.</p>`; return; }
   $("corpImpOut").textContent = "Reading PDF locally…";
-  try { await ensurePdfJs(); const lines = await pdfLines(f); showCorpReview(parseCorpReport(lines.join("\n")), f.name); }
-  catch (e) { $("corpImpOut").innerHTML = `<p class="text-red-600">Could not read ${esc(f.name)}: ${esc(e.message)}. Paste the text above instead.</p>`; }
+  const sess = { src: f.name, file: f, lines: [], numPages: 0, status: [], entity: "", year: 0, quality: null };
+  try {
+    const ex = await pdfExtract(f);
+    sess.lines = ex.lines; sess.numPages = ex.numPages;
+    ex.warnings.forEach(w => sess.status.push({ level: "warn", text: `Warning: ${w}.` }));
+    sess.quality = assessText(ex.lines, ex.numPages);
+    if (!sess.quality.ok) sess.status.push({ level: "warn", text: `${sess.quality.reason}. Use "Run OCR" under the raw text to try client-side OCR, paste the text there, or enter the figures manually.` });
+  } catch (e) {
+    pdfLog("error", `could not read ${f.name}`, e);
+    sess.quality = { ok: false, kind: "error", reason: e.message };
+    sess.status.push({ level: "error", text: `Could not read ${f.name}: ${e.message}. You can still paste text or enter the figures manually.` });
+  }
+  openPdfModal(sess);
 }
 const cdrop = $("corpDrop");
 cdrop.addEventListener("click", () => $("corpFileIn").click());
@@ -1986,8 +2172,21 @@ $("corpFileIn").addEventListener("change", e => { handleCorpFiles([...e.target.f
 ["dragenter", "dragover"].forEach(ev => cdrop.addEventListener(ev, e => { e.preventDefault(); cdrop.classList.add("drag"); }));
 ["dragleave", "drop"].forEach(ev => cdrop.addEventListener(ev, e => { e.preventDefault(); cdrop.classList.remove("drag"); }));
 cdrop.addEventListener("drop", e => handleCorpFiles([...e.dataTransfer.files]));
-$("corpPasteGo").addEventListener("click", () => showCorpReview(parseCorpReport($("corpPaste").value), "pasted text"));
-$("corpImpOut").addEventListener("click", e => { if (e.target.id === "corpApply") applyCorpReview(); });
+$("corpPasteGo").addEventListener("click", () => openPdfModal({ src: "pasted text", file: null, lines: $("corpPaste").value.split(/\r?\n/).filter(l => l.trim()), numPages: 0, status: [], entity: "", year: 0, quality: { ok: true } }));
+$("corpImpOut").addEventListener("click", e => { if (e.target.id === "corpReopen" && pdfSess) { renderPdfModal(); $("pdfModal").classList.remove("hidden"); } });
+$("pdfModal").addEventListener("click", e => {
+  const id = e.target.id;
+  if (id === "pdfModal" || id === "pdfX" || id === "pdfCancel") closePdfModal();
+  else if (id === "pdfApply") applyCorpReview();
+  else if (id === "pdfOcr") runPdfOcr();
+  else if (id === "pdfReparse" && pdfSess) {
+    pdfSess.lines = $("pdfRaw").value.split(/\r?\n/).filter(l => l.trim()); pdfSess.src = pdfSess.src.replace(/ \(edited\)$/, "") + " (edited)";
+    pdfSess.status = [{ level: "info", text: "Text re-parsed. Figures below were rebuilt from the edited text." }]; pdfSess.quality = { ok: true };
+    const sel = $("pdfEntity").value, yr = num($("pdfYear").value); pdfSess.entity = sel; pdfSess.year = yr;
+    const parsed = parseCorpReport(pdfSess.lines.join("\n")); pdfSess.found = parsed.found; if (!pdfSess.entity) pdfSess.entity = parsed.entity; if (!pdfSess.year) pdfSess.year = parsed.year;
+    renderPdfModal();
+  }
+});
 $("corpImpLink").addEventListener("click", e => { e.stopPropagation(); selectTab("import"); $("corpImp").scrollIntoView({ block: "center" }); });
 
 const drop = $("drop");
@@ -2010,7 +2209,7 @@ $("impModal").addEventListener("change", e => {
   else if (e.target.id === "impFx") { $("fx").value = num(e.target.value, 1.38) || 1.38; renderImport(); }
 });
 $("fx").addEventListener("input", () => { if (!$("impModal").classList.contains("hidden")) renderImport(); });
-document.addEventListener("keydown", e => { if (e.key === "Escape") $("impModal").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { $("impModal").classList.add("hidden"); closePdfModal(); } });
 
 // ---------- One-time expenses ----------
 const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
