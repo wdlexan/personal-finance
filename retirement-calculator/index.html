@@ -32,6 +32,7 @@
   table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
+  table.sched .colx { background: transparent; border: 0; color: #cbd5e1; font-weight: 700; cursor: pointer; padding: 0 2px; margin-left: 2px; line-height: 1; } table.sched .colx:hover { color: #fff; }
   .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
   table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
   table.sched thead tr.grp th.core { background: #1f3864; border-left: 0; }
@@ -1207,14 +1208,17 @@ function lineChart(id, labels, datasets) {
 
 // ---------- Schedule column groups ----------
 const GROUP_LABEL = { inc: "Income & Drawdowns", tax: "Tax Breakdown", wl: "Whole Life", bal: "Account Balances" };
-let schedCsv = null;
+let schedCsv = null, schedZero = () => [];
 const VIEW_KEY = "bcRetirementCalc.schedView.v1";
 const schedView = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch { /* ignore */ }
-  return { groups: Object.assign({ inc: true, tax: true, wl: true, bal: true }, v && v.groups), compact: !!(v && v.compact) }; })();
+  return { groups: Object.assign({ inc: true, tax: true, wl: true, bal: true }, v && v.groups), compact: !!(v && v.compact), cols: Object.assign({}, v && v.cols) }; })();   // cols: { columnName: true } = hidden individually
 function setSchedView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify(schedView)); } catch { /* storage blocked */ } render(); }
 $("schedBar").addEventListener("click", e => {
   const t = e.target.closest("button"); if (!t) return;
-  if (t.dataset.chip) schedView.groups[t.dataset.chip] = schedView.groups[t.dataset.chip] === false;
+  if (t.dataset.showcol) delete schedView.cols[t.dataset.showcol];
+  else if ("showall" in t.dataset) { schedView.cols = {}; Object.keys(GROUP_LABEL).forEach(g => { schedView.groups[g] = true; }); }
+  else if ("hidezero" in t.dataset) schedZero().forEach(n => { schedView.cols[n] = true; });
+  else if (t.dataset.chip) schedView.groups[t.dataset.chip] = schedView.groups[t.dataset.chip] === false;
   else if ("csv" in t.dataset) {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([schedCsv()], { type: "text/csv" })), download: "retirement_schedule.csv" });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); return;
@@ -1226,7 +1230,7 @@ $("schedBar").addEventListener("click", e => {
   } else return;
   setSchedView();
 });
-$("thead").addEventListener("click", e => { const b = e.target.closest("[data-grp]"); if (b) { schedView.groups[b.dataset.grp] = false; setSchedView(); } });
+$("thead").addEventListener("click", e => { const c = e.target.closest("[data-col]"); if (c) { schedView.cols[c.dataset.col] = true; setSchedView(); return; } const b = e.target.closest("[data-grp]"); if (b) { schedView.groups[b.dataset.grp] = false; setSchedView(); } });
 
 // ---------- Render ----------
 let last = null;
@@ -1357,21 +1361,26 @@ function render() {
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
-  const gv = schedView.groups, hid = n => { const g = grpOf(n); return g !== "core" && gv[g] === false; };
+  const gv = schedView.groups, hid = n => { const g = grpOf(n); return (g !== "core" && gv[g] === false) || schedView.cols[n] === true; };
+  const anchor = k => k < 2;   // Year and Age stay pinned and cannot be hidden
+  schedZero = () => cols.filter(([n, fn, t, h], k) => !anchor(k) && !h && !hid(n) && rows.every(r => t === "%" ? Math.abs(num(fn(r))) < 1e-9 : Math.abs(num(fn(r))) < 0.5)).map(c => c[0]);
   $("schedTbl").classList.toggle("compact", !!schedView.compact);
   // group header row: consecutive columns of one group share a header cell with a collapse icon
   const runs = []; cols.forEach(c => { if (c[3]) return; const g = grpOf(c[0]), last = runs[runs.length - 1];
     if (last && last.g === g) last.n.push(c[0]); else runs.push({ g, n: [c[0]] }); });
-  const grpTh = runs.map(r => r.g === "core" ? `<th class="core" colspan="${r.n.length}"></th>`
-    : gv[r.g] === false ? "" : `<th colspan="${r.n.length}">${GROUP_LABEL[r.g]} <button type="button" class="grpbtn" data-grp="${r.g}" aria-label="Collapse ${GROUP_LABEL[r.g]}">&minus;</button></th>`).join("");
+  const grpTh = runs.map(r => { const vis = r.n.filter(n => !schedView.cols[n]).length; return r.g === "core" ? `<th class="core" colspan="${vis}"></th>`
+    : gv[r.g] === false || !vis ? "" : `<th colspan="${vis}">${GROUP_LABEL[r.g]} <button type="button" class="grpbtn" data-grp="${r.g}" aria-label="Collapse ${GROUP_LABEL[r.g]}">&minus;</button></th>`; }).join("");
   const stk = k => k === 0 ? ' stk" style="left:0;min-width:44px' : k === 1 ? ' stk" style="left:44px;min-width:36px' : "";
-  $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}">${c[0]}</th>`).join("") + "</tr>";
+  $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
   $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>").join("");
+  const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && schedView.cols[n]).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
-    Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("");
+    Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("") +
+    `<div class="basis-full flex flex-wrap items-center gap-2"><span class="font-semibold text-slate-600">Columns:</span><button type="button" class="chip" data-showall>Show All Columns</button><button type="button" class="chip" data-hidezero>Hide Zero/Empty Columns</button><span class="text-slate-400">|</span>` +
+    (hiddenCols.length ? hiddenCols.map(n => `<button type="button" class="chip" data-showcol="${esc(n)}" title="Restore ${esc(n)}">+ ${esc(n)}</button>`).join("") : `<span class="text-slate-500">No individually hidden columns</span>`) + `</div>`;
   publishSchedule();
 
   if (cmpOpen) renderCompare();
@@ -1886,7 +1895,7 @@ button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12
 table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;width:100%}
 th{position:sticky;top:46px;background:#1f3864;color:#fff;font-weight:600}
 td,th{padding:4px 8px;white-space:nowrap;text-align:right;font-size:12px}
-tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly,tr.grp{display:none}.text-red-600{color:#DC2626}.text-slate-400{color:#94a3b8}.font-medium{font-weight:500}
+tr:nth-child(even) td{background:#f5f7fa}tr.depleted td{background:#fdecec}.csvOnly,.gh,.colx,tr.grp{display:none}.text-red-600{color:#DC2626}.text-slate-400{color:#94a3b8}.font-medium{font-weight:500}
 @media print{.bar{display:none}th{position:static}@page{size:landscape;margin:8mm}td,th{font-size:8px;padding:2px 4px}th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body><div class="bar"><h1>Year-by-year schedule <span id="note"></span></h1><button id="print">Print / Save PDF</button><button id="csv">Download CSV</button><span id="stamp">Waiting for data…</span></div>
 <table id="t"><thead id="h"></thead><tbody id="b"></tbody></table>
