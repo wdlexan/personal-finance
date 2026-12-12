@@ -174,6 +174,34 @@
         </div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
         <div class="border-t pt-3 space-y-2">
+          <h3 class="font-semibold text-sm text-slate-800">Active Business Income, Owner Salary &amp; Overhead</h3>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div><label for="c_Corp_Rev">Annual active business income / gross corporate revenue ($/yr, today's $)</label><input id="c_Corp_Rev" data-k="Corp_Rev" type="number" step="1000"></div><div><label for="c_Corp_Over">General overhead / deductible operating expenses ($/yr, excl. owner salary)</label><input id="c_Corp_Over" data-k="Corp_Over" type="number" step="1000"></div>
+            <div><label for="c_Corp_Sal">Owner salary, T4 to Wayne ($/yr, today's $)</label><input id="c_Corp_Sal" data-k="Corp_Sal" type="number" step="1000"></div><div><label for="c_Corp_RevStop">Clinical work ends at age (0 = at retirement age)</label><input id="c_Corp_RevStop" data-k="Corp_RevStop" type="number" step="1"></div>
+          </div>
+          <p class="text-xs text-slate-500">Salary plus employer CPP/CPP2 is a deductible corporate expense. The first $500,000 (less the passive-income grind) of the remaining active income is taxed at 11% (9% federal + 2% BC) and the rest at 27% (15% + 12%); 27% income after tax adds to GRIP. The salary is taxed personally in the T1 and earns RRSP room (18%, capped). Employee CPP is paid from salary; the CPP credit is not modelled. Revenue, overhead and salary stop at the age above.</p>
+        </div>
+        <div class="border-t pt-3 space-y-2">
+          <h3 class="font-semibold text-sm text-slate-800">Dividend to Spouse</h3>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div><label for="c_Sp_Div">Annual dividend paid to spouse ($/yr, today's $)</label><input id="c_Sp_Div" data-k="Sp_Div" type="number" step="1000"></div><div><label for="c_Sp_DivType">Dividend type</label><select id="c_Sp_DivType" data-k="Sp_DivType"><option value="0">Non-eligible</option><option value="1">Eligible (limited to GRIP)</option></select></div>
+            <div><label for="c_Sp_Age">Spouse current age (0 = unknown)</label><input id="c_Sp_Age" data-k="Sp_Age" type="number" step="1"></div><div><label for="c_Sp_Excl">TOSI excluded business / exempt?</label><select id="c_Sp_Excl" data-k="Sp_Excl"><option value="0">No</option><option value="1">Yes (excluded)</option></select></div>
+          </div>
+          <div id="tosiWarn" class="hidden text-xs rounded px-2 py-1 bg-amber-50 border border-amber-300 text-amber-800"><b>TOSI warning:</b> dividends to a spouse under 65 without an excluded-business exemption may be taxed at the top rate (tax on split income). Not modelled; confirm with your accountant.</div>
+          <p class="text-xs text-slate-500">Paid from after-tax retained earnings, so it is not deducted from corporate active income. The grossed-up dividend and the federal and BC dividend tax credits flow into the spouse's T1, and the dividend recovers RDTOH.</p>
+        </div>
+        <div class="border-t pt-3 space-y-2">
+          <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income, SBD Grind &amp; RDTOH</h3>
+          <div class="grid grid-cols-2 gap-x-3 gap-y-2">
+            <div><label for="c_Corp_PassOn">Explicit passive tax model</label><select id="c_Corp_PassOn" data-k="Corp_PassOn"><option value="0">Off (Corp return is after tax)</option><option value="1">On (Corp return is pre-tax)</option></select></div><div><label for="c_Corp_AAII0">Prior-year AAII at start ($)</label><input id="c_Corp_AAII0" data-k="Corp_AAII0" type="number" step="1000"></div>
+            <div><label for="c_Corp_PInt">Interest / foreign div. / passive rent (% of balance)</label><input id="c_Corp_PInt" data-k="Corp_PInt" data-pct type="number" step="0.1"></div><div><label for="c_Corp_PCG">Realized capital gains (% of balance)</label><input id="c_Corp_PCG" data-k="Corp_PCG" data-pct type="number" step="0.1"></div>
+            <div><label for="c_Corp_PDiv">Cdn eligible portfolio dividends (% of balance)</label><input id="c_Corp_PDiv" data-k="Corp_PDiv" data-pct type="number" step="0.1"></div><div><label for="c_Corp_GRIP">Opening GRIP ($)</label><input id="c_Corp_GRIP" data-k="Corp_GRIP" type="number" step="1000"></div>
+            <div><label for="c_Corp_ERDTOH">Opening eligible RDTOH ($; non-eligible = RDTOH above)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
+          </div>
+          <p class="text-xs text-slate-500">When On, the Corporate return in All inputs is read as a <b>pre-tax</b> return and passive tax is charged explicitly: interest, foreign dividends and rent 50.67% (30.67% to NERDTOH); gains 25.335% (15.335% to NERDTOH, the untaxed half to CDA); Canadian dividends 38.33% Part IV (all to ERDTOH). AAII = passive income + 50% of gains + Canadian dividends (including corporate rent); each $1 above $50,000 cuts next year's $500,000 SBD limit by $5 (nil at $150,000). Eligible dividends recover 38.33% from ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only. Yields must not exceed the return.</p>
+          <div id="corpEng" class="overflow-x-auto"></div>
+        </div>
+        <div class="border-t pt-3 space-y-2">
           <div class="flex items-center justify-between"><h3 class="font-semibold text-sm text-slate-800">Corporate Bank Accounts &amp; Alt Assets</h3><button id="caAdd" type="button" class="btn text-xs">+ Add Corporate Account</button></div>
           <div id="caList" class="space-y-2"></div>
           <div id="caTot" class="text-xs text-slate-600 num"></div>
@@ -338,6 +366,11 @@ TAX.Windup_N = (FED_TOP - TAX.Fed_DTC_N + BC_TOP - TAX.BC_DTC_N) * (1 + TAX.GU_N
 // Corporate passive income (BC): 38.67% federal (incl. 10.67% refundable) + 12% BC. 30.67% goes to RDTOH; 38.33% of taxable dividends paid is refunded.
 // Planning approximations: confirm the rates for your corporation with your accountant.
 TAX.Corp_Pass = 0.5067; TAX.RDTOH_Add = 0.3067; TAX.RDTOH_Refund = 0.3833;
+// Active business income (BC): small business rate 9% fed + 2% BC = 11% up to the SBD limit; general rate 15% + 12% = 27% above it.
+// SBD limit $500,000 is reduced $5 per $1 of prior-year AAII over $50,000 (nil at $150,000). Part IV tax on Canadian portfolio dividends is 38.33%.
+TAX.SBR = 0.11; TAX.GenR = 0.27; TAX.SBD_Limit = 500000; TAX.AAII_Thr = 50000; TAX.AAII_Grind = 5; TAX.PartIV = 0.3833;
+// Payroll (2026, planning approximations): CPP 5.95% on pensionable pay between the $3,500 exemption and the YMPE; CPP2 4% between the YMPE and YAMPE.
+TAX.YMPE = 74600; TAX.YAMPE = 85000; TAX.CPP_Exempt = 3500; TAX.CPP_Rate = 0.0595; TAX.CPP2_Rate = 0.04; TAX.RRSP_Pct = 0.18; TAX.RRSP_Max = 33810;
 
 // Safe number reader: blank, null, "abc" or legacy localStorage junk never becomes NaN.
 function num(v, fallback = 0) { const n = parseFloat(v); return Number.isFinite(n) ? n : fallback; }
@@ -357,6 +390,10 @@ const DEFAULTS = {
   PR_Val: 1600000, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
   Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
+  Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
+  Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0,           // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
+  Corp_PassOn: 0, Corp_PInt: 0, Corp_PCG: 0, Corp_PDiv: 0,  // explicit passive tax model on/off (Corp_Ret then = pre-tax return); yields on the corporate balance: interest/foreign/rent, realized gains, Cdn eligible dividends
+  Corp_AAII0: 0, Corp_GRIP: 0, Corp_ERDTOH: 0,               // opening prior-year AAII, GRIP and eligible RDTOH balances
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
   WL_On: 1, WL_CSV: 243177.23, WL_DB: 2214530, WL_ACB: 341437, WL_Base: 29999.99, WL_EDO: 20000, WL_EDOStop: 65, WL_Offset: 65, WL_Scale: "Current",
   Corp_ShareACB: 0,   // adjusted cost base / PUC of the corporate shares (terminal capital gain = share FMV less this)
@@ -471,7 +508,7 @@ function runProjection(inp, S, noCompare) {
     offsetAge: I.WL_Offset, csv0: I.WL_CSV, db0: I.WL_DB, acb0: I.WL_ACB, gPay: I.WL_GPay, gPost: I.WL_GPost, dbSpread: WL_DB_SPREAD, haircut: wlCons ? 0.01 : 0 }) : null;
   let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
             pr: I.PR_Val, tx: I.Tx_Bal || 0, props, cprops, cw: I.CW_Bal || 0, cwAcb: I.CW_ACB || 0,
-            cacb: acbOn ? +I.Corp_ACB : 0, rd: I.Corp_RDTOH || 0,
+            cacb: acbOn ? +I.Corp_ACB : 0, rd: I.Corp_RDTOH || 0, rde: I.Corp_ERDTOH || 0, grip: I.Corp_GRIP || 0, aaii: I.Corp_AAII0 || 0, rroom: 0,
             wc: wlOn ? I.WL_CSV : 0, wd: wlOn ? I.WL_DB : 0, wa: wlOn ? I.WL_ACB : 0, wl: 0 };
   for (let i = 0; i < YEARS; i++) {
     const age = I.CurAge + i, year = I.StartYear + i;
@@ -519,7 +556,25 @@ function runProjection(inp, S, noCompare) {
     const spendX = spendT + pInt;           // HELOC interest is a cash cost; personal interest is paid from personal cash flow
     const wlPrem = wlOn ? wlSched[i].prem : 0;                          // premium paid from the corporate portfolio (nominal, level)
     const cIn = crent * (1 - TAX.Corp_Pass) - cInt + cShield * TAX.Corp_Pass - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
-    const coA = Math.max(0, b.co + cIn), cdaA = b.cda + cCda, rdA = b.rd + cRd;
+    // ---- corporate active income: revenue - overhead - owner salary - employer CPP, taxed at 11% up to the remaining SBD limit and 27% above ----
+    const actOn = I.Corp_Rev > 0 || I.Corp_Sal > 0 || I.Corp_Over > 0;
+    const stopAge = I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge, working = actOn && age < stopAge ? 1 : 0;
+    const cRev = working * I.Corp_Rev * f, cOver = working * I.Corp_Over * f, sal = working * I.Corp_Sal * f;
+    const ympe = TAX.YMPE * idxF, yampe = TAX.YAMPE * idxF;
+    const payCpp = sal > 0 ? TAX.CPP_Rate * Math.max(0, Math.min(sal, ympe) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, yampe) - ympe) : 0;   // employer share; the employee pays the same
+    const aTI = Math.max(0, cRev - cOver - sal - payCpp);
+    const sbdLim = Math.max(0, TAX.SBD_Limit - TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr));
+    const aSm = Math.min(aTI, sbdLim), aGen = aTI - aSm, aTax = aSm * TAX.SBR + aGen * TAX.GenR;
+    const gripAdd = aGen * (1 - TAX.GenR);
+    const rrspNew = sal > 0 ? Math.min(TAX.RRSP_Pct * sal, TAX.RRSP_Max * idxF) : 0;   // RRSP room earned by the salary (T4 earned income)
+    // ---- corporate passive income (on the opening balance): interest/foreign/rent 50.67% (30.67% to NERDTOH), gains 25.335% (15.335% to NERDTOH, half to CDA), Cdn dividends 38.33% Part IV (to ERDTOH) ----
+    const pOn = I.Corp_PassOn > 0 ? 1 : 0;
+    const pInc = pOn * b.co * I.Corp_PInt, pCg = pOn * b.co * I.Corp_PCG, pDv = pOn * b.co * I.Corp_PDiv;
+    const pTax = pInc * TAX.Corp_Pass + pCg * TAX.CG_Incl * TAX.Corp_Pass + pDv * TAX.PartIV;
+    const pRdN = pInc * TAX.RDTOH_Add + pCg * TAX.CG_Incl * TAX.RDTOH_Add, pRdE = pDv * TAX.PartIV, pCda = pCg * (1 - TAX.CG_Incl);
+    const aaii = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv;   // feeds NEXT year's SBD grind (explicit and rental passive income)
+    const actNet = cRev - cOver - sal - payCpp - aTax;                  // cash retained in (or drawn from) the corporation by the active business
+    const coA = Math.max(0, b.co + cIn + actNet), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
     const conv = age >= PR.convAge ? 1 : 0;
@@ -530,24 +585,28 @@ function runProjection(inp, S, noCompare) {
     const meltOn = (S === 2 && age >= I.Melt_Start && conv === 1) ? 1 : 0;
     const dvAv0 = Math.max(0, coA - Math.min(cdaA, coA));
     const otDiv = ot.div > 0 ? ot.div / (1 - otDivRate) : 0;   // dividend grossed up so that, after top-rate tax, it covers the expense
-    const fd0 = Math.min(dvAv0, ret * Math.min(I.Corp_Draw * f, dvAv0) + otDiv);   // target taxable dividend draw (personal tax) + one-time dividend
+    const fd0 = Math.min(dvAv0, ret * Math.min(I.Corp_Draw * f, dvAv0) + otDiv);
+    // dividend to the spouse: a distribution of after-tax retained earnings (never a corporate deduction); eligible only up to the GRIP balance
+    const sd = Math.min(Math.max(0, I.Sp_Div * f), Math.max(0, dvAv0 - fd0));
+    const gripA = b.grip + gripAdd, sdE = I.Sp_DivType > 0 ? Math.min(sd, gripA) : 0, sdN = sd - sdE;
+    const sAge = I.Sp_Age > 0 ? I.Sp_Age + i : age, tosi = sd > 0 && sAge < 65 && !(I.Sp_Excl > 0) ? 1 : 0;   // target taxable dividend draw (personal tax) + one-time dividend
     // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
     // CPP, OAS, rent, RRIF minimums and non-reg yield already use up part of the room. Spending shortfalls are then topped up by the rank order.
     const gDiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N);
-    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
-    const dAvail = Math.max(0, coA - Math.min(cdaA, coA) - fd0, 0), dCap = I.Corp_Cap > 0 ? Math.max(0, Math.min(dAvail, I.Corp_Cap * f - fd0)) : dAvail;
+    const bfRoom = (S === 4 && ret === 1 && age < 72) ? Math.max(0, I.BF_Ceil * idxF - (cpp + oas + rent + saleCg + sal - pDed + nrDiv * (1 + TAX.GU_E) + fd0 * gDiv + rrifMin * (1 - splitR))) : 0;
+    const dAvail = Math.max(0, coA - Math.min(cdaA, coA) - fd0 - sd, 0), dCap = I.Corp_Cap > 0 ? Math.max(0, Math.min(dAvail, I.Corp_Cap * f - fd0)) : dAvail;
     let fillDiv = Math.min(dCap, bfRoom * 0.5 / gDiv);
     const fillRR = Math.min(Math.max(0, b.rr - rrifMin), (bfRoom - fillDiv * gDiv) / Math.max(1e-9, 1 - splitR));
     fillDiv = Math.min(dCap, fillDiv + Math.max(0, bfRoom - fillDiv * gDiv - fillRR * (1 - splitR)) / gDiv);   // any room RRSP cannot use goes to dividends
     const fd = fd0 + fillDiv;
-    const meltBase = cpp + oas + rent + saleCg - pDed + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
+    const meltBase = cpp + oas + rent + saleCg + sal - pDed + nrDiv * (1 + TAX.GU_E) + fd * (I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N));
     const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
     const rrBase = Math.max(rrifMin, meltTgt) + fillRR;
     // guaranteed cash & buckets
     const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
-    const G = cpp + oas + rent - prin + rrBase + nrDiv + fd;
+    const G = cpp + oas + rent - prin + rrBase + nrDiv + fd + sal - payCpp + sd;   // + owner salary less the employee CPP, + the spouse dividend (household cash)
     const avCda = Math.min(cdaA, coA);
-    const av = { nr: nrA, cda: avCda, div: I.Corp_Cap > 0 ? Math.max(0, Math.min(coA - avCda - fd, I.Corp_Cap * f - fd)) : Math.max(0, coA - avCda - fd),
+    const av = { nr: nrA, cda: avCda, div: I.Corp_Cap > 0 ? Math.max(0, Math.min(coA - avCda - fd - sd, I.Corp_Cap * f - fd)) : Math.max(0, coA - avCda - fd - sd),
                  rr: b.rr - rrBase, tf: b.tf };
     // one-time expenses funded from a named account are withdrawn from it first; the secant solver then covers the rest
     const fz = { nr: Math.min(ot.nr, nrA), cda: Math.min(ot.cda, avCda), div: 0, rr: 0, tf: Math.min(ot.tf, b.tf) };
@@ -556,8 +615,9 @@ function runProjection(inp, S, noCompare) {
     const avTot = avF.nr + avF.cda + avF.div + avF.rr + avF.tf;
     const gfrac = nrA > 0 ? Math.max(0, 1 - acbA / nrA) : 0;
     const spInc = I.Spouse_Inc * f;
-    const spFed0 = fedTax(spInc, 0, 0, 0, age, idxF), spBc0 = bcTax(spInc, 0, 0, 0, age, idxB);
-    const baseO = cpp + oas + rent + saleCg;
+    const spFed0 = fedTax(spInc, 0, 0, 0, sAge, idxF), spBc0 = bcTax(spInc, 0, 0, 0, sAge, idxB);
+    const baseO = cpp + oas + rent + saleCg + sal;
+    const sdGross = sdE * (1 + TAX.GU_E) + sdN * (1 + TAX.GU_N);
 
     const evalW = (W) => {
       const a = {};
@@ -574,8 +634,8 @@ function runProjection(inp, S, noCompare) {
       const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
       const TI = NI - cl;
       const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
-      const sTI = spInc + spl;
-      const sfed = fedTax(sTI, 0, 0, spl, age, idxF), sbc = bcTax(sTI, 0, 0, spl, age, idxB);
+      const sTI = spInc + spl + sdGross;   // spouse: other income + split pension + grossed-up dividend (federal and BC dividend tax credits in fedTax / bcTax)
+      const sfed = fedTax(sTI, sdE, sdN, spl, sAge, idxF), sbc = bcTax(sTI, sdE, sdN, spl, sAge, idxB);
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
       return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
@@ -589,8 +649,12 @@ function runProjection(inp, S, noCompare) {
       ev.push(evalW(clamp(w)));
     }
     const R = ev[N_EVAL - 1];
-    const corp = R.a.cda + R.a.div + fd;
-    const refund = Math.min(rdA, TAX.RDTOH_Refund * (R.a.div + fd));       // RDTOH refund on taxable dividends paid
+    const corp = R.a.cda + R.a.div + fd + sd;
+    // RDTOH refund: 38.33% of taxable dividends paid. Eligible dividends recover ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only.
+    const dE = (R.a.div + fd) * I.Corp_Elig + sdE, dN = (R.a.div + fd) * (1 - I.Corp_Elig) + sdN;
+    const rdE0 = b.rde + pRdE, rdN0 = rdA + pRdN;
+    const refE = Math.min(rdE0, TAX.RDTOH_Refund * dE), refN = Math.min(rdN0, TAX.RDTOH_Refund * dN + (TAX.RDTOH_Refund * dE - refE));
+    const refund = refE + refN;
     const gti = R.NI + R.spl;
     let loanDraw = 0;   // optional collateral / policy-loan drawdown covers a shortfall (up to 90% of CSV)
     if (wlOn && I.WL_Loan > 0 && R.g < 0) loanDraw = Math.max(0, Math.min(-R.g, WL_LOAN_LTV * b.wc - b.wl * (1 + WL_LOAN_RATE)));
@@ -603,9 +667,9 @@ function runProjection(inp, S, noCompare) {
       tf: Math.max(0, (b.tf - R.a.tf + tfIn) * (1 + I.TFSA_Ret)),
       nr: Math.max(0, (nrA - R.a.nr + nrIn) * (1 + I.NR_Appr)),
       acb: Math.max(0, acbA - (nrA > 0 ? R.a.nr * acbA / nrA : 0) + nrIn),
-      co: Math.max(0, (coA - corp + refund) * (1 + I.Corp_Ret)),
-      cda: Math.max(0, cdaA - R.a.cda),
-      rd: Math.max(0, rdA - refund),
+      co: Math.max(0, (coA - corp + refund) * (1 + I.Corp_Ret) - pTax),
+      cda: Math.max(0, cdaA - R.a.cda + pCda),
+      rd: Math.max(0, rdN0 - refN), rde: Math.max(0, rdE0 - refE), grip: Math.max(0, gripA - sdE - (R.a.div + fd) * I.Corp_Elig), aaii,
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
       rp: pe.reduce((t, p) => t + p.rp, 0),
       mo: pe.reduce((t, p) => t + p.mo + p.hl, 0),   // mortgage + HELOC drawn
@@ -618,6 +682,7 @@ function runProjection(inp, S, noCompare) {
       e.wc = w.csv; e.wd = w.db; e.wa = w.acb;
       e.wl = b.wl * (1 + WL_LOAN_RATE) + loanDraw;
     }
+    e.rroom = Math.max(0, b.rroom + rrspNew - (ret === 0 ? I.RRSP_Contrib : 0));
     e.cacb = Math.min(Math.max(0, b.cacb + Math.max(0, cIn) - (coA > 0 ? corp * (b.cacb + Math.max(0, cIn)) / coA : 0)), e.co);
     const reC = ce.reduce((t, p) => t + p.rp - p.mo - p.hl, 0);
     const liq = e.rr + e.tf + e.nr + e.co, re = e.pr + e.rp - e.mo, nw = liq + re + e.tx + e.cw + e.wc - e.wl + reC;   // tx / cw / reC: not part of liquid
@@ -628,7 +693,7 @@ function runProjection(inp, S, noCompare) {
     // corporate property gains are taxed in the corporation first, and RDTOH refunds 38.33% of the taxable dividend
     const cgG = ce.reduce((t, p) => t + (p.rp > 0 ? Math.max(0, p.rp - p.acb) : 0), 0), cgTax = cgG * TAX.CG_Incl * TAX.Corp_Pass;
     const cdaT = e.cda + (1 - TAX.CG_Incl) * cgG + (acbOn ? (1 - TAX.CG_Incl) * Math.max(0, e.co - e.cacb) : 0) + Math.max(0, e.cw - e.cwAcb) + Math.max(0, e.wd - e.wl - e.wa);   // net death benefit above the policy ACB credits the CDA
-    const eqC = Math.max(0, e.co + e.cw + Math.max(0, e.wd - e.wl) + reC - cgTax), rdT = e.rd + cgG * TAX.CG_Incl * TAX.RDTOH_Add;
+    const eqC = Math.max(0, e.co + e.cw + Math.max(0, e.wd - e.wl) + reC - cgTax), rdT = e.rd + e.rde + cgG * TAX.CG_Incl * TAX.RDTOH_Add;
     const refT = Math.min(rdT, TAX.RDTOH_Refund * Math.max(0, eqC - Math.min(cdaT, eqC))), eqD = eqC + refT;
     const etCoDiv = Math.max(0, eqD - Math.min(cdaT, eqD)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
     const etCo = etCoDiv + cgTax;
@@ -648,8 +713,10 @@ function runProjection(inp, S, noCompare) {
       nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
-      corpTax: crent * TAX.Corp_Pass + cGtax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
+      corpTax: crent * TAX.Corp_Pass + cGtax + aTax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
+      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, refund,
+      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom,
       end: e,
     });
     b = e;
@@ -1478,13 +1545,20 @@ function holdingTotals() {
   const nw = startingNW(state), pers = nw.pers, corp = nw.corp;
   $("persNW").innerHTML = `<span class="text-slate-600">Total Personal Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(pers)}</b> <span class="text-xs text-slate-500">(accounts + real estate equity + home equity)</span>`;
   $("corpNW").innerHTML = `<span class="text-slate-600">Total Corporate Net Worth</span> <b class="text-[#1f3864] text-base">${fmt$(corp)}</b> <span class="text-xs text-slate-500">(before wind-up tax; CDA ${fmt$(+state.Corp_CDA || 0)}, RDTOH ${fmt$(+state.Corp_RDTOH || 0)})</span>`;
+  {   // corporate tax engine table: active income, SBD grind, passive tax, RDTOH pools, spouse dividend
+    const rows = (last && last.rows[stratIdx() - 1]) || [], act = rows.filter(r => r.cRev > 0 || r.sal > 0 || r.sd > 0 || r.pTax > 0 || r.aaii > 0), x = (r, v) => fmt$(v / r.df);
+    $("tosiWarn").classList.toggle("hidden", !rows.some(r => r.tosi));
+    $("corpEng").innerHTML = !act.length ? `<p class="text-xs text-slate-500">Enter active income, a spouse dividend or passive yields above to see the corporate tax engine by year.</p>` :
+      `<table class="mini num w-full"><thead><tr class="text-slate-500"><th>Year</th><th>Age</th><th>Revenue</th><th>Salary</th><th>Active taxable</th><th>SBD limit</th><th>Active tax</th><th>AAII</th><th>Passive tax</th><th>Spouse div</th><th>RDTOH refund</th><th>GRIP</th><th>ERDTOH</th><th>NERDTOH</th><th>RRSP room</th></tr></thead><tbody>` +
+      act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.tosi ? ' <span class="text-red-600 font-medium" title="TOSI may apply">TOSI</span>' : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
+  }
 }
 function syncCards() {
-  document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : state[el.dataset.k]; });
+  document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : el.hasAttribute("data-pct") ? +(num(state[el.dataset.k]) * 100).toFixed(4) : state[el.dataset.k]; });
   holdingTotals();
 }
 document.querySelectorAll("[data-k]").forEach(el => el.addEventListener("input", () => {
-  state[el.dataset.k] = el.dataset.k === "Corp_ACB" ? (Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : "") : num(el.value); render();
+  state[el.dataset.k] = el.dataset.k === "Corp_ACB" ? (Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : "") : el.hasAttribute("data-pct") ? num(el.value) / 100 : num(el.value); render();
 }));
 for (const L of LISTS) {
   const list = $(L.pfx + "List");
