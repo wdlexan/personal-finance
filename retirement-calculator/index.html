@@ -179,6 +179,28 @@
           <div style="grid-column:1/-1"><div><label for="c_Corp_Draw">Target corp. dividend draw ($/yr, today's $)</label><input id="c_Corp_Draw" data-k="Corp_Draw" type="number" step="1000" ></div></div>
         </div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
+        <details id="arCard" class="border-t pt-2" open>
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Dr. Wayne A. Dong Inc. &amp; Lexan Holdings Inc.)</summary>
+          <div class="space-y-2 mt-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <label class="flex items-center gap-2 text-sm"><input id="ar_excl" type="checkbox" checked class="accent-[#1f3864]"> Exclude one-time / capital gains from the recurring extrapolation</label>
+              <span class="fld flex items-center gap-1"><label for="ar_year" class="whitespace-nowrap">Report fiscal year</label><input id="ar_year" type="number" step="1" placeholder="2025" class="!w-20"></span>
+            </div>
+            <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Prior-year annual report ($)</th><th>Wayne A. Dong Inc.</th><th>Lexan Holdings Inc.</th></tr></thead><tbody id="arRows"></tbody></table></div>
+            <div class="cgrid fld">
+              <div><label for="c_Corp_RevG">Revenue growth above inflation (%/yr)</label><input id="c_Corp_RevG" data-k="Corp_RevG" data-pct type="number" step="0.1"></div>
+              <div><label for="c_Corp_OverG">Overhead growth above inflation (%/yr)</label><input id="c_Corp_OverG" data-k="Corp_OverG" data-pct type="number" step="0.1"></div>
+              <div><label for="c_Corp_SalG">Salary growth above inflation (%/yr)</label><input id="c_Corp_SalG" data-k="Corp_SalG" data-pct type="number" step="0.1"></div>
+              <div><label for="c_Sp_DivG">Spouse dividend growth above inflation (%/yr)</label><input id="c_Sp_DivG" data-k="Sp_DivG" data-pct type="number" step="0.1"></div>
+              <div><label for="c_Corp_Post">After clinical work ends, % retained (0 = stops)</label><input id="c_Corp_Post" data-k="Corp_Post" data-pct type="number" step="1"></div>
+              <div><label for="c_Corp_OTCG">One-time capital gain to test ($)</label><input id="c_Corp_OTCG" data-k="Corp_OTCG" type="number" step="1000"></div>
+              <div><label for="c_Corp_OTCGYear">...realized in year (0 = none)</label><input id="c_Corp_OTCGYear" data-k="Corp_OTCGYear" type="number" step="1"></div>
+            </div>
+            <div class="flex flex-wrap gap-2"><button id="arApply" type="button" class="btn btn-primary text-xs">Apply recurring baseline to inputs</button><button id="arGain" type="button" class="btn text-xs">Use report capital gain as the one-time test gain</button></div>
+            <div id="arOut" class="text-xs num"></div>
+            <p class="text-xs text-slate-500">Apply fills Active revenue, Deductible overhead, Owner salary, Spouse dividend, the passive yields (as % of the corporate portfolio), opening AAII and the CDA / RDTOH / ERDTOH / GRIP pools from the two reports combined, and turns the explicit passive tax model on (the Corporate return then reads as pre-tax). Non-recurring revenue is stripped before extrapolating; with the exclusion on, realized gains are left out of the recurring yield and the opening AAII. Each year the engine then regrows the streams, recalculates the prior-year AAII, the $50,000 to $150,000 SBD grind, 11% / 27% active tax (9% + 2% / 15% + 12%), passive tax (50.67%; Part IV 38.33%) and the 38.33% RDTOH refunds on dividends paid. The one-time gain is taxed only in its chosen year.</p>
+          </div>
+        </details>
         <div class="border-t pt-2 space-y-1">
           <h3 class="font-semibold text-sm text-slate-800">Active Business Income, Owner Salary &amp; Overhead</h3>
           <div class="cgrid">
@@ -400,6 +422,8 @@ const DEFAULTS = {
   Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
   Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0,           // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
   Corp_PassOn: 0, Corp_PInt: 0, Corp_PCG: 0, Corp_PDiv: 0,  // explicit passive tax model on/off (Corp_Ret then = pre-tax return); yields on the corporate balance: interest/foreign/rent, realized gains, Cdn eligible dividends
+  Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
+  Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
   Corp_AAII0: 0, Corp_GRIP: 0, Corp_ERDTOH: 0,               // opening prior-year AAII, GRIP and eligible RDTOH balances
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
   WL_On: 1, WL_CSV: 243177.23, WL_DB: 2214530, WL_ACB: 341437, WL_Base: 29999.99, WL_EDO: 20000, WL_EDOStop: 65, WL_Offset: 65, WL_Scale: "Current",
@@ -565,8 +589,8 @@ function runProjection(inp, S, noCompare) {
     const cIn = crent * (1 - TAX.Corp_Pass) - cInt + cShield * TAX.Corp_Pass - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
     // ---- corporate active income: revenue - overhead - owner salary - employer CPP, taxed at 11% up to the remaining SBD limit and 27% above ----
     const actOn = I.Corp_Rev > 0 || I.Corp_Sal > 0 || I.Corp_Over > 0;
-    const stopAge = I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge, working = actOn && age < stopAge ? 1 : 0;
-    const cRev = working * I.Corp_Rev * f, cOver = working * I.Corp_Over * f, sal = working * I.Corp_Sal * f;
+    const stopAge = I.Corp_RevStop > 0 ? I.Corp_RevStop : I.RetAge, working = actOn ? (age < stopAge ? 1 : Math.min(1, Math.max(0, I.Corp_Post))) : 0;
+    const cRev = working * I.Corp_Rev * f * Math.pow(1 + I.Corp_RevG, i), cOver = working * I.Corp_Over * f * Math.pow(1 + I.Corp_OverG, i), sal = working * I.Corp_Sal * f * Math.pow(1 + I.Corp_SalG, i);
     const ympe = TAX.YMPE * idxF, yampe = TAX.YAMPE * idxF;
     const payCpp = sal > 0 ? TAX.CPP_Rate * Math.max(0, Math.min(sal, ympe) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, yampe) - ympe) : 0;   // employer share; the employee pays the same
     const aTI = Math.max(0, cRev - cOver - sal - payCpp);
@@ -576,7 +600,7 @@ function runProjection(inp, S, noCompare) {
     const rrspNew = sal > 0 ? Math.min(TAX.RRSP_Pct * sal, TAX.RRSP_Max * idxF) : 0;   // RRSP room earned by the salary (T4 earned income)
     // ---- corporate passive income (on the opening balance): interest/foreign/rent 50.67% (30.67% to NERDTOH), gains 25.335% (15.335% to NERDTOH, half to CDA), Cdn dividends 38.33% Part IV (to ERDTOH) ----
     const pOn = I.Corp_PassOn > 0 ? 1 : 0;
-    const pInc = pOn * b.co * I.Corp_PInt, pCg = pOn * b.co * I.Corp_PCG, pDv = pOn * b.co * I.Corp_PDiv;
+    const pInc = pOn * b.co * I.Corp_PInt, pCg = pOn * b.co * I.Corp_PCG + (I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0), pDv = pOn * b.co * I.Corp_PDiv;
     const pTax = pInc * TAX.Corp_Pass + pCg * TAX.CG_Incl * TAX.Corp_Pass + pDv * TAX.PartIV;
     const pRdN = pInc * TAX.RDTOH_Add + pCg * TAX.CG_Incl * TAX.RDTOH_Add, pRdE = pDv * TAX.PartIV, pCda = pCg * (1 - TAX.CG_Incl);
     const aaii = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv;   // feeds NEXT year's SBD grind (explicit and rental passive income)
@@ -594,7 +618,7 @@ function runProjection(inp, S, noCompare) {
     const otDiv = ot.div > 0 ? ot.div / (1 - otDivRate) : 0;   // dividend grossed up so that, after top-rate tax, it covers the expense
     const fd0 = Math.min(dvAv0, ret * Math.min(I.Corp_Draw * f, dvAv0) + otDiv);
     // dividend to the spouse: a distribution of after-tax retained earnings (never a corporate deduction); eligible only up to the GRIP balance
-    const sd = Math.min(Math.max(0, I.Sp_Div * f), Math.max(0, dvAv0 - fd0));
+    const sd = Math.min(Math.max(0, I.Sp_Div * f * Math.pow(1 + I.Sp_DivG, i)), Math.max(0, dvAv0 - fd0));
     const gripA = b.grip + gripAdd, sdE = I.Sp_DivType > 0 ? Math.min(sd, gripA) : 0, sdN = sd - sdE;
     const sAge = I.Sp_Age > 0 ? I.Sp_Age + i : age, tosi = sd > 0 && sAge < 65 && !(I.Sp_Excl > 0) ? 1 : 0;   // target taxable dividend draw (personal tax) + one-time dividend
     // Bracket-Fill (S = 4): before 72, fill the room under the indexed taxable-income ceiling with corporate dividends and RRSP;
@@ -1607,6 +1631,56 @@ function holdingTotals() {
       act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.tosi ? ' <span class="text-red-600 font-medium" title="TOSI may apply">TOSI</span>' : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
   }
 }
+// ---------- Annual Report Baseline (Wayne A. Dong Inc. + Lexan Holdings Inc.) ----------
+const AR_KEY = "bcrc_annual_report_v1";
+const AR_FIELDS = [["reO", "Retained earnings, opening"], ["reC", "Retained earnings, closing"], ["rev", "Active revenue"], ["nonrec", "...of which non-recurring revenue"], ["over", "Deductible overhead (excl. salary)"],
+  ["sal", "Owner salary (T4)"], ["spd", "Dividend to spouse"], ["int", "Interest / foreign income / rent"], ["pdv", "Cdn eligible portfolio dividends"], ["cg", "Realized capital gains (one-time)"],
+  ["cda", "CDA balance"], ["rd", "RDTOH, non-eligible (NERDTOH)"], ["erd", "ERDTOH"], ["grip", "GRIP"]];
+const AR = (() => { try { return JSON.parse(localStorage.getItem(AR_KEY)) || {}; } catch { return {}; } })();
+AR.w = AR.w || {}; AR.l = AR.l || {}; state.AR = AR;
+function saveAR() { try { localStorage.setItem(AR_KEY, JSON.stringify({ w: AR.w, l: AR.l, excl: AR.excl, year: AR.year })); } catch { /* storage blocked */ } }
+function arRender() {
+  $("arRows").innerHTML = AR_FIELDS.map(([k, lab]) => `<tr class="border-t"><td>${lab}</td>` + ["w", "l"].map(e => `<td><input data-ar="${e}.${k}" type="number" step="1000" value="${AR[e][k] ?? ""}" class="w-28 border border-slate-300 rounded px-1 text-right" style="color:#0000ff;background:#fffbe6"></td>`).join("") + "</tr>").join("");
+  $("ar_excl").checked = AR.excl !== false; $("ar_year").value = AR.year ?? "";
+}
+const arV = (e, k) => num(AR[e][k]), arSum = k => arV("w", k) + arV("l", k), arHas = k => ["w", "l"].some(e => AR[e][k] !== undefined && AR[e][k] !== "");
+function arCalc() {
+  const ex = AR.excl !== false, bal = num(state.Corp_Bal);
+  const rev = arSum("rev") - arSum("nonrec"), over = arSum("over"), sal = arSum("sal"), spd = arSum("spd"), cg = arSum("cg");
+  const aaiiAct = arSum("int") + TAX.CG_Incl * cg + arSum("pdv"), aaiiRec = arSum("int") + arSum("pdv") + (ex ? 0 : TAX.CG_Incl * cg);
+  const cpp = sal > 0 ? TAX.CPP_Rate * Math.max(0, Math.min(sal, TAX.YMPE) - TAX.CPP_Exempt) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, TAX.YAMPE) - TAX.YMPE) : 0;
+  const aTI = Math.max(0, rev - over - sal - cpp), lim = Math.max(0, TAX.SBD_Limit - TAX.AAII_Grind * Math.max(0, aaiiRec - TAX.AAII_Thr));
+  const aSm = Math.min(aTI, lim), aTax = aSm * TAX.SBR + (aTI - aSm) * TAX.GenR;
+  const pTax = (arSum("int") + (ex ? 0 : TAX.CG_Incl * cg)) * TAX.Corp_Pass + arSum("pdv") * TAX.PartIV;
+  return { ex, bal, rev, over, sal, spd, cg, aaiiAct, aaiiRec, cpp, aTI, lim, aTax, pTax, refund: Math.min(arSum("rd") + arSum("erd"), TAX.RDTOH_Refund * spd) };
+}
+function arSummary() {
+  const c = arCalc(), dRE = arSum("reC") - arSum("reO");
+  $("arOut").innerHTML = `<table class="mini num w-full"><tbody>
+    <tr><td>Recurring revenue / overhead / salary (+ employer CPP ${fmt$(c.cpp)})</td><td>${fmt$(c.rev)} / ${fmt$(c.over)} / ${fmt$(c.sal)}</td></tr>
+    <tr><td>Active taxable income &middot; SBD limit after AAII grind</td><td>${fmt$(c.aTI)} &middot; ${fmt$(c.lim)}</td></tr>
+    <tr><td>Group AAII: report year as filed &middot; recurring basis</td><td>${fmt$(c.aaiiAct)} &middot; ${fmt$(c.aaiiRec)}</td></tr>
+    <tr><td>2026-rate active tax (11% / 27%) &middot; passive tax (50.67% / Part IV)</td><td>${fmt$(c.aTax)} &middot; ${fmt$(c.pTax)}</td></tr>
+    <tr><td>RDTOH refund on the spouse dividend (38.33%, limited by pools)</td><td>${fmt$(c.refund)}</td></tr>
+    <tr><td>Change in retained earnings (closing &minus; opening)</td><td>${fmt$(dRE)}</td></tr>
+    ${c.cg ? `<tr class="text-slate-500"><td>Realized capital gain ${c.ex ? "excluded from recurring figures" : "kept in recurring yield"}</td><td>${fmt$(c.cg)}</td></tr>` : ""}</tbody></table>`;
+}
+function arApply() {
+  const c = arCalc(), set = (k, v, has = true) => { if (has) state[k] = v; };
+  set("Corp_Rev", c.rev, arHas("rev")); set("Corp_Over", c.over, arHas("over")); set("Corp_Sal", c.sal, arHas("sal")); set("Sp_Div", c.spd, arHas("spd"));
+  if (c.bal > 0 && (arHas("int") || arHas("pdv") || arHas("cg"))) {
+    state.Corp_PInt = arSum("int") / c.bal; state.Corp_PDiv = arSum("pdv") / c.bal; state.Corp_PCG = c.ex ? 0 : arSum("cg") / c.bal; state.Corp_PassOn = 1;
+  }
+  if (arHas("int") || arHas("pdv") || arHas("cg")) state.Corp_AAII0 = c.aaiiRec;
+  set("Corp_CDA", arSum("cda"), arHas("cda")); set("Corp_RDTOH", arSum("rd"), arHas("rd")); set("Corp_ERDTOH", arSum("erd"), arHas("erd")); set("Corp_GRIP", arSum("grip"), arHas("grip"));
+  syncCards(); render();
+}
+$("arRows").addEventListener("input", e => { const d = e.target.dataset.ar; if (!d) return; const [en, k] = d.split("."); AR[en][k] = e.target.value === "" ? "" : num(e.target.value); saveAR(); arSummary(); });
+$("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveAR(); arSummary(); });
+$("ar_year").addEventListener("input", e => { AR.year = e.target.value === "" ? "" : num(e.target.value); saveAR(); });
+$("arApply").addEventListener("click", arApply);
+$("arGain").addEventListener("click", () => { state.Corp_OTCG = arSum("cg"); if (!num(state.Corp_OTCGYear)) state.Corp_OTCGYear = num(state.StartYear) + 1; syncCards(); render(); });
+arRender(); arSummary();
 function syncCards() {
   document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : el.hasAttribute("data-pct") ? +(num(state[el.dataset.k]) * 100).toFixed(4) : state[el.dataset.k]; });
   holdingTotals();
