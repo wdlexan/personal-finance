@@ -173,6 +173,7 @@
 
       <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="corpCard">
         <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
+        <button id="corpImpLink" type="button" class="btn text-xs" data-nocollapse>Import accountant annual report PDF &rarr;</button>
         <div class="cgrid">
           <div><label for="c_Corp_Bal">Corp. portfolio market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corp. ACB ($, blank = n/a)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
           <div><label for="c_Corp_CDA">Existing CDA balance ($)</label><input id="c_Corp_CDA" data-k="Corp_CDA" type="number" step="1000" ></div><div><label for="c_Corp_RDTOH">Existing RDTOH balance ($)</label><input id="c_Corp_RDTOH" data-k="Corp_RDTOH" type="number" step="1000" ></div>
@@ -285,6 +286,19 @@
         <div class="fld flex items-center gap-2"><label for="fx" class="whitespace-nowrap">USD to CAD rate</label><input id="fx" type="number" step="0.0001" value="1.38" class="max-w-[7rem]"></div>
         <button id="btnSamples" class="btn w-full" type="button">Load Sample Multi-Brokerage CSVs</button>
         <p class="text-xs text-slate-500">Everything is parsed locally in this browser tab; no file is uploaded.</p>
+        <div id="corpImp" class="border-t pt-3 space-y-2">
+          <h3 class="font-semibold text-sm text-slate-800">Corporate Accountant Annual Report / T2</h3>
+          <div class="fld"><label for="corpEntity">Corporation</label><select id="corpEntity"><option value="auto">Auto-detect from PDF text</option><option value="wayne">Dr. Wayne A. Dong Inc.</option><option value="lexan">Lexan Holdings Inc.</option></select></div>
+          <div id="corpDrop" class="border-2 border-dashed border-slate-300 rounded-lg p-4 text-center text-sm text-slate-600 cursor-pointer">
+            Drop Corporate Accountant Annual Report / T2 PDF (Dr. Wayne A. Dong Inc. / Lexan Holdings Inc.), or click to choose.
+            <input id="corpFileIn" type="file" accept=".pdf,application/pdf" multiple class="hidden">
+          </div>
+          <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-300 rounded px-2 py-1">&#128274; Private: the PDF is read in this browser tab only. Its text is never uploaded or sent anywhere, and nothing is saved until you click Apply.</p>
+          <details class="text-xs"><summary class="cursor-pointer font-semibold text-slate-700">Or paste text from your accountant PDF</summary>
+            <textarea id="corpPaste" rows="6" class="w-full border rounded p-1 mt-1 font-mono" placeholder="Paste the Balance Sheet / Income Statement / tax notes text here (one line per item, current-year figure first)"></textarea>
+            <button id="corpPasteGo" type="button" class="btn text-xs mt-1">Extract from pasted text</button></details>
+          <div id="corpImpOut" class="text-xs"></div>
+        </div>
         <div id="importOut" class="text-xs"></div>
       </section>
 
@@ -1864,6 +1878,100 @@ function applyImport() {
   $("importOut").innerHTML = `<p class="text-green-800">Applied: ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS || k === "Corp_ACB").map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}${sm.pprops.length + sm.cprops.length ? ` · ${sm.pprops.length + sm.cprops.length} property row(s)` : ""}${sm.paccts.length + sm.caccts.length ? ` · ${sm.paccts.length + sm.caccts.length} account row(s)` : ""}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
   $("impReopen").addEventListener("click", () => openImport());
 }
+
+// ---------- Corporate accountant annual report / T2 (PDF or pasted text; 100% in-browser) ----------
+// Fields: [key, label, state target, default treatment, how it applies]. kind: "rec" = recurring baseline, "one" = one-time (excluded from the forward baseline).
+const CORP_FIELDS = [
+  ["rev", "Gross active revenue / professional fees", "Corp_Rev", "rec", /gross (active )?(revenue|income)|total revenue|professional fees?|medical fees?|fee revenue|^revenue|^sales|^fees/i, /interest|investment|rental|dividend|gain/i],
+  ["over", "Operating expenses / overhead (excl. owner salary)", "Corp_Over", "rec", /operating expenses|overhead|total (operating )?expenses|general and administrative/i, /salar|wage|remuneration/i],
+  ["sal", "Owner salary / management wages", "Corp_Sal", "rec", /salar(y|ies)|wages|officer.?s? remuneration|management (salary|wages|compensation)|payroll/i, /payable|accrued|deduction/i],
+  ["div", "Dividends paid (spouse / shareholders)", "Sp_Div", "rec", /dividends? (paid|declared)|dividends to (shareholder|spouse)|shareholder dividends/i, /receiv|income/i],
+  ["pint", "Passive: interest, foreign dividends, net rental ($)", "Corp_PInt", "rec", /interest income|interest and (other )?investment|foreign (dividend|income)|(net )?rental income|investment income|interest earned/i, /expense|payable|mortgage/i],
+  ["pdiv", "Passive: Canadian dividends received ($)", "Corp_PDiv", "rec", /(canadian |eligible |portfolio )?dividends? (income|received)|dividend income/i, /paid|declared|foreign/i],
+  ["cg", "Realized capital gains / non-recurring gains", "Corp_PCG", "one", /(realized )?(capital )?gains?|gain on (sale|disposal|disposition)|non-?recurring/i, /unrealized|loss on/i],
+  ["bal", "Corporate cash / investments at year end", "Corp_Bal", "rec", /marketable securities|investments?|cash and (cash equivalents|short)|^cash/i, /gain|income|receivable|real estate|property|interest/i],
+  ["re", "Closing retained earnings (info only)", "", "rec", /retained earnings|closing retained|earnings, end of/i, /^$/],
+  ["nerd", "Non-eligible RDTOH (NERDTOH)", "Corp_RDTOH", "rec", /non-?eligible rdtoh|nerdtoh|rdtoh$|^rdtoh|refundable dividend tax on hand/i, /(?<!non-?)\beligible rdtoh/i],
+  ["erd", "Eligible RDTOH (ERDTOH)", "Corp_ERDTOH", "rec", /(?<!non-?)\beligible rdtoh|erdtoh/i, /non-?eligible|nerdtoh/i],
+  ["grip", "General rate income pool (GRIP)", "Corp_GRIP", "rec", /\bGRIP\b|general rate income pool/i, /^$/],
+  ["cda", "Capital dividend account (CDA)", "Corp_CDA", "rec", /capital dividend account|\bCDA\b/i, /^$/],
+];
+function corpNums(line) {   // every money figure on a line, in order; (1,234) is negative
+  const out = []; const re = /\(?-?\$?\s?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\$?\s?\d+(?:\.\d+)?\)?/g; let m;
+  while ((m = re.exec(line))) { const t = m[0], v = parseFloat(t.replace(/[^\d.]/g, "")); if (Number.isFinite(v)) out.push(/\(|^-/.test(t.trim()) ? -v : v); }
+  return out;
+}
+function parseCorpReport(text) {
+  const lines = String(text).split(/\r?\n/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const found = {};
+  for (const [key, , , , inc, exc] of CORP_FIELDS) {
+    for (let i = 0; i < lines.length; i++) {
+      const label = lines[i].replace(/[\d,.$()\-\s]+$/, "").trim() || lines[i];
+      if (!inc.test(label) || (exc.source !== "^$" && exc.test(label))) continue;
+      let nums = corpNums(lines[i].replace(/\b(19|20)\d\d\b(?!,\d)/g, m => /note|year|december|june|march|sept/i.test(lines[i]) ? "" : m));   // ignore a bare year in the label
+      nums = nums.filter(n => Math.abs(n) >= 1 || nums.length === 1);
+      if (!nums.length && lines[i + 1]) nums = corpNums(lines[i + 1]);
+      if (!nums.length) continue;
+      const v = Math.abs(nums[0]);
+      if (key === "pint") { found[key] = found[key] ? { value: found[key].value + v, line: found[key].line + " + " + label } : { value: v, line: lines[i] }; continue; }   // interest + foreign dividends + rental add up
+      found[key] = { value: v, line: lines[i] }; break;
+    }
+  }
+  if (!found.over && !found.sal) { /* nothing */ }
+  else if (found.over && found.sal && /total/i.test(found.over.line) && found.over.value > found.sal.value) { found.over = { value: found.over.value - found.sal.value, line: found.over.line + " (less owner salary)" }; }
+  const nL = (String(text).match(/lexan holdings/gi) || []).length, nW = (String(text).match(/wayne a\.? dong/gi) || []).length;
+  const ent = nL > nW ? "lexan" : nW > nL ? "wayne" : "";   // the name that appears more often; a tie means choose the corporation yourself
+  return { found, entity: ent };
+}
+let corpRev = null;   // { entity, rows: [{key,label,target,kind,value,line}], src }
+function showCorpReview(parsed, src) {
+  const sel = $("corpEntity").value, ent = sel === "auto" ? parsed.entity : sel;
+  const rows = CORP_FIELDS.filter(f => parsed.found[f[0]]).map(f => ({ key: f[0], label: f[1], target: f[2], kind: f[3], value: parsed.found[f[0]].value, line: parsed.found[f[0]].line }));
+  corpRev = { entity: ent, rows, src };
+  const name = { wayne: "Dr. Wayne A. Dong Inc.", lexan: "Lexan Holdings Inc." }[ent] || "Corporation not detected (choose one above)";
+  if (!rows.length) { $("corpImpOut").innerHTML = `<p class="text-red-600 mt-1">No recognisable line items found in ${esc(src)}. If the PDF is scanned or protected, paste its text above instead.</p>`; return; }
+  $("corpImpOut").innerHTML = `<div class="mt-2 font-semibold text-slate-800">Review Extracted Corporate Figures &mdash; ${esc(name)} <span class="font-normal text-slate-500">(${esc(src)})</span></div>
+    <div class="overflow-x-auto"><table class="mini w-full"><thead><tr class="text-slate-500"><th>Line item</th><th>Figure ($)</th><th>Treatment</th><th>Found on</th></tr></thead><tbody>` +
+    rows.map((r, i) => `<tr class="border-t" data-ci="${i}"><td>${esc(r.label)}</td><td><input data-cv type="number" step="1" value="${r.value}" class="!w-28 !text-right"></td>
+      <td><select data-ck class="!text-left"><option value="rec" ${r.kind === "rec" ? "selected" : ""}>Recurring (extrapolate forward)</option><option value="one" ${r.kind === "one" ? "selected" : ""}>One-Time (exclude)</option></select></td><td class="!text-left text-slate-500 max-w-[12rem] truncate" title="${esc(r.line)}">${esc(r.line)}</td></tr>`).join("") +
+    `</tbody></table></div><button id="corpApply" type="button" class="btn w-full mt-2">Apply to Corporate Baseline</button>
+    <p class="text-slate-500 mt-1">Recurring figures replace the matching Corporate inputs. One-Time lines (such as capital gains) are left out of the forward baseline. Passive income is converted to a % yield on the corporate balance. Both corporations feed the one combined corporate baseline.</p>`;
+}
+function applyCorpReview() {
+  if (!corpRev) return;
+  const get = k => { const r = corpRev.rows.find(x => x.key === k), tr = r && $("corpImpOut").querySelector(`tr[data-ci="${corpRev.rows.indexOf(r)}"]`);
+    return r && tr && tr.querySelector("[data-ck]").value === "rec" ? Math.max(0, num(tr.querySelector("[data-cv]").value)) : null; };
+  const applied = [], set = (k, v, label) => { state[k] = v; applied.push(`${label}: ${fmt$(v)}`); };
+  const bal = get("bal"), base = bal != null && bal > 0 ? bal : num(state.Corp_Bal);
+  for (const f of CORP_FIELDS) {
+    if (!f[2]) continue; const v = get(f[0]); if (v == null) continue;
+    if (f[2] === "Corp_PInt" || f[2] === "Corp_PDiv" || f[2] === "Corp_PCG") { if (base > 0) { state[f[2]] = v / base; applied.push(`${f[1]}: ${fmt$(v)} = ${(v / base * 100).toFixed(2)}% of balance`); } }
+    else set(f[2], v, f[1]);
+  }
+  syncCards(); render();
+  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline:</b><ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (every line was marked One-Time).</li>"}</ul>Check the Corporate Inputs; turn on "Explicit passive tax model" to use the passive yields.</div>`;
+  corpRev = null;
+}
+async function ensurePdfJs() {
+  if (window.pdfjsLib) return;
+  await new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"; sc.onload = ok; sc.onerror = () => no(new Error("PDF.js could not be loaded")); document.head.appendChild(sc); });
+}
+async function handleCorpFiles(files) {
+  const f = files.find(x => /\.pdf$/i.test(x.name)); if (!f) { $("corpImpOut").innerHTML = `<p class="text-red-600">Choose a .pdf file.</p>`; return; }
+  $("corpImpOut").textContent = "Reading PDF locally…";
+  try { await ensurePdfJs(); const lines = await pdfLines(f); showCorpReview(parseCorpReport(lines.join("\n")), f.name); }
+  catch (e) { $("corpImpOut").innerHTML = `<p class="text-red-600">Could not read ${esc(f.name)}: ${esc(e.message)}. Paste the text above instead.</p>`; }
+}
+const cdrop = $("corpDrop");
+cdrop.addEventListener("click", () => $("corpFileIn").click());
+$("corpFileIn").addEventListener("change", e => { handleCorpFiles([...e.target.files]); e.target.value = ""; });
+["dragenter", "dragover"].forEach(ev => cdrop.addEventListener(ev, e => { e.preventDefault(); cdrop.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => cdrop.addEventListener(ev, e => { e.preventDefault(); cdrop.classList.remove("drag"); }));
+cdrop.addEventListener("drop", e => handleCorpFiles([...e.dataTransfer.files]));
+$("corpPasteGo").addEventListener("click", () => showCorpReview(parseCorpReport($("corpPaste").value), "pasted text"));
+$("corpImpOut").addEventListener("click", e => { if (e.target.id === "corpApply") applyCorpReview(); });
+$("corpImpLink").addEventListener("click", e => { e.stopPropagation(); selectTab("import"); $("corpImp").scrollIntoView({ block: "center" }); });
+
 const drop = $("drop");
 drop.addEventListener("click", () => $("fileIn").click());
 $("fileIn").addEventListener("change", e => { handleFiles([...e.target.files]); e.target.value = ""; });
