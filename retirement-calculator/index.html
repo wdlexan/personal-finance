@@ -152,6 +152,15 @@
 
       </section>
 
+      <section data-card="assumptions" data-title="Assumptions / Returns" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="assumpCard">
+        <h2 class="font-semibold text-slate-800">Assumptions / Returns</h2>
+        <div class="cgrid">
+          <div><label for="c_Rent_Appr">Real Estate Appreciation (%)</label><input id="c_Rent_Appr" data-k="Rent_Appr" data-pct type="number" step="0.1"></div>
+          <div><label for="c_SellCost">Selling costs on property sale (%)</label><input id="c_SellCost" data-k="SellCost" data-pct type="number" step="0.1"></div>
+        </div>
+        <p class="text-xs text-slate-600 num" id="assumpNote"></p>
+        <p class="text-xs text-slate-500">Nominal annual growth applied to every property (personal and corporate) unless a property card has its own override. It drives the projected value, the capital gain over ACB on a planned sale, the deemed-disposition estate tax and ending net worth. Default 3.0% (FP Canada 2026 shelter growth ~3.1% against ~2.1% inflation). Inflation and the expected-return slider are in Key levers.</p>
+      </section>
       <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="persCard">
         <h2 class="font-semibold text-slate-800">Personal Inputs</h2>
         <div class="cgrid">
@@ -1385,6 +1394,7 @@ function render() {
   $("v_ret").textContent = pct(state.RRSP_Ret);
   $("v_ret_note").textContent = `RRSP ${pct(state.RRSP_Ret)} · TFSA ${pct(state.TFSA_Ret)} · Non-reg ${pct(state.NR_Yield + state.NR_Appr)} · Corp ${pct(state.Corp_Ret)} (after corp tax)`;
   $("v_infl").textContent = pct(state.Infl);
+  if ($("assumpNote")) $("assumpNote").innerHTML = `Inflation ${pct(state.Infl)} · Expected return (RRSP) ${pct(state.RRSP_Ret)} · Real estate ${pct(state.Rent_Appr)} nominal = <b>${pct((1 + num(state.Rent_Appr)) / (1 + num(state.Infl)) - 1)}</b> real`;
   const cppAdj = (P.cpp - 65) * 12 * (P.cpp < 65 ? 0.006 : 0.007), oasAdj = Math.max(0, P.oas - 65) * 12 * 0.006;
   $("v_cpp").textContent = `${P.cpp} (${cppAdj >= 0 ? "+" : ""}${pct(cppAdj)})`;
   $("v_oas").textContent = `${P.oas} (+${pct(oasAdj)})`;
