@@ -288,17 +288,7 @@
             <div><label for="c_Corp_ERDTOH">Opening ERDTOH ($)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
           </div>
           <p class="text-xs text-slate-500">When On, the Corporate return in All inputs is read as a <b>pre-tax</b> return and passive tax is charged explicitly: interest, foreign dividends and rent 50.67% (30.67% to NERDTOH); gains 25.335% (15.335% to NERDTOH, the untaxed half to CDA); Canadian dividends 38.33% Part IV (all to ERDTOH). AAII = passive income + 50% of gains + Canadian dividends (including corporate rent); each $1 above $50,000 cuts next year's $500,000 SBD limit by $5 (nil at $150,000). Eligible dividends recover 38.33% from ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only. Yields must not exceed the return.</p>
-        <details id="optCard" class="border rounded-lg p-2 mt-1">
-          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Tax-Minimizing Compensation &amp; Drawdown Optimizer</summary>
-          <div class="space-y-2 mt-2">
-            <p class="text-xs text-slate-500">Searches your current inputs under 2026 federal + BC rules and recommends (1) the salary / dividend / retained-earnings mix for the first working year and (2) the retirement drawdown set-up with the lowest lifetime tax including the terminal estate tax, without reducing the net after-tax estate. It runs the same projection engine as the schedule. Planning estimate only; confirm with your CPA.</p>
-            <div class="cgrid"><div><label for="c_OAS_Guard">OAS clawback guardrail</label><select id="c_OAS_Guard" data-k="OAS_Guard"><option value="0">Allow partial clawback</option><option value="1">Keep net income &le; OAS threshold</option></select></div>
-              <div><label for="c_OAS_Buf">Threshold buffer ($ below the threshold)</label><input id="c_OAS_Buf" data-k="OAS_Buf" type="number" step="1000" min="0"></div></div>
-            <p class="text-xs text-slate-500">With the guardrail on, retirement draws swap taxable money (RRSP/RRIF, corporate dividends, non-registered gains) for tax-free CDA, then TFSA, whenever net income would cross the OAS threshold ($95,323 in 2026, $97,801 in 2027, then indexed). Mandatory RRIF minimums, a required dividend draw and capital gains from a property sale cannot be swapped, so those years can still cross; they are shaded red in the schedule with a note on what pushed income over.</p>
-            <div class="flex flex-wrap gap-2"><button id="optRun" type="button" class="btn btn-primary text-xs">Analyze my inputs</button><button id="optApply" type="button" class="btn text-xs" disabled>Apply Optimal Mix to Sliders</button><button id="optUndo" type="button" class="btn text-xs" disabled>Undo / reset to my inputs</button></div>
-            <div id="optOut" class="text-xs"></div>
-          </div>
-        </details>
+        <p class="text-xs text-slate-600 border-t pt-2">The compensation / drawdown optimizer and the OAS guardrail now live in the <button type="button" class="underline text-[#2f5597] font-semibold" id="taxOptGo">Tax &amp; OAS Optimization</button> tab. Their settings are the same saved inputs.</p>
         <div class="border-t pt-2 space-y-1" id="futMod">
           <h3 class="font-semibold text-sm text-slate-800">Future Corporate Income &amp; Personal Salary</h3>
           <div class="cgrid">
@@ -440,6 +430,21 @@
       <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
       <section data-card="wl" data-title="With / without whole life" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#2f5597]"><h2 class="font-semibold text-slate-800 mb-2">With vs. without whole life</h2><div id="kpiWL" class="overflow-x-auto"></div></section>
       <section data-card="kpis" data-title="Key metrics" class="bg-white rounded-xl shadow-sm p-5"><h2 class="font-semibold text-slate-800 mb-2">Key metrics</h2><div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpis"></div></section>
+      <section data-card="taxopt" data-title="Tax &amp; OAS Optimization" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-amber-600"><h2 class="font-semibold text-slate-800">Tax &amp; OAS Optimization</h2>
+        <p class="text-xs text-slate-500">Live readouts from the active plan (2026 federal + BC rules, strategy shown below). Controls here are the same saved inputs used everywhere else; nothing is duplicated.</p>
+        <div id="taxOptLive" class="space-y-3 text-sm"></div>
+        <details id="optCard" class="border rounded-lg p-2" open>
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Tax-Minimizing Compensation &amp; Drawdown Optimizer</summary>
+          <div class="space-y-2 mt-2">
+            <p class="text-xs text-slate-500">Searches your current inputs under 2026 federal + BC rules and recommends (1) the salary / dividend / retained-earnings mix for the first working year and (2) the retirement drawdown set-up with the lowest lifetime tax including the terminal estate tax, without reducing the net after-tax estate. It runs the same projection engine as the schedule. Planning estimate only; confirm with your CPA.</p>
+            <div class="cgrid"><div><label for="c_OAS_Guard">OAS clawback guardrail</label><select id="c_OAS_Guard" data-k="OAS_Guard"><option value="0">Allow partial clawback</option><option value="1">Keep net income &le; OAS threshold</option></select></div>
+              <div><label for="c_OAS_Buf">Threshold buffer ($ below the threshold)</label><input id="c_OAS_Buf" data-k="OAS_Buf" type="number" step="1000" min="0"></div></div>
+            <p class="text-xs text-slate-500">With the guardrail on, retirement draws swap taxable money (RRSP/RRIF, corporate dividends, non-registered gains) for tax-free CDA, then TFSA, whenever net income would cross the OAS threshold ($95,323 in 2026, $97,801 in 2027, then indexed). Mandatory RRIF minimums, a required dividend draw and capital gains from a property sale cannot be swapped, so those years can still cross; they are shaded red in the schedule with a note on what pushed income over.</p>
+            <div class="flex flex-wrap gap-2"><button id="optRun" type="button" class="btn btn-primary text-xs">Analyze my inputs</button><button id="optApply" type="button" class="btn text-xs" disabled>Apply Optimal Mix to Sliders</button><button id="optUndo" type="button" class="btn text-xs" disabled>Undo / reset to my inputs</button></div>
+            <div id="optOut" class="text-xs"></div>
+          </div>
+        </details>
+      </section>
       <section data-card="onetime" data-title="One-Time Expenses" class="bg-white rounded-xl shadow-sm p-5 space-y-4">
         <h2 class="font-semibold text-slate-800">One-Time Expenses</h2>
         <p class="text-xs text-slate-500">Lump-sum purchases in a given calendar year or age (amount in that year's dollars). Each active row is deducted from its funding account in that year and flows through taxes, the RRSP meltdown, net worth and the age-95 estate. A corporate taxable dividend is grossed up for the top BC + federal dividend tax so that it nets the amount; a CDA payment is tax-free and limited to the CDA balance, and any amount an account cannot cover is drawn through the normal withdrawal order.</p>
@@ -1465,6 +1470,56 @@ $("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing
 // ---------- Passive income & tax math (year inspector + live preview) ----------
 const inspOpen = new Set();
 let passSel = null;   // schedule year shown in the Live Calculation Preview (null = first projected year)
+// ---------- Tax & OAS Optimization tab: live readouts from the current projection ----------
+function renderTaxOpt(all) {
+  const box = $("taxOptLive"); if (!box || !all) return;
+  const S = stratIdx(), rows = all.rows[S - 1], sm = all.sums[S - 1], I = state, d = (r, v) => v / r.df, M = v => fmt$(v);
+  const oasRows = rows.filter(r => r.oas > 0), cross = rows.filter(r => r.oasCross), first = oasRows[0];
+  const clawTot = rows.reduce((t, r) => t + d(r, r.claw), 0), worst = rows.reduce((w, r) => (!w || r.claw > w.claw) ? r : w, null);
+  const head = (t) => `<div class="font-semibold text-slate-800">${t}</div>`, li = a => `<ul class="list-disc pl-5 text-xs text-slate-700 space-y-0.5">${a.map(x => `<li>${x}</li>`).join("")}</ul>`;
+  const tip = [];
+  let oas = head("1 · OAS clawback (recovery tax)");
+  if (!first) oas += `<p class="text-xs text-slate-600">No OAS is received in this projection, so there is nothing to claw back.</p>`;
+  else {
+    oas += `<p class="text-xs">Threshold ${M(d(first, first.oasThr))} in ${first.year} (2026 $95,323, 2027 $97,801, then indexed). OAS starts ${first.year} (age ${first.age}). Net income is over the threshold in <b>${cross.length}</b> of ${oasRows.length} OAS years; lifetime clawback <b class="${clawTot > 0 ? "text-red-600" : "text-emerald-700"}">${M(clawTot)}</b> (${state.DisplayMode === "Nominal" ? "" : "today's $"}); avoided by this strategy vs. Standard: ${M(sm.clawAvoided)}. Guardrail: <b>${num(I.OAS_Guard) > 0 ? "on, keep net income at or under the threshold minus " + M(num(I.OAS_Buf)) : "off (partial clawback allowed)"}</b>.</p>`;
+    if (worst && worst.claw > 0) {
+      const pp = worst.oasParts, over = d(worst, worst.niTest - worst.oasThr);
+      oas += `<p class="text-xs">Worst year <b>${worst.year}</b> (age ${worst.age}): net income ${M(d(worst, worst.niTest))}, ${M(over)} over; clawback ${M(d(worst, worst.claw))}. Taxable drivers: RRSP/RRIF ${M(d(worst, pp.rrif))}, corporate dividends grossed up ${M(d(worst, pp.div))}, taxable gains ${M(d(worst, pp.cg))}.</p>`;
+      const big = pp.rrif >= pp.div && pp.rrif >= pp.cg ? "rrif" : pp.div >= pp.cg ? "div" : "cg";
+      if (big === "rrif") tip.push(`RRSP/RRIF income is the largest driver in ${worst.year}: ${S === 2 ? "the meltdown strategy is already active (start age " + I.Melt_Start + "); a lower start age or ceiling spreads income before OAS starts." : "switch the strategy to Meltdown (or convert earlier) so RRSP income is taken before OAS and smoothed instead of landing in one year."}`);
+      if (big === "div") tip.push(`Grossed-up corporate dividends are the largest driver (the 38% gross-up on eligible dividends inflates net income): shift part of the draw to CDA (tax-free) and a T4 salary / RRSP in low-income years, or lower the dividend draw.`);
+      if (big === "cg") tip.push(`Taxable capital gains drive the excess: stagger non-registered sales across years or realize gains before OAS starts.`);
+      tip.push(`${num(I.OAS_Guard) > 0 ? "The guardrail already swaps taxable draws for CDA then TFSA; it cannot swap mandatory RRIF minimums, required dividends or property-sale gains, which is why some years can still cross." : "Turn the OAS guardrail on below to draw CDA, then TFSA, instead of taxable money whenever net income would cross the threshold."}`);
+      if (num(I.OAS_Mo) > 0 || true) tip.push(`Deferring OAS (up to age 70, +0.6% a month) raises the benefit but also the amount at risk of recovery; test it in Key levers.`);
+    } else tip.push("No year crosses the threshold under current inputs. Keep the guardrail on to protect against input changes.");
+    const cdaRow = rows.find(r => r.age >= first.age) || rows[0];
+    tip.push(`Tax-free buckets available at OAS start: CDA balance ${M(d(cdaRow, cdaRow.cdaBal || 0))}${I.TFSA_Bal ? ", TFSA " + M(num(I.TFSA_Bal)) + " today" : ""}.`);
+    oas += li(tip);
+  }
+  const r0 = rows.find(r => r.sal > 0) || rows[0], sal = rows.filter(r => r.sal > 0);
+  let comp = head("2 · Salary vs. dividends (corporate owner)");
+  comp += li([
+    sal.length ? `Salary window ${sal[0].year}\u2013${sal[sal.length - 1].year}: ${M(d(r0, r0.sal))} a year earns ${M(d(r0, r0.rrspNew))} RRSP room, is deductible to the corporation, and attracts CPP both ways (${I.Corp_SalCPP > 0 ? "employer CPP modeled" : "employer CPP off"}).` : "No owner salary in the plan: no RRSP room or CPP is being earned; dividends are paid from after-tax corporate cash only.",
+    `First-year personal effective tax ${(r0.effP * 100).toFixed(1)}%; total burden (personal + corporate net of RDTOH refund) ${(r0.effT * 100).toFixed(1)}%.`,
+    num(I.Sp_Div) > 0 ? `Spouse dividend ${M(num(I.Sp_Div))}/yr is ${r0.tosi ? "<b class='text-red-600'>subject to TOSI (top rate, dividend credit only)</b>" : "<b class='text-emerald-700'>TOSI-exempt</b>"}${r0.tosiWhy ? ": " + esc(String(r0.tosiWhy)) : ""}.` : "No spouse dividend is set; income splitting needs a TOSI exemption (see Corporate inputs).",
+    `Run the optimizer below to compare salary / dividend / retained-earnings mixes under the same engine.`
+  ]);
+  const aaiiHit = rows.find(r => r.sbdLim < 500000 && r.cRev > 0);
+  let corp = head("3 · Corporate accounts: CDA, RDTOH, SBD grind");
+  corp += li([
+    `CDA balance after year 1 ${M(d(rows[0], rows[0].cdaBal))}; RDTOH: NERDTOH ${M(d(rows[0], rows[0].rdN))}, ERDTOH ${M(d(rows[0], rows[0].rdE))}. Taxable dividends recover 38.33% of dividends paid (ERDTOH first, then NERDTOH); CDA dividends are tax-free and should be drawn first${num(I.Corp_CDAFirst) > 0 ? " (setting is on)" : " (setting is off: priority order applies)"}.`,
+    aaiiHit ? `<b class="text-amber-700">SBD grind:</b> in ${aaiiHit.year} passive income (AAII ${M(d(aaiiHit, aaiiHit.aaiiPrev || aaiiHit.aaii))}) cuts the SBD limit to ${M(d(aaiiHit, aaiiHit.sbdLim))}; each $1 of AAII over $50,000 removes $5 of the $500,000 limit and moves 16% tax (11% to 27%) onto active income.` : "No SBD grind in the plan: AAII stays at or under $50,000 or there is no active income.",
+    `Passive income model ${num(I.Corp_PassOn) > 0 || num(I.Corp_PassAmt) > 0 ? "on" : "off"}; Part IV 38.33% on portfolio dividends goes to ERDTOH, refundable when taxable dividends are paid.`
+  ]);
+  const last = rows[rows.length - 1];
+  let est = head("4 · Estate and whole-life");
+  est += li([
+    `Lifetime tax + clawback ${M(sm.lifeTax)} (${state.Strategy}); estate tax at final death ${M(d(last, last.et))}.`,
+    num(I.WL_On) > 0 ? `Whole-life policy is modeled: the death benefit passes through the corporation's CDA (tax-free to the extent of the CDA credit), which reduces terminal tax; compare the with / without panel.` : `Whole-life is off. A corporate-owned policy can move after-tax estate value through the CDA; turn it on in the Whole-life card to compare.`,
+    `Charitable giving is not modeled in this engine; a donation credit at death would offset terminal tax and is not reflected in these figures.`
+  ]);
+  box.innerHTML = [oas, comp, corp, est].map(x => `<div class="rounded-lg border border-slate-200 p-2 space-y-1">${x}</div>`).join("");
+}
 function paintPassPreview() {
   if (!$("passPreview") || !last) return;
   const rows = last.rows[stratIdx() - 1], idx = Math.max(0, rows.findIndex(x => x.year === passSel)), r = rows[idx], I = state, w = passWin(I), pm = r.pm;
@@ -1745,7 +1800,7 @@ function render() {
   last = all;
   holdingTotals();   // corporate tax engine table and TOSI card read the fresh projection
   passAudit(all.rows[S - 1]);
-  paintPassPreview();
+  paintPassPreview(); renderTaxOpt(all);
   const rows = all.rows[S - 1], sm = all.sums[S - 1];
   const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
   const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
@@ -2940,6 +2995,7 @@ function setupCollapsible() {
     cards.push({ id, title, group: sec.dataset.group || "", el: sec, set, isCollapsed: () => body.classList.contains("hidden") });
   });
 }
+$("taxOptGo").addEventListener("click", () => selectTab("taxopt"));
 $("expAll").addEventListener("click", () => cards.forEach(c => c.set(false)));
 $("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
 
@@ -2949,6 +3005,12 @@ function setupTabs() {
   const defs = [["inputs", TAB_LABELS.inputs], ["all", TAB_LABELS.all], ...cards.map(c => [c.id, c.title])];
   bar.innerHTML = defs.map(([id, label]) => `<button type="button" role="tab" class="tab" data-tab="${id}">${esc(label)}</button>`).join("");
   bar.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) selectTab(b.dataset.tab); });
+  bar.addEventListener("keydown", e => {   // roving tabindex: arrows / Home / End move between visible tabs
+    const tabs = [...bar.querySelectorAll("[data-tab]")].filter(b => !b.classList.contains("hidden")), i = tabs.indexOf(document.activeElement);
+    if (i < 0 || !["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+    e.preventDefault(); const n = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[n].focus(); selectTab(tabs[n].dataset.tab);
+  });
   const cmp = $("cmpSection");
   const syncCmpTab = () => {   // the comparison card only exists while open
     const t = bar.querySelector('[data-tab="cmpSection"]'); const open = !cmp.classList.contains("hidden");
@@ -2964,7 +3026,7 @@ function setupTabs() {
 function applyTab() {
   const t = document.body.dataset.tab;
   cards.forEach(c => c.el.classList.toggle("tab-hide", !(t === "all" || t === c.id || (t === "inputs" && c.group === "inputs"))));
-  document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   $("allTools").classList.toggle("hidden", t !== "all");
   document.querySelectorAll(".layout > #inputsCol, .layout > main").forEach(c => c.classList.toggle("tab-hide", ![...c.children].some(k => !k.classList.contains("tab-hide") && !(k.id === "cmpSection" && k.classList.contains("hidden")))));
 }
