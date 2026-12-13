@@ -172,7 +172,7 @@ INPUTS = [
     ("Rent_Net", "Net annual rental cash flow (today's $)", 22000, FMT_CUR,
      "Gross rent - strata - property tax - insurance - maintenance - mortgage INTEREST. Taxable."),
     ("Rent_Appr", "Rental property appreciation", 0.03, FMT_PCT, ""),
-    ("Rent_SaleAge", "Rental property sale age (0 = never)", 75, FMT_INT, "Sold on Jan 1 of that year; 50% of the gain is taxable."),
+    ("Rent_SaleAge", "Rental property sale age (0 = never)", 0, FMT_INT, "Sold on Jan 1 of that year; 50% of the gain is taxable."),
     ("SellCost", "Selling costs (% of sale price)", 0.05, FMT_PCT, ""),
     ("SECTION", "Government Pensions"),
     ("CPP_Mo", "CPP monthly benefit at 65 (today's $)", 1433, FMT_CUR2, "User figure ($1,433). Use your My Service Canada estimate."),
