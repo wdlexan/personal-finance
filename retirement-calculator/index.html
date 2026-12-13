@@ -294,14 +294,26 @@
         </div>
         <div class="border-t pt-2 space-y-1" id="passMod">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income (adjustable)</h3>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 space-y-1" id="passSrc">
+            <div class="font-semibold">Where each passive source is entered (enter each source once)</div>
+            <ol class="list-decimal pl-4 space-y-0.5">
+              <li><b>Corporate Investment Portfolio</b> (stocks, ETFs, GICs, cash): the Corporate balance and the return / yield inputs (interest, dividends, realized gains as % of balance). Already taxed inside the corporation as a pre-tax return.</li>
+              <li><b>Corporate Real Estate net rent</b>: each Corporate Real Estate card, field "Net rental cash flow ($/yr, taxed in the corp)". Already taxed at the passive rate.</li>
+              <li><b>Other / external corporate passive income</b>: the slider below, <b>only</b> for sources in neither list above (private lending or mortgages, royalties, accounts held outside this plan).</li>
+            </ol></div>
+          <div id="passWarn" class="hidden rounded-lg border border-amber-400 bg-amber-50 text-amber-900 text-xs p-2" role="alert"></div>
           <div class="cgrid">
-            <div class="col-span-2"><label for="sl_PassAmt">Annual corporate passive income ($/yr, today's $): <b id="v_PassAmt"></b></label><div class="flex items-center gap-2"><input id="sl_PassAmt" data-k="Corp_PassAmt" type="range" min="0" max="250000" step="1000" class="flex-1"><input id="c_Corp_PassAmt" data-k="Corp_PassAmt" type="number" min="0" max="250000" step="1000" class="!w-28"></div></div>
+            <div class="col-span-2"><label for="sl_PassAmt">Other / external corporate passive income ($/yr, today's $; not in the portfolio or property cards): <b id="v_PassAmt"></b></label><div class="flex items-center gap-2"><input id="sl_PassAmt" data-k="Corp_PassAmt" type="range" min="0" max="250000" step="1000" class="flex-1"><input id="c_Corp_PassAmt" data-k="Corp_PassAmt" type="number" min="0" max="250000" step="1000" class="!w-28"></div></div>
             <div><label for="c_Corp_PassStart">Start age (0 = now)</label><input id="c_Corp_PassStart" data-k="Corp_PassStart" type="number" step="1"></div><div><label for="c_Corp_PassEnd">End age (0 = to the horizon)</label><input id="c_Corp_PassEnd" data-k="Corp_PassEnd" type="number" step="1"></div>
             <div><label for="c_Corp_PassCPI">Inflation-indexed (CPI)</label><select id="c_Corp_PassCPI" data-k="Corp_PassCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div>
-            <div><label for="c_Corp_PassNoProp">Corporate property rent already modelled</label><select id="c_Corp_PassNoProp" data-k="Corp_PassNoProp"><option value="1">Yes: subtract it from the ordinary share</option><option value="0">No: slider is additional</option></select></div>
+            <div><label for="c_Corp_PassNoProp">Corporate property rent also entered on the property cards</label><select id="c_Corp_PassNoProp" data-k="Corp_PassNoProp"><option value="1">Yes: subtract it from the slider's ordinary share (no double count)</option><option value="0">No: slider is additional to the property rent</option></select></div>
             <div class="col-span-2"><label>Split (sums to 100%): Ordinary (interest, net rent, foreign dividends) <b id="v_PSOrd"></b> &middot; Eligible Cdn dividends <b id="v_PSDiv"></b> &middot; Realized gains <b id="v_PSCG"></b></label>
               <div class="grid grid-cols-3 gap-2"><input id="sl_PSOrd" data-split="Corp_PSOrd" type="range" min="0" max="100" step="5" aria-label="Ordinary share %"><input id="sl_PSDiv" data-split="Corp_PSDiv" type="range" min="0" max="100" step="5" aria-label="Eligible dividend share %"><input id="sl_PSCG" data-split="Corp_PSCG" type="range" min="0" max="100" step="5" aria-label="Realized gains share %"></div></div>
             <div><label for="c_Corp_CDAFirst">Corporate draws</label><select id="c_Corp_CDAFirst" data-k="Corp_CDAFirst"><option value="1">CDA first, then taxable dividends</option><option value="0">Use the priority order as set</option></select></div>
+          </div>
+          <div id="aaiiBox" class="rounded-lg border border-slate-200 p-2 text-xs text-slate-700 space-y-1">
+            <div class="font-semibold">Adjusted Aggregate Investment Income (AAII) breakdown</div>
+            <div id="aaiiTbl" class="num"></div>
           </div>
           <p class="text-xs text-slate-500">Taxed inside the corporation: ordinary 50.67% (30.67% to NERDTOH), gains 25.335% (15.335% to NERDTOH, the untaxed half to the CDA), eligible dividends 38.33% Part IV (to ERDTOH). The amount counts as part of the Corporate return, so entering one switches on the explicit passive tax model (Corporate return = pre-tax). Its AAII cuts next year's $500,000 SBD limit by $5 per $1 above $50,000 (nil at $150,000), moving active income from 11% to 27%. Taxable dividends recover 38.33% ($1 per $2.61) from ERDTOH / NERDTOH.</p>
         </div>
@@ -881,7 +893,7 @@ function runProjection(inp, S, noCompare) {
       effP: persBase > 0 ? R.tax / persBase : 0, effT: totBase > 0 ? (R.tax + corpTaxAll - refund) / totBase : 0,
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
-      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
+      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt,
       end: e,
     });
@@ -1377,6 +1389,21 @@ function sugSet(vals, saveOld) {
   syncCards(); render(); sugRun();
 }
 $("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
+// ---------- Corporate passive-income audit: double-count warning + AAII breakdown vs. the SBD grind ----------
+function passAudit(rows) {
+  const w = $("passWarn"), box = $("aaiiTbl"); if (!w || !box) return;
+  const has = k => rows.some(r => (r[k] || 0) > 0.5), port = has("aaiiPort") || num(state.Corp_Bal) > 0 || (Array.isArray(state.CAccts) && state.CAccts.some(x => num(x.bal) > 0)), rent = has("aaiiRent") || (Array.isArray(state.CProps) && state.CProps.some(x => num(x.net) !== 0));
+  const dbl = num(state.Corp_PassAmt) > 0 && (port || rent);
+  w.classList.toggle("hidden", !dbl);
+  if (dbl) w.innerHTML = `<b>Check for double counting.</b> The "Other / external passive income" slider is ${fmt$(state.Corp_PassAmt)}/yr while you also have ${[port ? "a corporate investment portfolio (its returns and yields are already taxed)" : "", rent ? "corporate real estate net rent" : ""].filter(Boolean).join(" and ")}. Keep the slider only for income that is in neither place.${rent && num(state.Corp_PassNoProp) > 0 ? " Property rent is already netted out of the slider's ordinary share." : ""}`;
+  const pk = rows.reduce((m, r) => (r.aaii > m.aaii ? r : m), rows[0]), y1 = rows[0], D = () => 1;   // nominal: the $50,000 / $150,000 SBD thresholds are statutory and not indexed
+  const col = (r, lab) => { const t = v => fmt$(v / D(r)); return `<tr class="border-t"><td>${lab}</td><td>${t(r.aaiiPort)}</td><td>${t(r.aaiiGain)}</td><td>${t(r.aaiiRent)}</td><td>${t(r.aaiiOther)}</td><td class="font-semibold">${t(r.aaii)}</td><td>${fmt$(r.sbdLim / D(r))}</td></tr>`; };
+    const thr = TAX.AAII_Thr, end = TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind;
+  const status = pk.aaii <= thr ? `${fmt$(thr - pk.aaii)} below the $${thr.toLocaleString("en-CA")} grind start` : pk.aaii >= end ? `at or above the $${end.toLocaleString("en-CA")} point where the SBD is eliminated` : `${fmt$(pk.aaii - thr)} over the grind start; ${fmt$(end - pk.aaii)} to the $${end.toLocaleString("en-CA")} elimination point`;
+  box.innerHTML = `<table class="w-full"><thead><tr class="text-left"><th></th><th>Portfolio yield (interest + dividends + taxable gains)</th><th>Property-sale and one-time gains</th><th>Corporate net rent</th><th>Other passive</th><th>Total AAII</th><th>Next-year SBD limit</th></tr></thead><tbody>${col(y1, "Year 1 (" + y1.year + ")")}${pk === y1 ? "" : col(pk, "Peak (" + pk.year + ")")}</tbody></table>
+    <div class="h-2 rounded bg-slate-200 overflow-hidden mt-1" role="img" aria-label="AAII versus the SBD grind start"><div style="width:${Math.min(100, pk.aaii / end * 100)}%" class="h-2 ${pk.aaii > thr ? "bg-amber-500" : "bg-emerald-600"}"></div></div>
+    <p>Peak AAII is ${status}. AAII excludes dividends from connected corporations (this model has none) and counts only 50% of realized gains. A year's AAII reduces the NEXT year's $500,000 SBD limit by $5 per $1 above $50,000. All figures are nominal dollars (the SBD limits are not indexed).${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > 0 && num(state.Corp_PassOn) <= 0 && num(state.Corp_PassAmt) <= 0 ? " Note: the portfolio yields you entered are ignored until the Explicit passive tax model is switched on." : ""}</p>`;
+}
 // ---------- Google Drive save / load (Google Identity Services + Drive v3, no backend) ----------
 // OAuth Client ID is pasted by the user and kept in localStorage; the access token lives in memory only. Scope drive.file = only files this app creates.
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file", GD_CLIENT_KEY = "bcRetirementCalc.gdClientId.v1";
@@ -1547,6 +1574,7 @@ function render() {
   const all = runAll(state);
   last = all;
   holdingTotals();   // corporate tax engine table and TOSI card read the fresh projection
+  passAudit(all.rows[S - 1]);
   const rows = all.rows[S - 1], sm = all.sums[S - 1];
   const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
   const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
