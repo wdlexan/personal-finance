@@ -1386,7 +1386,7 @@ function wsQty(s) {          // "100,0000" -> 100 (decimal comma / typo); "1,234
   return parseNum(s);
 }
 const WS_NUM = /^\(?-?\$?\d[\d,]*(\.\d+)?\)?$/, WS_TICKER = /^[A-Z]{1,5}([.\-][A-Z])?$/;
-const WS_STOP = new Set(["INC", "CORP", "LTD", "ETF", "CL", "CLASS", "COM", "THE", "OF", "AND", "CO", "PLC", "ADR", "NEW", "LP", "TRUST", "FUND", "UNITS", "UNIT", "BANK", "COMMON", "SHARES", "CAD", "USD", "CASH", "TOTAL", "NA"]);
+const WS_STOP = new Set(["INC", "CORP", "LTD", "ETF", "CL", "CLASS", "COM", "THE", "OF", "AND", "CO", "PLC", "ADR", "NEW", "LP", "TRUST", "FUND", "UNITS", "UNIT", "BANK", "COMMON", "SHARES", "CAD", "USD", "CASH", "TOTAL", "NA", "INDEX", "EQUITY", "CORE", "SHARES", "UNHEDGED", "HEDGED"]);
 const WS_HEADS = [["summary", /^portfolio summary\b/i], ["cash", /^portfolio cash\b/i], ["assets", /^portfolio assets\b/i], ["lending", /^stock lending\b/i],
   ["other", /^(account activity|activity|transactions?|trade confirmations?|dividends?( and interest)?|income|fees( and charges)?|important information|disclosures?|notes?)\b/i]];
 const moneyIn = line => (String(line).match(MONEY) || []).map(m => parseNum(m)).filter(v => v !== null);
@@ -1399,18 +1399,40 @@ const accTypeOf = text => {
   if (/non[- ]?registered|personal account|joint account|\bmargin\b|individual account|\bcash account\b/.test(t)) return "NONREG";
   return null;
 };
+// Footnotes / disclosures printed under the table are never holdings. A footnote may wrap over several lines, so once one starts
+// we drop lines until the next real row (a lone ticker column, or a line with 5+ numbers) or currency sub-heading.
+const WS_FOOT = /^\(?\s*the conversion rate used to convert your month-end|\*\s*(book cost|market price|market value)|stock lending|participated in the stock lending|end-?notes?/i;
+const WS_NUMTOK = t => WS_NUM.test(t);
+function wsStripFootnotes(lines) {
+  const out = []; let foot = false;
+  for (const ln of lines) {
+    const t = ln.trim(), toks = t.split(/\s+/), nNum = toks.filter(WS_NUMTOK).length;
+    if (WS_FOOT.test(t) || /\b(\*\s*book cost|\*\s*market (price|value)|participated in the stock lending|endnotes?)\b/i.test(t)) { foot = true; continue; }
+    if (foot) {
+      const heading = /^(canadian|u\.?s\.?|usd|cad)\b.*\b(equities|alternatives)\b/i.test(t), soloTicker = toks.length === 1 && WS_TICKER.test(t) && !WS_STOP.has(t);
+      if (!(heading || soloTicker || nNum >= 5)) continue;
+      foot = false;
+    }
+    out.push(ln);
+  }
+  return out;
+}
 function wsParseAssets(lines, secCur, warnings) {
+  lines = wsStripFootnotes(lines);
   const toks = [], used = new Set(); let cur = secCur;
   lines.forEach((ln, li) => {
     if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "CAD"; return; }
     if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "USD"; return; }
     if (/\b(loan|recall)\b/i.test(ln) && !/quantity on loan/i.test(ln)) return;      // stock-lending rows: never holdings
     if (/^total\b/i.test(ln.trim())) return;
-    ln.split(/\s+/).filter(Boolean).forEach((t, k) => {
-      if (t === "$" || t === "C$" || t === "US$") return;
-      if (/^(CAD|USD)$/.test(t)) { toks.push({ cc: t, li, cur }); return; }
-      toks.push({ t, li, first: k === 0 || toks.length === 0 || toks[toks.length - 1].li !== li, cur });
-    });
+    let k = 0;
+    for (const col of ln.split(/\s{3,}/)) {            // pdf columns: a ticker sits alone in its own column, a fund name is several words
+      const words = col.split(/\s+/).filter(w => w && w !== "$" && w !== "C$" && w !== "US$");
+      words.forEach(t => {
+        if (/^(CAD|USD)$/.test(t)) { toks.push({ cc: t, li, cur }); return; }
+        toks.push({ t, li, first: k === 0, solo: words.length === 1, cur }); k++;
+      });
+    }
   });
   const rows = []; let i = 0, seg = 0;
   while (i < toks.length) {
@@ -1419,7 +1441,9 @@ function wsParseAssets(lines, secCur, warnings) {
     while (j < toks.length && (toks[j].cc || WS_NUM.test(toks[j].t))) { if (!toks[j].cc) nums.push(toks[j]); j++; }
     const segToks = toks.slice(seg, i).filter(x => !x.cc), cc = toks.slice(seg, j).find(x => x.cc);
     const cands = segToks.filter(x => WS_TICKER.test(x.t) && !WS_STOP.has(x.t));
-    const tk = cands.find(x => x.first) || cands[0];
+    // Ticker = the one-word column on the row's own number line, else the first one-word column of the record. Only when the pdf gave no column gaps
+    // fall back to the first word of a line. Words inside a fund name (e.g. "BMO" in "BMO NASDAQ 100 ETF") are never picked while a ticker column exists.
+    const solo = cands.filter(x => x.solo), tk = solo.find(x => x.li === nums[0].li) || solo[0] || cands.find(x => x.first) || cands[0];
     if (nums.length < 5) {                                 // holding rows carry 5 or 6 numbers; fewer is not a holding
       nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j;     // always restart the next record after this run, so a stray "A row (100)" fragment can't become its ticker
       if (nums.length < 2) continue;                       // a lone number (e.g. "(500)") is just text: no warning
