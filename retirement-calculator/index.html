@@ -486,7 +486,7 @@ const DEFAULTS = {
   Corp_Bal: 1500000, Corp_CDA: 150000, Corp_Ret: 0.045, Corp_Elig: 0.40, Corp_Cap: 0,
   PR_Val: 0, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,   // PR_Val is retired: the principal residence is a Real Estate card (Principal Residence Exemption ticked); any saved value is ignored
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
-  Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
+  Rent_Appr: 0.03, Rent_SaleAge: 0, SellCost: 0.05,
   Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
   Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0, Sp_AgeBr: 2, Sp_Rel: 0, Sp_Hrs: 0, Sp_Sh10: 0, Sp_NotPC: 0, Sp_RR: 0,   // Sp_Excl = "spouse qualifies" preset; the rest are the TOSI screening answers
              // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
@@ -614,7 +614,7 @@ function runProjection(inp, S, noCompare) {
   const rows = [];
   const mkProps = (L, corp) => L.map(p => ({ pre: !corp && propPre(p), rp: +p.val || 0, mo: +p.mort || 0, hl: Math.max(0, +p.heloc || 0),
     hr: p.hRate === "" || p.hRate == null || !isFinite(+p.hRate) ? HELOC_RATE_DEFAULT : Math.max(0, +p.hRate), hd: p.hUse === "inv",
-    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0,
+    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: (+p.saleAge > I.CurAge && isFinite(+p.saleAge)) ? +p.saleAge : 0,   // sell only on an explicit age after today; blank / 0 / past age = hold to the estate
     ap: p.appr === "" || p.appr == null || !isFinite(+p.appr) ? I.Rent_Appr : +p.appr }));   // per-property appreciation override, blank = global Real Estate Appreciation
   const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : [], true);   // a corporation cannot claim the PRE
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
@@ -1676,6 +1676,7 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
   let saved = null; try { saved = JSON.parse(localStorage.getItem(HOLD_KEY) || "null"); } catch { /* ignore */ }
   const h = migrateHoldings(saved || state);
   if (!saved) h.Props.forEach(p => { p.seed = true; });             // seed = the untouched default example rental
+  h.Props.forEach(p => { if (p.seed) p.saleAge = 0; });            // an untouched example row never carries a sale (older saves seeded age 75)
   Object.assign(state, h);
   cleanState(state);                                              // Corp_ACB blank = corporate unrealized gains not modelled
 })();
@@ -1694,7 +1695,7 @@ function renderHoldings() {
           ${box(L.key === "CProps" ? "Net rental cash flow ($/yr, taxed in the corp)" : "Net rental cash flow ($/yr, pre-tax)", "net", r.net)}
           ${L.key === "CProps" ? "" : `<label class="col-span-2 flex items-center gap-2 !text-[13px] !text-slate-700"><input data-f="pre" type="checkbox" class="!w-auto accent-[#1f3864]" ${propPre(r) ? "checked" : ""}> Principal Residence Exemption (100% exempt)</label>`}
           <div class="col-span-2 text-xs text-slate-600 num" data-sum>${propSum(r)}</div>
-          <div class="col-span-2"><label>Planned sale age (blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
+          <div class="col-span-2"><label>Planned sale age (must be after current age; blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
       : `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Account / asset name")}
         <select data-f="type" aria-label="Type" class="!text-left">${L.types.map(([v, l]) => `<option value="${v}" ${v === r.type ? "selected" : ""}>${l}</option>`).join("")}</select>
         <div class="grid grid-cols-3 gap-x-2">${box("Balance ($)", "bal", r.bal)}${box("ACB ($)", "acb", r.acb)}<div><label>Return (%)</label><input data-f="ret" type="number" step="0.1" value="${+(num(r.ret) * 100).toFixed(3)}"></div></div></div>`
