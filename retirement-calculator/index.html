@@ -1404,7 +1404,7 @@ function wsQty(s) {          // "100,0000" -> 100 (decimal comma / typo); "1,234
 const WS_NUM = /^\(?-?\$?-?\d[\d,]*(\.\d+)?\)?$/, WS_TICKER = /^[A-Z]{1,5}([.\-][A-Z])?$/;
 const WS_STOP = new Set(["INC", "CORP", "LTD", "ETF", "CL", "CLASS", "COM", "THE", "OF", "AND", "CO", "PLC", "ADR", "NEW", "LP", "TRUST", "FUND", "UNITS", "UNIT", "BANK", "COMMON", "SHARES", "CAD", "USD", "CASH", "TOTAL", "NA", "INDEX", "EQUITY", "CORE", "SHARES", "UNHEDGED", "HEDGED"]);
 const WS_HEADS = [["summary", /^portfolio summary\b/i], ["cash", /^portfolio cash\b/i], ["assets", /^portfolio assets\b/i], ["lending", /^stock lending( (collateral|program|summary|activity|details?))?\s*$/i],
-  ["other", /^(account activity|activity|transactions?|trade confirmations?|dividends?( and interest)?|income|fees( and charges)?|important information|disclosures?|notes?)\b/i]];
+  ["other", /^((cad|usd)\s+activity|activity\s*[-\u2013\u2014:]\s*current period|leverage disclosure|statement notes|endnotes?|account activity|activity|transactions?|trade confirmations?|dividends?( and interest)?|income|fees( and charges)?|important information|disclosures?|notes?)\b/i]];
 const moneyIn = line => (String(line).match(MONEY) || []).map(m => parseNum(m)).filter(v => v !== null);
 const accTypeOf = text => {
   const t = text.toLowerCase();
@@ -1419,10 +1419,14 @@ const accTypeOf = text => {
 // we drop lines until the next real row (a lone ticker column, or a line with 5+ numbers) or currency sub-heading.
 const WS_FOOT = /^\(?\s*the conversion rate used to convert your month-end|\*\s*(book cost|market price|market value)|stock lending|participated in the stock lending|end-?notes?/i;
 const WS_NUMTOK = t => WS_NUM.test(t);
+// Transaction lines: "(executed at ...)" prices, or order / transfer codes next to a date. Codes that are never tickers are enough on their own.
+const WS_ACTIVITY = new RegExp("\\(executed at|\\b(SELLTOOPEN|BUYTOOPEN|SELLTOCLOSE|BUYTOCLOSE|TRFIN|TRFOUT|TRFINTRFOUT|LOAN|RECALL)\\b|(\\d{4}-\\d{2}-\\d{2}|[A-Z][a-z]{2}\\s+\\d{1,2},\\s*\\d{4})\\s+.*\\b(BUY|SELL|DIV|INT|FPLINT|SPEND|CONT|NRT|WD)\\b");
 function wsStripFootnotes(lines, skip) {
-  const out = []; let foot = false;
+  const out = []; let foot = false, actCont = false;
   for (const ln of lines) {
     const t = ln.trim(), toks = t.split(/\s+/), nNum = toks.filter(WS_NUMTOK).length;
+    if (actCont) { if (/\)/.test(t)) actCont = false; continue; }                  // wrapped "(executed at ... )" tail
+    if (WS_ACTIVITY.test(t)) { if (/\(executed at/i.test(t) && !/\)/.test(t.slice(t.search(/\(executed at/i)))) actCont = true; continue; }   // transaction rows are never holdings
     if (skip && nNum < 5 && skip(t)) continue;                          // page header repeated on every page (owner, account number, period)
     if (WS_FOOT.test(t) || /\b(\*\s*book cost|\*\s*market (price|value)|participated in the stock lending|endnotes?)\b/i.test(t)) { foot = true; continue; }
     if (foot) {
@@ -1436,10 +1440,10 @@ function wsStripFootnotes(lines, skip) {
 }
 function wsParseAssets(lines, secCur, warnings, skip) {
   lines = wsStripFootnotes(lines, skip);
-  const toks = [], used = new Set(); let cur = secCur;
+  const toks = [], used = new Set(); let cur = secCur, isOpt = false;
   lines.forEach((ln, li) => {
-    if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "CAD"; return; }
-    if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "USD"; return; }
+    if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "CAD"; isOpt = /options/i.test(ln); return; }
+    if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "USD"; isOpt = /options/i.test(ln); return; }
     if (/\b(loan|recall)\b/i.test(ln) && !/quantity on loan/i.test(ln)) return;      // stock-lending rows: never holdings
     if (/^total\b/i.test(ln.trim())) return;
     let k = 0;
@@ -1447,7 +1451,7 @@ function wsParseAssets(lines, secCur, warnings, skip) {
       const words = col.split(/\s+/).filter(w => w && w !== "$" && w !== "C$" && w !== "US$");
       words.forEach(t => {
         if (/^(CAD|USD)$/.test(t)) { toks.push({ cc: t, li, cur }); return; }
-        toks.push({ t, li, first: k === 0, solo: words.length === 1, cur }); k++;
+        toks.push({ t, li, first: k === 0, solo: words.length === 1, cur, opt: isOpt }); k++;
       });
     }
   });
@@ -1486,7 +1490,7 @@ function wsParseAssets(lines, secCur, warnings, skip) {
     const v = vals.map((n, k) => (k < nQ ? wsQty(n.t) : parseNum(n.t)));
     if (!six) v.splice(2, 0, Math.max(0, (v[0] ?? 0) - (v[1] ?? 0)));
     const ticker = tk.t, name = segToks.filter(x => x !== tk).map(x => x.t).join(" ");
-    rows.push({ ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
+    rows.push({ ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], opt: !!nums[0].opt, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
     vals.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li));
     i = j; seg = j;
   }
@@ -1513,12 +1517,13 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   if (!/portfolio assets/i.test(text) || !/portfolio summary|portfolio cash|closing cash balance/i.test(text)) return null;
   // ---- split into sections; stock-lending tables are discarded
   const sec = { head: [], summary: [], cash: [], assets: [], lending: [], other: [] }; let cur = "head";
-  let seenAssets = false;
+  let seenAssets = false, assetsEnded = false;
   for (const ln of lines) {
     const tl = ln.trim(); let h = WS_HEADS.find(([, rx]) => rx.test(tl));
     // page break without a repeated "Portfolio Assets" title: the currency sub-heading (no amount on it) puts us back in the assets table
-    if (!h && seenAssets && /^(canadian|u\.?s\.?)\s+equities and alternatives\b/i.test(tl) && !moneyIn(tl).length) h = ["assets"];
-    if (h && h[0] === "assets") seenAssets = true;
+    if (!h && seenAssets && !assetsEnded && /^(canadian|u\.?s\.?)\s+equities and alternatives\b/i.test(tl) && !moneyIn(tl).length) h = ["assets"];
+    if (h && h[0] === "assets") { seenAssets = true; assetsEnded = false; }
+    else if (h && h[0] === "other" && seenAssets && /^((cad|usd)\s+activity|activity|leverage disclosure|statement notes|endnotes?)/i.test(tl)) assetsEnded = true;   // Activity / notes follow the table: never fall back into it
     if (h) { cur = h[0]; if (cur !== "other") { sec[cur].push(ln); continue; } } sec[cur].push(ln);
   }
   const head = sec.head.slice(0, 60).join("\n");
@@ -1536,12 +1541,20 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   const mFx = text.match(/\$\s*1\s*USD\s*=\s*\$\s*(\d+\.\d+)\s*CAD/i);
   const nameLine = head.split("\n").find(l => /(order execution only|self[- ]directed|managed|invest)?.*\b(tfsa|rrsp|fhsa|rrif|lira|non-registered|personal|joint|corporate)\b.*\baccount\b/i.test(l) && l.length < 100);
   // ---- summary + cash tables
-  const amountAfter = (arr, rx) => { const i = arr.findIndex(l => rx.test(l)); if (i < 0) return null; for (const l of [arr[i], arr[i + 1]]) { const m = l ? moneyIn(l) : []; if (m.length) return m[m.length - 1]; } return null; };
-  const sumAll = sec.summary.length ? sec.summary : lines;
-  const stated = { total: amountAfter(sumAll, /total portfolio market value/i), cash: amountAfter(sec.summary, /^cash\b(?!.*balance)/i),
-    cdn: amountAfter(sumAll, /canadian equities/i), us: amountAfter(sumAll, /\bu\.?s\.? equities/i) };
-  // Closing cash balances: one line per currency ("Closing Cash Balance  CAD  $225,658.91" / "$13,663.36 USD"), or one line with a CAD and a USD column (header names the order),
-  // plus a "Combined ($CAD)" line that is only a cross-check.
+  // Portfolio Summary rows carry the dollar figure of the "Market Value ($CAD)" column plus a "% of Market Value" column (57.84, 21.38 ...): only $-signed
+  // amounts with cents count, so percentages and fragments like "$55" can never become a subtotal. With several $ columns the header picks Market Value.
+  const DOLLAR = /\(?-?\s*\$\s*-?\d[\d,]*\.\d{2}\)?/g, dollarsIn = l => (String(l).match(DOLLAR) || []).map(m => { const v = parseNum(m.replace(/\s/g, "")); return v; }).filter(v => v !== null);
+  const sumLines = sec.summary.length ? sec.summary : lines, hdr = sumLines.find(l => /market value/i.test(l) && !/\$\d/.test(l));
+  let mvCol = -1;
+  if (hdr) { const cols = hdr.split(/\s{3,}/).map(c => c.trim()).filter(Boolean).filter(c => !/^%|% of/i.test(c)); const k = cols.findIndex(c => /market value/i.test(c)); mvCol = k > 0 && !/market|book|cost|value/i.test(cols[0]) ? k - 1 : k; }
+  const amountAfter = (arr, rx) => {
+    const i = arr.findIndex(l => rx.test(l)); if (i < 0) return null;
+    for (const l of [arr[i], arr[i + 1]]) { const m = l ? dollarsIn(l) : []; if (m.length) return m.length > 1 && mvCol >= 0 && mvCol < m.length ? m[mvCol] : m[m.length > 1 ? m.length - 1 : 0]; }
+    return null;
+  };
+  const sumAll = sumLines;
+  const stated = { total: amountAfter(sumAll, /^total portfolio\b|total portfolio market value/i), cash: amountAfter(sumAll, /^cash\b(?!.*balance)/i),
+    cdn: amountAfter(sumAll, /^canadian equities/i), us: amountAfter(sumAll, /^(u\.?s\.?)\s+equities/i), opt: amountAfter(sumAll, /^(u\.?s\.?\s+)?options\b/i) };
   let cashCad = null, cashUsd = null, lastCur = null, colOrder = null, cashCombined = null;
   for (const l of (sec.cash.length ? sec.cash : lines)) {
     const c = l.match(/\b(CAD|USD)\b/g), amts = moneyIn(l);
@@ -1570,7 +1583,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
   const st = { file: fileName, name: (owner ? owner + " " : "") + (nameLine ? nameLine.replace(/\s+/g, " ").trim() : lowType === "CPORT" ? "Corporate investing account" : `${lowType} account`), number, type: lowType, guessed: !type,
     period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
-    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
+    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, opt: r.opt, mv: r.mv, book: r.book })), warnings };
   return st;
 }
 const stmtRate = (st, cur, dfx) => cur === "USD" ? (st.fx || dfx) : 1;
@@ -2890,7 +2903,12 @@ function stmtChecks(st, fx) {      // statement summary figures vs what was pars
     out.push({ key, diff: String(d), msg: `${label}: the statement's Portfolio Summary says ${fmt$(stated)}; ${parsedTxt} ${fmt$(parsed)} (${d < 0 ? "parsed is " + fmt$(-d) + " lower: a row may be missing or skipped" : "parsed is " + fmt$(d) + " higher"}).` });
   };
   chk("cdn", "Canadian Equities and Alternatives (summary subtotal, CAD)", S.cdn, sumCur("CAD"), `the ${cnt("CAD")} parsed CAD holdings add up to`);
-  chk("us", "US Equities and Alternatives (summary subtotal, in CAD)", S.us, sumCur("USD"), `the ${cnt("USD")} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
+  const optRows = st.rows.filter(r => r.opt), eqUsd = st.rows.filter(r => r.cur === "USD" && !r.opt).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0);
+  if (S.opt !== null && S.opt !== undefined && !optRows.length) chk("us", "US Equities and Alternatives + US Options (summary subtotals, in CAD)", S.us === null ? S.opt : S.us + S.opt, sumCur("USD"), `the ${cnt("USD")} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
+  else {
+    chk("us", "US Equities and Alternatives (summary subtotal, in CAD)", S.us, eqUsd, `the ${cnt("USD") - optRows.length} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
+    if (optRows.length) chk("opt", "US Options (summary subtotal, in CAD)", S.opt, optRows.reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), `the ${optRows.length} parsed option position(s) add up to`);
+  }
   chk("cash", "Cash (summary / combined closing cash balance, CAD)", S.cash, t.cash, `parsed CAD ${fmt$(num(st.cashCad))} + USD ${fmt$(num(st.cashUsd))} × ${st.fx || fx} come to`);
   if (st.mode !== "summary") chk("total", "Total Portfolio Market Value (summary total, CAD)", S.total, t.total, "parsed cash + holdings add up to");
   return out;
@@ -2923,7 +2941,7 @@ function stmtReviewHtml(fx) {       // editable review cards for structured stat
         <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Cash balance (CAD eq.)</div><div class="font-semibold">${fmt$(t.cash)}</div>
           <div class="text-xs text-slate-500 flex gap-1 items-center">CAD ${stIn(n, "cashCad", st.cashCad, "w-20 text-right", 'inputmode="decimal"')} USD ${stIn(n, "cashUsd", st.cashUsd, "w-16 text-right", 'inputmode="decimal"')}</div></div>
         <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Holdings (${st.rows.length}), CAD eq.</div><div class="font-semibold">${fmt$(t.hold)}</div>
-          ${st.stated.cdn !== null || st.stated.us !== null ? `<div class="text-xs text-slate-400">stmt: Cdn ${fmt$(st.stated.cdn || 0)} · US ${fmt$(st.stated.us || 0)}</div>` : ""}</div>
+          ${st.stated.cdn !== null || st.stated.us !== null ? `<div class="text-xs text-slate-400">stmt: Cdn ${fmt$(st.stated.cdn || 0)} · US ${fmt$(st.stated.us || 0)}${st.stated.opt !== null && st.stated.opt !== undefined ? ` · US options ${fmt$(st.stated.opt)}` : ""}</div>` : ""}</div>
         <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Summary total (used when “Summary total only”)</div>${stIn(n, "summaryTotal", st.summaryTotal ?? "", "w-28 text-right", 'inputmode="decimal"')}</div></div>
       ${summ ? `<p class="text-xs text-slate-500">Summary mode: the holdings table is ignored and the account is imported as one balance.</p>` : ""}
       <div class="overflow-auto ${summ ? "opacity-50" : ""}"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Ticker</th><th>Qty</th><th>Price</th><th>Cur</th><th>Market value (native)</th><th>Market value (CAD)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
