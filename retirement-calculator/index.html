@@ -78,7 +78,31 @@
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
     <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
       Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
-    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
+    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button>
+      <span class="mx-1 border-l border-slate-300"></span>
+      <button id="gdSave" type="button" class="btn text-xs">Save to Drive</button>
+      <select id="gdFmt" class="!w-auto text-xs" aria-label="Drive save format"><option value="json">JSON snapshot</option><option value="sheet">Google Sheet (schedule)</option><option value="both">JSON + Google Sheet</option></select>
+      <button id="gdLoad" type="button" class="btn text-xs">Load from Drive</button>
+      <details id="gdSet" class="relative"><summary class="btn text-xs cursor-pointer select-none">Google Drive Settings</summary>
+        <div class="absolute z-30 mt-1 w-[22rem] max-w-[90vw] bg-white border border-slate-300 rounded-lg shadow-lg p-3 space-y-2 text-xs text-slate-700">
+          <label for="gdClient" class="font-semibold">OAuth Client ID</label>
+          <input id="gdClient" type="text" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com" class="!text-left">
+          <div class="flex gap-2"><button id="gdClientSave" type="button" class="btn text-xs">Save Client ID</button><button id="gdClientClear" type="button" class="btn text-xs">Clear</button></div>
+          <ol class="list-decimal pl-4 space-y-0.5">
+            <li>Google Cloud Console: create a project and enable the <b>Google Drive API</b>.</li>
+            <li>Configure the OAuth consent screen (External, add yourself as a test user).</li>
+            <li>Credentials: create an <b>OAuth client ID</b>, type <b>Web application</b>.</li>
+            <li>Authorized JavaScript origin: <code>https://wdlexan.github.io</code> (add <code>http://localhost:8000</code> to test locally).</li>
+            <li>Scope used: <code>https://www.googleapis.com/auth/drive.file</code> (only files this app creates).</li>
+            <li>Paste the Client ID above. It stays in this browser (localStorage); the access token is kept in memory only.</li>
+          </ol>
+          <p class="text-slate-500">Saved plans contain your balances. Files go to your own Drive only; nothing is sent to any other server.</p>
+        </div></details>
+    </div>
+    <div id="gdToast" class="fixed bottom-4 right-4 z-40 max-w-sm hidden bg-slate-800 text-white text-sm rounded-lg shadow-lg px-3 py-2" role="status" aria-live="polite"></div>
+    <div id="gdPick" class="fixed inset-0 z-40 hidden bg-black/30"><div class="flex justify-center pt-24"><div class="bg-white rounded-xl shadow-xl w-[28rem] max-w-[92vw] p-4 space-y-2">
+      <div class="flex items-center justify-between"><h2 class="font-semibold text-slate-800">Load a plan from Google Drive</h2><button id="gdPickClose" type="button" class="btn text-xs">Close</button></div>
+      <ul id="gdList" class="divide-y border rounded-lg max-h-72 overflow-auto text-sm"></ul></div></div></div>
   </header>
 
   <div id="nwStrip" class="bg-white rounded-xl shadow-sm border-l-4 border-[#1f3864] px-3 py-2 mb-3"><div id="persNW" class="text-sm num"></div></div>
@@ -1353,6 +1377,92 @@ function sugSet(vals, saveOld) {
   syncCards(); render(); sugRun();
 }
 $("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
+// ---------- Google Drive save / load (Google Identity Services + Drive v3, no backend) ----------
+// OAuth Client ID is pasted by the user and kept in localStorage; the access token lives in memory only. Scope drive.file = only files this app creates.
+const GD_SCOPE = "https://www.googleapis.com/auth/drive.file", GD_CLIENT_KEY = "bcRetirementCalc.gdClientId.v1";
+let gdTok = null, gdExp = 0, gdClient = null, gdClientFor = "", gdToastTimer = null;
+const gdId = () => { try { return (localStorage.getItem(GD_CLIENT_KEY) || "").trim(); } catch { return ""; } };
+function gdToast(html, sticky) {
+  const t = $("gdToast"); t.innerHTML = html; t.classList.remove("hidden"); clearTimeout(gdToastTimer);
+  if (!sticky) gdToastTimer = setTimeout(() => t.classList.add("hidden"), 12000);
+}
+(function loadGis() { const sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true; sc.defer = true; document.head.appendChild(sc); })();
+$("gdClient").value = gdId();
+$("gdClientSave").addEventListener("click", () => { try { localStorage.setItem(GD_CLIENT_KEY, $("gdClient").value.trim()); } catch { /* blocked */ } gdTok = null; gdClient = null; gdToast("Client ID saved in this browser."); });
+$("gdClientClear").addEventListener("click", () => { try { localStorage.removeItem(GD_CLIENT_KEY); } catch { /* blocked */ } $("gdClient").value = ""; gdTok = null; gdClient = null; gdToast("Client ID cleared."); });
+function gdToken() {     // resolves an access token, prompting Google sign-in in a popup only when needed
+  return new Promise((resolve, reject) => {
+    const id = gdId();
+    if (!id) { $("gdSet").open = true; return reject(new Error("Paste your Google OAuth Client ID in Google Drive Settings first.")); }
+    if (gdTok && Date.now() < gdExp - 60000) return resolve(gdTok);
+    if (!(window.google && google.accounts && google.accounts.oauth2)) return reject(new Error("Google sign-in script has not loaded (offline or blocked). Try again in a moment."));
+    if (!gdClient || gdClientFor !== id) {
+      gdClientFor = id;
+      gdClient = google.accounts.oauth2.initTokenClient({ client_id: id, scope: GD_SCOPE, callback: () => {} });
+    }
+    gdClient.callback = resp => {
+      if (resp.error) return reject(new Error(resp.error_description || resp.error));
+      gdTok = resp.access_token; gdExp = Date.now() + (+resp.expires_in || 3600) * 1000; resolve(gdTok);
+    };
+    gdClient.error_callback = e => reject(new Error(e && e.type === "popup_closed" ? "Sign-in window was closed." : (e && e.message) || "Google sign-in failed."));
+    gdClient.requestAccessToken({ prompt: "" });
+  });
+}
+async function gdFetch(url, opt, tok) {
+  const res = await fetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: "Bearer " + tok }, opt && opt.headers) }));
+  if (res.status === 401) gdTok = null;
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error.message || m; } catch { /* not json */ } throw new Error(`Drive ${res.status}: ${m}`); }
+  return res;
+}
+function gdUpload(name, mimeType, bodyMime, body, tok) {   // multipart: JSON metadata part + media part
+  const bnd = "bcrc" + Math.random().toString(36).slice(2);
+  const payload = `--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType })}\r\n--${bnd}\r\nContent-Type: ${bodyMime}\r\n\r\n${body}\r\n--${bnd}--`;
+  return gdFetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${bnd}` }, body: payload }, tok).then(r => r.json());
+}
+const gdStamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
+function gdSnapshot() {
+  const S = stratIdx(), rows = last ? last.rows[S - 1] : [], sm = last ? last.sums[S - 1] : null;
+  const flat = r => { const o = {}; for (const k in r) { const v = r[k]; if (v === null || ["number", "string", "boolean"].includes(typeof v)) o[k] = v; else if (k === "end" && v && typeof v === "object") o.end = Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "number")); } return o; };
+  return { app: "bc-retirement-calculator", version: 1, savedAt: new Date().toISOString(), displayMode: state.DisplayMode, strategy: state.Strategy,
+    inputs: JSON.parse(JSON.stringify(state)), summary: sm, schedule: rows.map(flat) };
+}
+$("gdSave").addEventListener("click", async () => {
+  const fmt = $("gdFmt").value, stamp = gdStamp();
+  try {
+    gdToast("Saving to Google Drive...", true);
+    const tok = await gdToken(), links = [];
+    if (fmt !== "sheet") { const f = await gdUpload(`retirement-plan-${stamp}.json`, "application/json", "application/json; charset=UTF-8", JSON.stringify(gdSnapshot()), tok); links.push(["JSON plan", f.id]); }
+    if (fmt !== "json") { const f = await gdUpload(`retirement-schedule-${stamp}`, "application/vnd.google-apps.spreadsheet", "text/csv; charset=UTF-8", schedCsv(), tok); links.push(["Google Sheet", f.id]); }
+    gdToast("Saved: " + links.map(([l, id]) => `<a class="underline text-sky-300" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(id)}/view">${l}</a>`).join(" · "));
+  } catch (err) { gdToast("Drive save failed: " + esc(err.message)); }
+});
+function gdRestore(snap) {
+  const inp = JSON.parse(JSON.stringify(snap.inputs)), keepOT = state.OneTime;
+  Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();
+  cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
+}
+$("gdLoad").addEventListener("click", async () => {
+  const list = $("gdList"); list.innerHTML = `<li class="px-3 py-2 text-xs text-slate-500">Loading...</li>`; $("gdPick").classList.remove("hidden");
+  try {
+    const tok = await gdToken();
+    const q = new URLSearchParams({ q: "trashed=false", orderBy: "modifiedTime desc", fields: "files(id,name,modifiedTime,mimeType)", pageSize: "50" });
+    const files = (await (await gdFetch("https://www.googleapis.com/drive/v3/files?" + q, {}, tok)).json()).files || [];
+    list.innerHTML = files.length ? files.map(f => f.mimeType === "application/json"
+      ? `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate" title="${esc(f.name)}"><b>${esc(f.name)}</b><br><span class="text-xs text-slate-500">${esc(new Date(f.modifiedTime).toLocaleString())}</span></span><button type="button" class="btn text-xs" data-gdid="${esc(f.id)}">Restore</button></li>`
+      : `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate text-slate-500" title="${esc(f.name)}">${esc(f.name)}<br><span class="text-xs">${esc(f.mimeType.includes("spreadsheet") ? "Google Sheet (open only)" : f.mimeType)}</span></span><a class="btn text-xs" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view">Open</a></li>`).join("")
+      : `<li class="px-3 py-2 text-xs text-slate-500">No files created by this app yet.</li>`;
+  } catch (err) { list.innerHTML = `<li class="px-3 py-2 text-xs text-red-700">${esc(err.message)}</li>`; }
+});
+$("gdList").addEventListener("click", async e => {
+  const id = e.target.dataset && e.target.dataset.gdid; if (!id) return;
+  try {
+    const tok = await gdToken(), snap = await (await gdFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {}, tok)).json();
+    if (!snap || snap.app !== "bc-retirement-calculator" || !snap.inputs) throw new Error("That file is not a saved calculator plan.");
+    gdRestore(snap); $("gdPick").classList.add("hidden"); gdToast("Plan restored from Drive.");
+  } catch (err) { gdToast("Drive load failed: " + esc(err.message)); }
+});
+$("gdPickClose").addEventListener("click", () => $("gdPick").classList.add("hidden"));
 // ---------- Levers <-> state ----------
 const stratIdx = () => STRATEGIES.indexOf(state.Strategy) + 1;
 function pushStateToControls() {
