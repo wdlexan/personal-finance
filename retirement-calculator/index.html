@@ -32,6 +32,10 @@
   table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
+  table.sched tbody tr[data-y] { cursor: pointer; }
+  table.sched tbody tr[data-y] td:first-child::before { content: "\25B8  "; color: #1f3864; }
+  table.sched tbody tr[data-y].open td:first-child::before { content: "\25BE  "; }
+  table.sched tr.insp td { background: #f8fafc !important; white-space: normal; text-align: left; font-size: 12px; }
   table.sched .colx { background: transparent; border: 0; color: #cbd5e1; font-weight: 700; cursor: pointer; padding: 0 2px; margin-left: 2px; line-height: 1; } table.sched .colx:hover { color: #fff; }
   .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
   table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
@@ -311,6 +315,7 @@
               <div class="grid grid-cols-3 gap-2"><input id="sl_PSOrd" data-split="Corp_PSOrd" type="range" min="0" max="100" step="5" aria-label="Ordinary share %"><input id="sl_PSDiv" data-split="Corp_PSDiv" type="range" min="0" max="100" step="5" aria-label="Eligible dividend share %"><input id="sl_PSCG" data-split="Corp_PSCG" type="range" min="0" max="100" step="5" aria-label="Realized gains share %"></div></div>
             <div><label for="c_Corp_CDAFirst">Corporate draws</label><select id="c_Corp_CDAFirst" data-k="Corp_CDAFirst"><option value="1">CDA first, then taxable dividends</option><option value="0">Use the priority order as set</option></select></div>
           </div>
+          <div class="rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs text-slate-700" id="passPreviewBox"><div class="font-semibold mb-1">Live Year-1 Calculation Preview <span class="font-normal text-slate-500">(same math as the schedule; click a schedule row to inspect any year)</span></div><div id="passPreview"></div></div>
           <div class="rounded-lg border border-slate-200 p-2 space-y-1" id="connMod">
             <div class="font-semibold text-xs text-slate-800">Inter-Corporate Connected Dividend</div>
             <div class="cgrid">
@@ -906,6 +911,12 @@ function runProjection(inp, S, noCompare) {
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt, connDiv,
+      pm: { co: b.co, pOn, pIntR: I.Corp_PInt, pDivR: I.Corp_PDiv, pCgR: I.Corp_PCG, portOrd: pOn * b.co * I.Corp_PInt, portDiv: pOn * b.co * I.Corp_PDiv, portCg: pOn * b.co * I.Corp_PCG,
+        crent, cShield, rentNet: crent - cShield, slAmt, shO, shD, shG, slOrdGross: slAmt * shO, slOrd, slDiv: slAmt * shD, slCg: slAmt * shG, noProp: I.Corp_PassNoProp > 0 ? 1 : 0,
+        otcg: I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0, pInc, pCg, pDv, propGainTaxable: cGtax / TAX.Corp_Pass,
+        aaiiPrev: b.aaii, grindCut: TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr), sbdLim, aSm, aGen, aTI, aTax, extraTax: (Math.min(aTI, TAX.SBD_Limit) - aSm) * (TAX.GenR - TAX.SBR),
+        ordTax: pInc * TAX.Corp_Pass, cgTax: pCg * TAX.CG_Incl * TAX.Corp_Pass, dvTax: pDv * TAX.PartIV, pTax, pRdN, pRdE, pCda, rentTax: crent * TAX.Corp_Pass, rentRdN: (crent - cShield) * TAX.RDTOH_Add, propGainTax: cGtax, propCda: cCda,
+        refE, refN, refund, taxPaidDivs: dE + dN, rdnBal: Math.max(0, rdN0 - refN), rdeBal: Math.max(0, rdE0 - refE) },
       end: e,
     });
     b = e;
@@ -1400,6 +1411,44 @@ function sugSet(vals, saveOld) {
   syncCards(); render(); sugRun();
 }
 $("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
+// ---------- Passive income & tax math (year inspector + live preview) ----------
+const inspOpen = new Set();
+function passMath(r) {
+  const m = r.pm, $$ = v => fmt$(v), pc = (v, d = 3) => (v * 100).toFixed(d).replace(/\.?0+$/, "") + "%", row = (l, v, note = "", cls = "") => `<tr class="${cls}"><td class="!text-left">${l}</td><td>${$$(v)}</td><td class="!text-left text-slate-500">${note}</td></tr>`;
+  const overlap = [m.slAmt > 0 && (m.portOrd + m.portDiv + m.portCg > 0) ? "the standalone amount and the portfolio yields both apply" : "", m.slAmt > 0 && m.crent > 0 ? (m.noProp ? "the standalone amount's ordinary share is already reduced by corporate property rent" : "the standalone amount is ADDITIONAL to corporate property rent") : ""].filter(Boolean);
+  const T = (title, rows) => `<div class="mb-2"><div class="font-semibold text-slate-800">${title}</div><table class="w-full">${rows}</table></div>`;
+  const s1 = T("Step 1 · Passive income components (nominal $)",
+    row("Portfolio ordinary (interest / foreign dividends)", m.portOrd, `${$$(m.co)} opening balance x ${pc(m.pIntR)}${m.pOn ? "" : " (explicit passive model off: yields not applied)"}`) +
+    row("Portfolio eligible Canadian dividends", m.portDiv, `${$$(m.co)} x ${pc(m.pDivR)}`) + row("Portfolio realized capital gains (full amount)", m.portCg, `${$$(m.co)} x ${pc(m.pCgR)}`) +
+    row("Corporate real estate net rent", m.crent, `sum of corporate property cards, less ${$$(m.cShield)} sheltered by deductible HELOC interest = ${$$(m.rentNet)} taxable passive`) +
+    row("Standalone passive: ordinary", m.slOrd, `${$$(m.slOrdGross)} (${pc(m.shO, 1)} of ${$$(m.slAmt)})${m.noProp && m.rentNet > 0 ? ` less ${$$(m.rentNet)} property rent already counted` : ""}`) +
+    row("Standalone passive: eligible dividends", m.slDiv, `${pc(m.shD, 1)} of ${$$(m.slAmt)}`) + row("Standalone passive: realized gains", m.slCg, `${pc(m.shG, 1)} of ${$$(m.slAmt)}`) +
+    (m.otcg ? row("One-time realized corporate gain", m.otcg, "Corp_OTCG in this year") : "") + (m.propGainTaxable ? row("Corporate property sale gain (taxable half)", m.propGainTaxable, "taxed in the corporation, 50% inclusion") : "") +
+    row("Total pre-tax passive income (cash basis)", m.portOrd + m.portDiv + m.portCg + m.crent + m.slOrd + m.slDiv + m.slCg + m.otcg, overlap.length ? "<b class='text-amber-700'>Possible overlap: " + overlap.join("; ") + ".</b>" : "no overlapping sources detected", "border-t font-semibold"));
+  const s2 = T("Step 2 · Schedule 7 AAII and the SBD grind (this year's limit uses LAST year's AAII)",
+    row("AAII this year (feeds NEXT year)", r.aaii, `ordinary ${$$(m.portOrd + m.slOrd)} + rent ${$$(m.rentNet)} + dividends ${$$(m.portDiv + m.slDiv)} + 50% of gains ${$$(0.5 * (m.portCg + m.slCg + m.otcg) + m.propGainTaxable)}; excludes connected-corp dividends (${$$(r.connDiv || 0)}) and the untaxed 50% of gains`, "font-semibold") +
+    row("Prior-year AAII", m.aaiiPrev, `excess over $${TAX.AAII_Thr.toLocaleString("en-CA")}: ${$$(Math.max(0, m.aaiiPrev - TAX.AAII_Thr))}`) +
+    row("SBD limit reduction", m.grindCut, `$${TAX.AAII_Grind} x excess (SBD gone at AAII $${(TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind).toLocaleString("en-CA")})`) +
+    row("SBD limit this year", m.sbdLim, `$${TAX.SBD_Limit.toLocaleString("en-CA")} - ${$$(m.grindCut)}`, "font-semibold") +
+    row(`Active income ${$$(m.aTI)} at ${pc(TAX.SBR, 0)} SBD rate`, m.aSm * TAX.SBR, `${$$(m.aSm)} x ${pc(TAX.SBR, 0)}`) + row(`Active income at ${pc(TAX.GenR, 0)} general rate`, m.aGen * TAX.GenR, `${$$(m.aGen)} x ${pc(TAX.GenR, 0)}`) +
+    row("Active income tax", m.aTax, "", "border-t") + row("Extra tax caused by the grind", m.extraTax, `${$$(Math.min(m.aTI, TAX.SBD_Limit) - m.aSm)} moved from ${pc(TAX.SBR, 0)} to ${pc(TAX.GenR, 0)}`, m.extraTax > 0.5 ? "text-red-600" : ""));
+  const s3 = T("Step 3 · Passive tax, RDTOH and CDA",
+    row(`Ordinary passive tax (${pc(TAX.Corp_Pass, 2)})`, m.ordTax, `${$$(m.pInc)} x ${pc(TAX.Corp_Pass, 2)}; ${pc(TAX.RDTOH_Add, 2)} to NERDTOH = ${$$(m.pInc * TAX.RDTOH_Add)}`) +
+    row(`Eligible dividends Part IV tax (${pc(TAX.PartIV, 2)})`, m.dvTax, `${$$(m.pDv)} x ${pc(TAX.PartIV, 2)}; 100% to ERDTOH = ${$$(m.pRdE)}`) +
+    row(`Capital gains tax (${pc(TAX.CG_Incl * TAX.Corp_Pass, 3)})`, m.cgTax, `${$$(m.pCg)} x 50% x ${pc(TAX.Corp_Pass, 2)}; ${pc(TAX.CG_Incl * TAX.RDTOH_Add, 3)} to NERDTOH = ${$$(m.pCg * TAX.CG_Incl * TAX.RDTOH_Add)}; untaxed 50% to CDA = ${$$(m.pCda)}`) +
+    row("Tax on property rent / property gains (from the property cards)", m.rentTax + m.propGainTax, `rent ${$$(m.crent)} x ${pc(TAX.Corp_Pass, 2)}; NERDTOH +${$$(m.rentRdN)}; property-gain CDA +${$$(m.propCda)}`) +
+    row("Gross corporate passive tax", m.pTax + m.rentTax + m.propGainTax, "", "border-t") +
+    row("Less RDTOH refund on taxable dividends paid", -m.refund, `dividends paid ${$$(m.taxPaidDivs)}; refunds ${pc(TAX.RDTOH_Refund, 2)}: ERDTOH ${$$(m.refE)}, NERDTOH ${$$(m.refN)}`) +
+    row("Net corporate passive tax", m.pTax + m.rentTax + m.propGainTax - m.refund, `closing NERDTOH ${$$(m.rdnBal)} · ERDTOH ${$$(m.rdeBal)} · CDA ${$$(r.cdaBal)}`, "border-t font-semibold"));
+  return `<div class="grid md:grid-cols-3 gap-4 p-2"><div>${s1}</div><div>${s2}</div><div>${s3}</div></div>`;
+}
+document.addEventListener("click", e => {
+  const tr = e.target.closest && e.target.closest("#tbody tr[data-y]"); if (!tr || !last) return;
+  const y = +tr.dataset.y, row = last.rows[stratIdx() - 1].find(x => x.year === y); if (!row) return;
+  if (inspOpen.has(y)) { inspOpen.delete(y); tr.classList.remove("open"); const nx = tr.nextElementSibling; if (nx && nx.classList.contains("insp")) nx.parentNode.removeChild(nx); }
+  else { inspOpen.add(y); tr.classList.add("open"); tr.insertAdjacentHTML("afterend", `<tr class="insp"><td colspan="${tr.children.length}">${passMath(row)}</td></tr>`); }
+  publishSchedule();
+});
 // ---------- Corporate passive-income audit: double-count warning + AAII breakdown vs. the SBD grind ----------
 function passAudit(rows) {
   const w = $("passWarn"), box = $("aaiiTbl"); if (!w || !box) return;
@@ -1587,6 +1636,7 @@ function render() {
   last = all;
   holdingTotals();   // corporate tax engine table and TOSI card read the fresh projection
   passAudit(all.rows[S - 1]);
+  if ($("passPreview")) $("passPreview").innerHTML = passMath(all.rows[S - 1][0]);
   const rows = all.rows[S - 1], sm = all.sums[S - 1];
   const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
   const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
@@ -1739,10 +1789,10 @@ function render() {
   };
   const stk = k => k === 0 ? ' stk" style="left:0;min-width:44px' : k === 1 ? ' stk" style="left:44px;min-width:36px' : "";
   $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}" title="${esc(TIPS[c[0]] || "")}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
-  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h], k) => {
+  $("tbody").innerHTML = rows.map(r => `<tr data-y="${r.year}" title="Click to inspect the corporate passive-income math for ${r.year}" class="${r.depleted ? "depleted" : ""}${inspOpen.has(r.year) ? " open" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
-  }).join("") + "</tr>").join("");
+  }).join("") + "</tr>" + (inspOpen.has(r.year) ? `<tr class="insp"><td colspan="${cols.length}">${passMath(r)}</td></tr>` : "")).join("");
   const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && schedView.cols[n]).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
     Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("") +
