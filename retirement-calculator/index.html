@@ -87,6 +87,9 @@
       <button id="gdSave" type="button" class="btn text-xs">Save to Drive</button>
       <select id="gdFmt" class="!w-auto text-xs" aria-label="Drive save format"><option value="json">JSON snapshot</option><option value="sheet">Google Sheet (schedule)</option><option value="both">JSON + Google Sheet</option></select>
       <button id="gdLoad" type="button" class="btn text-xs">Load from Drive</button>
+      <span class="mx-1 border-l border-slate-300"></span>
+      <button id="zeroPass" type="button" class="btn text-xs" title="Set every corporate passive-income input to 0 and clear the saved annual-report grid">Zero Passive Income Inputs</button>
+      <button id="resetAll" type="button" class="btn text-xs" title="Clear saved state in this browser (keeps scenarios and your Google Client ID) and reload the defaults">Reset Defaults / Clear Saved State</button>
       <button id="gdSetBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Google Drive Settings</button>
     </div>
     <div id="gdSet" class="fixed inset-0 z-50 hidden bg-black/40" role="dialog" aria-modal="true" aria-labelledby="gdSetTitle"><div class="flex justify-center pt-16 px-2"><div class="bg-white rounded-xl shadow-xl w-[30rem] max-w-full max-h-[85vh] overflow-auto p-4 space-y-2 text-xs text-slate-700">
@@ -317,6 +320,7 @@
               <div class="grid grid-cols-3 gap-2"><input id="sl_PSOrd" data-split="Corp_PSOrd" type="range" min="0" max="100" step="5" aria-label="Ordinary share %"><input id="sl_PSDiv" data-split="Corp_PSDiv" type="range" min="0" max="100" step="5" aria-label="Eligible dividend share %"><input id="sl_PSCG" data-split="Corp_PSCG" type="range" min="0" max="100" step="5" aria-label="Realized gains share %"></div></div>
             <div><label for="c_Corp_CDAFirst">Corporate draws</label><select id="c_Corp_CDAFirst" data-k="Corp_CDAFirst"><option value="1">CDA first, then taxable dividends</option><option value="0">Use the priority order as set</option></select></div>
           </div>
+          <div class="cgrid"><div class="col-span-2"><label for="c_Corp_AAII0">Opening prior-year AAII ($; reduces the FIRST projected year's SBD limit; 0 = none)</label><input id="c_Corp_AAII0" data-k="Corp_AAII0" type="number" min="0" step="1000"></div></div>
           <div class="rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs text-slate-700" id="passPreviewBox"><div class="font-semibold mb-1">Live Year-1 Calculation Preview <span class="font-normal text-slate-500">(same math as the schedule; click a schedule row to inspect any year)</span></div><div id="passPreview"></div></div>
           <div class="rounded-lg border border-slate-200 p-2 space-y-1" id="connMod">
             <div class="font-semibold text-xs text-slate-800">Inter-Corporate Connected Dividend</div>
@@ -1415,7 +1419,7 @@ function sugSet(vals, saveOld) {
 $("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
 // ---------- Passive income & tax math (year inspector + live preview) ----------
 const inspOpen = new Set();
-function passMath(r) {
+function passMath(r, prev) {
   const m = r.pm, $$ = v => fmt$(v), pc = (v, d = 3) => (v * 100).toFixed(d).replace(/\.?0+$/, "") + "%", row = (l, v, note = "", cls = "") => `<tr class="${cls}"><td class="!text-left">${l}</td><td>${$$(v)}</td><td class="!text-left text-slate-500">${note}</td></tr>`;
   const overlap = [m.slAmt > 0 && (m.portOrd + m.portDiv + m.portCg > 0) ? "the standalone amount and the portfolio yields both apply" : "", m.slAmt > 0 && m.crent > 0 ? (m.noProp ? "the standalone amount's ordinary share is already reduced by corporate property rent" : "the standalone amount is ADDITIONAL to corporate property rent") : ""].filter(Boolean);
   const T = (title, rows) => `<div class="mb-2"><div class="font-semibold text-slate-800">${title}</div><table class="w-full">${rows}</table></div>`;
@@ -1428,8 +1432,9 @@ function passMath(r) {
     (m.otcg ? row("One-time realized corporate gain", m.otcg, "Corp_OTCG in this year") : "") + (m.propGainTaxable ? row("Corporate property sale gain (taxable half)", m.propGainTaxable, "taxed in the corporation, 50% inclusion") : "") +
     row("Total pre-tax passive income (cash basis)", m.portOrd + m.portDiv + m.portCg + m.crent + m.slOrd + m.slDiv + m.slCg + m.otcg, overlap.length ? "<b class='text-amber-700'>Possible overlap: " + overlap.join("; ") + ".</b>" : "no overlapping sources detected", "border-t font-semibold"));
   const s2 = T("Step 2 · Schedule 7 AAII and the SBD grind (this year's limit uses LAST year's AAII)",
+    row("Inputs feeding this year's AAII", r.aaii, `Corporate inputs: balance x interest / dividend / gain yields (Explicit passive model ${m.pOn ? "on" : "off"}) · Corporate Real Estate cards: net rent · standalone passive slider · one-time gain · property sales. Not counted: connected-corp dividends, the untaxed half of gains, and active business income.`) +
     row("AAII this year (feeds NEXT year)", r.aaii, `ordinary ${$$(m.portOrd + m.slOrd)} + rent ${$$(m.rentNet)} + dividends ${$$(m.portDiv + m.slDiv)} + 50% of gains ${$$(0.5 * (m.portCg + m.slCg + m.otcg) + m.propGainTaxable)}; excludes connected-corp dividends (${$$(r.connDiv || 0)}) and the untaxed 50% of gains`, "font-semibold") +
-    row("Prior-year AAII", m.aaiiPrev, `excess over $${TAX.AAII_Thr.toLocaleString("en-CA")}: ${$$(Math.max(0, m.aaiiPrev - TAX.AAII_Thr))}`) +
+    row("Prior-year AAII", m.aaiiPrev, `excess over $${TAX.AAII_Thr.toLocaleString("en-CA")}: ${$$(Math.max(0, m.aaiiPrev - TAX.AAII_Thr))}. Source: ${prev ? `${prev.year} AAII = portfolio yields ${$$(prev.aaiiPort)} + corporate rent ${$$(prev.aaiiRent)} + standalone / one-time ${$$(prev.aaiiOther)} + property-sale gains ${$$(prev.aaiiGain)}` : `the "Opening prior-year AAII" input (${$$(m.aaiiPrev)})`}`) +
     row("SBD limit reduction", m.grindCut, `$${TAX.AAII_Grind} x excess (SBD gone at AAII $${(TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind).toLocaleString("en-CA")})`) +
     row("SBD limit this year", m.sbdLim, `$${TAX.SBD_Limit.toLocaleString("en-CA")} - ${$$(m.grindCut)}`, "font-semibold") +
     row(`Active income ${$$(m.aTI)} at ${pc(TAX.SBR, 0)} SBD rate`, m.aSm * TAX.SBR, `${$$(m.aSm)} x ${pc(TAX.SBR, 0)}`) + row(`Active income at ${pc(TAX.GenR, 0)} general rate`, m.aGen * TAX.GenR, `${$$(m.aGen)} x ${pc(TAX.GenR, 0)}`) +
@@ -1448,8 +1453,20 @@ document.addEventListener("click", e => {
   const tr = e.target.closest && e.target.closest("#tbody tr[data-y]"); if (!tr || !last) return;
   const y = +tr.dataset.y, row = last.rows[stratIdx() - 1].find(x => x.year === y); if (!row) return;
   if (inspOpen.has(y)) { inspOpen.delete(y); tr.classList.remove("open"); const nx = tr.nextElementSibling; if (nx && nx.classList.contains("insp")) nx.parentNode.removeChild(nx); }
-  else { inspOpen.add(y); tr.classList.add("open"); tr.insertAdjacentHTML("afterend", `<tr class="insp"><td colspan="${tr.children.length}">${passMath(row)}</td></tr>`); }
+  else { inspOpen.add(y); tr.classList.add("open"); tr.insertAdjacentHTML("afterend", `<tr class="insp"><td colspan="${tr.children.length}">${passMath(row, last.rows[stratIdx() - 1][last.rows[stratIdx() - 1].indexOf(row) - 1])}</td></tr>`); }
   publishSchedule();
+});
+// ---------- Reset actions: stale figures must never stick ----------
+$("zeroPass").addEventListener("click", () => {
+  for (const k of ["Corp_PassAmt", "Corp_PInt", "Corp_PDiv", "Corp_PCG", "Corp_PassOn", "Corp_AAII0", "Corp_OTCG", "Corp_OTCGYear", "Corp_ConnDiv"]) state[k] = 0;
+  (state.CProps || []).forEach(x => { x.net = 0; delete x.seed; delete x.imp; });
+  for (const e of ["w", "l"]) for (const k of ["int", "pdv", "cg"]) delete AR[e][k];
+  saveAR(); saveHoldings(); arRender(); renderHoldings(); syncCards(); render();
+});
+$("resetAll").addEventListener("click", () => {
+  if (!confirm("Clear everything saved in this browser for this calculator and reload the defaults?\n\nKept: your saved scenarios and your Google OAuth Client ID.\nCleared: property and account cards, one-time expenses, annual-report grid, schedule view, tab and card layout.\n\nSave to Drive first if you want a copy.")) return;
+  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  location.reload();
 });
 // ---------- Corporate passive-income audit: double-count warning + AAII breakdown vs. the SBD grind ----------
 function passAudit(rows) {
@@ -1803,7 +1820,7 @@ function render() {
   $("tbody").innerHTML = rows.map(r => `<tr data-y="${r.year}" title="Click to inspect the corporate passive-income math for ${r.year}" class="${r.depleted ? "depleted" : ""}${inspOpen.has(r.year) ? " open" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
-  }).join("") + "</tr>" + (inspOpen.has(r.year) ? `<tr class="insp"><td colspan="${cols.length}">${passMath(r)}</td></tr>` : "")).join("");
+  }).join("") + "</tr>" + (inspOpen.has(r.year) ? `<tr class="insp"><td colspan="${cols.length}">${passMath(r, rows[rows.indexOf(r) - 1])}</td></tr>` : "")).join("");
   const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && schedView.cols[n]).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
     Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("") +
