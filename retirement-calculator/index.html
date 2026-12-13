@@ -311,6 +311,15 @@
               <div class="grid grid-cols-3 gap-2"><input id="sl_PSOrd" data-split="Corp_PSOrd" type="range" min="0" max="100" step="5" aria-label="Ordinary share %"><input id="sl_PSDiv" data-split="Corp_PSDiv" type="range" min="0" max="100" step="5" aria-label="Eligible dividend share %"><input id="sl_PSCG" data-split="Corp_PSCG" type="range" min="0" max="100" step="5" aria-label="Realized gains share %"></div></div>
             <div><label for="c_Corp_CDAFirst">Corporate draws</label><select id="c_Corp_CDAFirst" data-k="Corp_CDAFirst"><option value="1">CDA first, then taxable dividends</option><option value="0">Use the priority order as set</option></select></div>
           </div>
+          <div class="rounded-lg border border-slate-200 p-2 space-y-1" id="connMod">
+            <div class="font-semibold text-xs text-slate-800">Inter-Corporate Connected Dividend</div>
+            <div class="cgrid">
+              <div class="col-span-2"><label for="c_Corp_ConnDiv">Dividend received from a connected corporation ($/yr, today's $)</label><input id="c_Corp_ConnDiv" data-k="Corp_ConnDiv" type="number" min="0" step="5000"></div>
+              <div><label for="c_Corp_ConnStart">Start age (0 = now)</label><input id="c_Corp_ConnStart" data-k="Corp_ConnStart" type="number" step="1"></div><div><label for="c_Corp_ConnEnd">End age (0 = to the horizon)</label><input id="c_Corp_ConnEnd" data-k="Corp_ConnEnd" type="number" step="1"></div>
+              <div><label for="c_Corp_ConnCPI">Inflation-indexed (CPI)</label><select id="c_Corp_ConnCPI" data-k="Corp_ConnCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div></div>
+            </div>
+            <p class="text-xs text-slate-500">Use for surplus earnings moved from a connected operating CCPC into this holding company that are <b>not</b> already in this plan's corporate revenue or balance. It is received tax-free (s.112 deduction) and adds to the corporate investable balance, but it is <b>excluded from AAII</b> (CRA Schedule 7) so it does not grind the SBD. The money's later investment return is still passive income as usual. Associated CCPCs <b>share one $500,000 SBD limit</b> and one group AAII grind ($50,000 start, nil at $150,000): enter the group's combined AAII above. Refundable Part IV tax (if the paying corporation gets a dividend refund) and the payer's own cash are not modelled; do not also enter the same money in corporate revenue.</p>
+          </div>
           <div id="aaiiBox" class="rounded-lg border border-slate-200 p-2 text-xs text-slate-700 space-y-1">
             <div class="font-semibold">Adjusted Aggregate Investment Income (AAII) breakdown</div>
             <div id="aaiiTbl" class="num"></div>
@@ -536,6 +545,7 @@ const DEFAULTS = {
   Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
   Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
   Corp_Fut: 0, Corp_FutStart: 0, Corp_FutEnd: 0, Corp_FutCPI: 1, Corp_SalStart: 0, Corp_SalEnd: 0, Corp_SalCPI: 1, Corp_SalCPP: 1,   // future corporate income (added to active revenue) and the salary window / indexing / CPP toggle
+  Corp_ConnDiv: 0, Corp_ConnStart: 0, Corp_ConnEnd: 0, Corp_ConnCPI: 1,   // connected-corporation dividend received by the corporation ($/yr today's $, age window, CPI): tax-free, adds to the corporate balance, never AAII
   Corp_PassAmt: 0, Corp_PassStart: 0, Corp_PassEnd: 0, Corp_PassCPI: 1, Corp_PassNoProp: 1, Corp_PSOrd: 1, Corp_PSDiv: 0, Corp_PSCG: 0, Corp_CDAFirst: 1,   // passive income module: $/yr (today's $), start/end age (0 = now / horizon), CPI-indexed, net out corporate property rent, split shares (ordinary / eligible dividends / realized gains), CDA ahead of taxable dividends
   Corp_AAII0: 0, Corp_GRIP: 0, Corp_ERDTOH: 0,               // opening prior-year AAII, GRIP and eligible RDTOH balances
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
@@ -743,7 +753,8 @@ function runProjection(inp, S, noCompare) {
     const cPassInc = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv + cGtax / TAX.Corp_Pass;   // passive income earned inside the corporation: interest/foreign/rent + taxable gains (portfolio and property sales) + Cdn dividends
     const aaii = cPassInc;   // AAII = 100% interest/foreign/rent + 50% of realized gains + Canadian dividends (feeds NEXT year's SBD grind)   // feeds NEXT year's SBD grind (explicit and rental passive income)
     const actNet = cRev - cOver - sal - payCpp - aTax;                  // cash retained in (or drawn from) the corporation by the active business
-    const coA = Math.max(0, b.co + cIn + actNet), cdaA = b.cda + cCda, rdA = b.rd + cRd;
+    const connDiv = (I.Corp_ConnDiv > 0 && age >= I.Corp_ConnStart && (I.Corp_ConnEnd <= 0 || age <= I.Corp_ConnEnd) ? 1 : 0) * I.Corp_ConnDiv * (I.Corp_ConnCPI > 0 ? f : 1);   // s.112 deduction: no tax, not AAII (Schedule 7 excludes connected-corporation dividends)
+    const coA = Math.max(0, b.co + cIn + actNet + connDiv), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
     const conv = age >= PR.convAge ? 1 : 0;
@@ -894,7 +905,7 @@ function runProjection(inp, S, noCompare) {
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
       cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
-      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt,
+      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt, connDiv,
       end: e,
     });
     b = e;
@@ -1400,9 +1411,10 @@ function passAudit(rows) {
   const col = (r, lab) => { const t = v => fmt$(v / D(r)); return `<tr class="border-t"><td>${lab}</td><td>${t(r.aaiiPort)}</td><td>${t(r.aaiiGain)}</td><td>${t(r.aaiiRent)}</td><td>${t(r.aaiiOther)}</td><td class="font-semibold">${t(r.aaii)}</td><td>${fmt$(r.sbdLim / D(r))}</td></tr>`; };
     const thr = TAX.AAII_Thr, end = TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind;
   const status = pk.aaii <= thr ? `${fmt$(thr - pk.aaii)} below the $${thr.toLocaleString("en-CA")} grind start` : pk.aaii >= end ? `at or above the $${end.toLocaleString("en-CA")} point where the SBD is eliminated` : `${fmt$(pk.aaii - thr)} over the grind start; ${fmt$(end - pk.aaii)} to the $${end.toLocaleString("en-CA")} elimination point`;
+  const cd = rows.reduce((t, x) => t + (x.connDiv || 0), 0);
   box.innerHTML = `<table class="w-full"><thead><tr class="text-left"><th></th><th>Portfolio yield (interest + dividends + taxable gains)</th><th>Property-sale and one-time gains</th><th>Corporate net rent</th><th>Other passive</th><th>Total AAII</th><th>Next-year SBD limit</th></tr></thead><tbody>${col(y1, "Year 1 (" + y1.year + ")")}${pk === y1 ? "" : col(pk, "Peak (" + pk.year + ")")}</tbody></table>
     <div class="h-2 rounded bg-slate-200 overflow-hidden mt-1" role="img" aria-label="AAII versus the SBD grind start"><div style="width:${Math.min(100, pk.aaii / end * 100)}%" class="h-2 ${pk.aaii > thr ? "bg-amber-500" : "bg-emerald-600"}"></div></div>
-    <p>Peak AAII is ${status}. AAII excludes dividends from connected corporations (this model has none) and counts only 50% of realized gains. A year's AAII reduces the NEXT year's $500,000 SBD limit by $5 per $1 above $50,000. All figures are nominal dollars (the SBD limits are not indexed).${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > 0 && num(state.Corp_PassOn) <= 0 && num(state.Corp_PassAmt) <= 0 ? " Note: the portfolio yields you entered are ignored until the Explicit passive tax model is switched on." : ""}</p>`;
+    <p>Peak AAII is ${status}. AAII excludes dividends from connected corporations${cd > 0 ? ` (${fmt$(rows[0].connDiv)} received in Year 1, ${fmt$(cd)} over the horizon, excluded)` : " (enter them in the Inter-Corporate Connected Dividend box)"} and counts only 50% of realized gains. A year's AAII reduces the NEXT year's $500,000 SBD limit by $5 per $1 above $50,000. All figures are nominal dollars (the SBD limits are not indexed).${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > 0 && num(state.Corp_PassOn) <= 0 && num(state.Corp_PassAmt) <= 0 ? " Note: the portfolio yields you entered are ignored until the Explicit passive tax model is switched on." : ""}</p>`;
 }
 // ---------- Google Drive save / load (Google Identity Services + Drive v3, no backend) ----------
 // OAuth Client ID is pasted by the user and kept in localStorage; the access token lives in memory only. Scope drive.file = only files this app creates.
@@ -1678,7 +1690,7 @@ function render() {
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
     ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
-    ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
+    ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["Connected dividend received (not AAII)", r => d(r, r.connDiv)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
     ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
     ["Estate Tax (No WL)", r => db(r, r.etNoWl)], ["Estate Tax (With WL)", r => db(r, r.etWl)], ["Estate Tax Saved", r => db(r, r.etSaved)],
@@ -1690,7 +1702,7 @@ function render() {
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   schedCsv = () => WLE.toScheduleCsv(rows, cols.map(([label, fn]) => ({ label, value: fn })));   // every column, whatever is collapsed
-  const GRP = { corp: ["Corp revenue", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
+  const GRP = { corp: ["Corp revenue", "Connected dividend received (not AAII)", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
