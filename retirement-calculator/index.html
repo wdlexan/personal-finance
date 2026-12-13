@@ -259,8 +259,14 @@
             <div class="col-span-2"><label for="sl_Sal">Annual personal salary, T4 ($/yr, today's $): <b id="v_Sal"></b></label><div class="flex items-center gap-2"><input id="sl_Sal" data-k="Corp_Sal" type="range" min="0" max="300000" step="2500" class="flex-1"><input id="n_Sal" data-k="Corp_Sal" type="number" min="0" max="300000" step="2500" class="!w-28"></div></div>
             <div><label for="n_SalStart">Salary start age (0 = now)</label><input id="n_SalStart" data-k="Corp_SalStart" type="number" step="1"></div><div><label for="n_SalEnd">Salary end age (0 = when work ends)</label><input id="n_SalEnd" data-k="Corp_SalEnd" type="number" step="1"></div>
             <div><label for="n_SalCPI">Inflation-indexed (CPI)</label><select id="n_SalCPI" data-k="Corp_SalCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div><label for="n_SalCPP">CPP / CPP2 on the salary</label><select id="n_SalCPP" data-k="Corp_SalCPP"><option value="1">Apply during salary years</option><option value="0">Do not apply</option></select></div>
+            <div><label for="c_Corp_Cap">Corporate dividend cap ($/yr, today's $; 0 = none)</label><input id="c_Corp_Cap" data-k="Corp_Cap" type="number" min="0" step="5000"></div><div></div>
           </div>
           <p class="text-xs text-slate-500">Each year in the salary window, the salary and the employer CPP/CPP2 are deducted from corporate active income (never below $0), the salary is taxed in your personal T1 (with the OAS clawback test) and earns RRSP room (18%, up to the annual limit) that can be used the following year. Active income up to the remaining SBD limit (after the passive-income grind) is taxed at 11%, the rest at 27%, and the after-tax amount stays in the corporation as retained earnings. If the salary is larger than the income, the shortfall comes out of corporate savings. The Salary slider is the same input as "Owner salary T4" above.</p>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-2" id="sugBox">
+            <div class="flex flex-wrap items-center gap-2"><button id="sugRun" type="button" class="btn text-xs">Suggest Optimal Salary / Dividend Mix</button>
+              <label for="sugRoom" class="!mb-0 text-xs">RRSP room goal ($ total, optional)</label><input id="sugRoom" type="number" min="0" step="10000" value="0" class="!w-28"></div>
+            <div id="sugOut" class="text-xs text-slate-700" aria-live="polite"></div>
+          </div>
         </div>
         <div class="border-t pt-2 space-y-1" id="passMod">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income (adjustable)</h3>
@@ -1301,6 +1307,52 @@ function syncAdvanced() {
   }
   syncCards();
 }
+// ---------- Salary / dividend mix optimizer ----------
+// Sweeps T4 salary tiers x salary end age x corporate dividend cap x CDA-first, each through runProjection (selected strategy).
+// Objective: lowest cumulative personal + corporate tax + OAS clawback. Rejected: candidates that add cash-flow shortfall, deplete earlier,
+// lose more than 1% of the after-tax estate, or miss the optional RRSP-room goal. Assumes today's strategy; not tax advice.
+const SUG_KEYS = ["Corp_Sal", "Corp_SalStart", "Corp_SalEnd", "Corp_Cap", "Corp_CDAFirst"];
+let sugPrev = null, sugBest = null;
+function sugEval(cand, S, roomGoal) {
+  const rows = runProjection(Object.assign({}, state, cand), S);
+  const sm = summarize(rows, rows);
+  return { cand, sm, tax: rows.reduce((t, r) => t + (r.tax + r.corpTax) / r.df, 0), short: sm.shortfall,
+    room: rows.reduce((t, r) => t + (r.rrspNew || 0), 0), minSbd: Math.min(...rows.filter(r => r.aTI > 0).map(r => r.sbdLim / r.df), Infinity),
+    ok: true, roomGoal };
+}
+function sugRun() {
+  const S = stratIdx(), roomGoal = Math.max(0, num($("sugRoom").value));
+  const sals = [...new Set([0, 30000, TAX.YMPE, 110000, 150000, Math.round(TAX.RRSP_Max / TAX.RRSP_Pct), num(state.Corp_Sal)])].sort((x, y) => x - y);
+  const ends = [...new Set([num(state.Corp_SalEnd), num(state.RetAge)])], caps = [...new Set([num(state.Corp_Cap), 0, 60000, 100000])];
+  const cdas = [...new Set([num(state.Corp_CDAFirst, 1), 1, 0])];
+  const base = sugEval(Object.fromEntries(SUG_KEYS.map(k => [k, state[k]])), S, roomGoal);
+  let best = null, n = 0, cheap = null;   // cheap: lowest-tax mix rejected only for lowering the estate
+  for (const sal of sals) for (const end of sal > 0 ? ends : [num(state.Corp_SalEnd)]) for (const cap of caps) for (const cda of cdas) {
+    const r = sugEval({ Corp_Sal: sal, Corp_SalStart: num(state.Corp_SalStart), Corp_SalEnd: end, Corp_Cap: cap, Corp_CDAFirst: cda }, S, roomGoal); n++;
+    const okShort = r.short <= base.short + 0.01 * num(state.Spend), okDep = (r.sm.depletion ?? 999) >= (base.sm.depletion ?? 999);
+    const okEst = r.sm.estateEnd >= base.sm.estateEnd * 0.99, okRoom = roomGoal <= 0 || r.room >= roomGoal;
+    if (okShort && okDep && okRoom && !okEst && (!cheap || r.tax < cheap.tax)) cheap = r;
+    if (!(okShort && okDep && okEst && okRoom)) continue;
+    if (!best || r.tax < best.tax - 1 || (Math.abs(r.tax - best.tax) <= 1 && r.sm.estateEnd > best.sm.estateEnd)) best = r;
+  }
+  sugBest = best || base;
+  const row = (l, x) => `<tr class="border-t"><td>${l}</td><td>${fmt$(x.cand.Corp_Sal)}</td><td>${x.cand.Corp_SalStart || "now"} to ${x.cand.Corp_SalEnd || "work end"}</td><td>${x.cand.Corp_Cap > 0 ? fmt$(x.cand.Corp_Cap) + "/yr cap" : "no cap"}, ${num(x.cand.Corp_CDAFirst, 1) > 0 ? "CDA first" : "dividends first"}</td><td>${fmt$(x.tax)}</td><td>${fmt$(x.sm.estateEnd)}</td></tr>`;
+  const save = base.tax - sugBest.tax, same = sugBest === base || (save < 1 && roomGoal <= 0);
+  $("sugOut").innerHTML = `<table class="w-full num"><thead><tr class="text-left"><th></th><th>T4 salary</th><th>Window (age)</th><th>Dividend / CDA</th><th>Cumulative tax + clawback</th><th>Net estate</th></tr></thead><tbody>${row("Current", base)}${same ? "" : row("Suggested", sugBest)}</tbody></table>
+    <p class="mt-1 ${same || save < 0 ? "" : "text-emerald-700 font-medium"}">${same ? "No tested mix beats your current settings under the constraints." + (cheap && cheap.tax < base.tax - 1 ? ` (A lower-tax mix exists, saving ${fmt$(base.tax - cheap.tax)}, but it cuts the net estate by ${fmt$(base.sm.estateEnd - cheap.sm.estateEnd)}: salary ${fmt$(cheap.cand.Corp_Sal)}, ${cheap.cand.Corp_Cap > 0 ? fmt$(cheap.cand.Corp_Cap) + " dividend cap" : "no dividend cap"}.)` : "") : `${save >= 0 ? "Estimated cumulative tax saving " + fmt$(save) : "Meeting the RRSP room goal costs " + fmt$(-save) + " more cumulative tax"}; net estate ${sugBest.sm.estateEnd - base.sm.estateEnd >= 0 ? "+" : ""}${fmt$(sugBest.sm.estateEnd - base.sm.estateEnd)}.`} ${n} combinations tested${roomGoal > 0 ? `; RRSP room built ${fmt$(sugBest.room)}` : ""}; ${Number.isFinite(sugBest.minSbd) ? `lowest SBD limit after the passive-income grind ${fmt$(sugBest.minSbd)}` : "no active income"}. Dollars follow the Real / Nominal toggle.</p>
+    <div class="flex gap-2 mt-1">${same ? "" : '<button id="sugApply" type="button" class="btn text-xs">Apply Suggested Mix</button>'}<button id="sugRevert" type="button" class="btn text-xs ${sugPrev ? "" : "hidden"}">Revert to previous</button></div>
+    <p class="text-slate-500 mt-1">An estimate from this model only. The best mix depends on your spending needs, RRSP / CPP preferences, TOSI and the corporation's facts: review with a CPA before acting.</p>`;
+  const ap = $("sugApply"); if (ap) ap.addEventListener("click", () => sugSet(sugBest.cand, true));
+  $("sugRevert").addEventListener("click", () => sugSet(sugPrev, false));
+}
+function sugSet(vals, saveOld) {
+  if (!vals) return;
+  if (saveOld) sugPrev = Object.fromEntries(SUG_KEYS.map(k => [k, state[k]]));
+  else sugPrev = null;
+  for (const k of SUG_KEYS) { state[k] = vals[k]; if (typeof arFromState === "function") arFromState(k); }
+  syncCards(); render(); sugRun();
+}
+$("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
 // ---------- Levers <-> state ----------
 const stratIdx = () => STRATEGIES.indexOf(state.Strategy) + 1;
 function pushStateToControls() {
