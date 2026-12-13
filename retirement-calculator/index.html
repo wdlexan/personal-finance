@@ -32,6 +32,10 @@
   table.sched td, table.sched th { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
   table.sched tr:nth-child(even) td { background: #f5f7fa; }
   table.sched tr.depleted td { background: #fdecec; }
+  table.sched tbody tr[data-y] { cursor: pointer; }
+  table.sched tbody tr[data-y] td:first-child::before { content: "\25B8  "; color: #1f3864; }
+  table.sched tbody tr[data-y].open td:first-child::before { content: "\25BE  "; }
+  table.sched tr.insp td { background: #f8fafc !important; white-space: normal; text-align: left; font-size: 12px; }
   table.sched .colx { background: transparent; border: 0; color: #cbd5e1; font-weight: 700; cursor: pointer; padding: 0 2px; margin-left: 2px; line-height: 1; } table.sched .colx:hover { color: #fff; }
   .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
   table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
@@ -78,7 +82,37 @@
     <h1 class="text-2xl font-bold text-[#1f3864]">British Columbia Retirement &amp; Estate Calculator</h1>
     <p class="text-sm text-slate-600">2026 federal + BC tax engine, CPP/OAS timing, RRIF minimums, RRSP meltdown, OAS clawback, corporate dividends, pension splitting and after-tax estate value.
       Same engine as <code>bc_retirement_calculator.xlsx</code>. Statements are read in your browser and never uploaded. Planning estimates only, not tax advice.</p>
-    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button></div>
+    <div class="mt-2 flex gap-2" id="allTools"><button id="expAll" type="button" class="btn text-xs">Expand All</button><button id="colAll" type="button" class="btn text-xs">Collapse All</button>
+      <span class="mx-1 border-l border-slate-300"></span>
+      <button id="gdSave" type="button" class="btn text-xs">Save to Drive</button>
+      <select id="gdFmt" class="!w-auto text-xs" aria-label="Drive save format"><option value="json">JSON snapshot</option><option value="sheet">Google Sheet (schedule)</option><option value="both">JSON + Google Sheet</option></select>
+      <button id="gdLoad" type="button" class="btn text-xs">Load from Drive</button>
+      <span class="mx-1 border-l border-slate-300"></span>
+      <button id="zeroPass" type="button" class="btn text-xs" title="Set every corporate passive-income input to 0 and clear the saved annual-report grid">Zero Passive Income Inputs</button>
+      <button id="newClient" type="button" class="btn text-xs" title="Wipe every client-specific number, card and saved state to start a blank client (keeps your Google Client ID)">New Client (Clear All)</button>
+      <button id="resetAll" type="button" class="btn text-xs" title="Clear saved state in this browser (keeps scenarios and your Google Client ID) and reload the defaults">Reset Defaults / Clear Saved State</button>
+      <button id="gdSetBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Google Drive Settings</button>
+    </div>
+    <div id="gdSet" class="fixed inset-0 z-50 hidden bg-black/40" role="dialog" aria-modal="true" aria-labelledby="gdSetTitle"><div class="flex justify-center pt-16 px-2"><div class="bg-white rounded-xl shadow-xl w-[30rem] max-w-full max-h-[85vh] overflow-auto p-4 space-y-2 text-xs text-slate-700">
+      <div class="flex items-center justify-between"><h2 id="gdSetTitle" class="font-semibold text-slate-800 text-sm">Google Drive Settings</h2><button id="gdSetClose" type="button" class="btn text-xs">Close</button></div>
+      <label for="gdClient" class="font-semibold">Google OAuth Client ID</label>
+          <input id="gdClient" type="text" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com" class="!text-left">
+          <div class="flex gap-2"><button id="gdClientSave" type="button" class="btn text-xs">Save Client ID</button><button id="gdClientClear" type="button" class="btn text-xs">Clear</button></div>
+          <ol class="list-decimal pl-4 space-y-0.5">
+            <li>Google Cloud Console: create a project and enable the <b>Google Drive API</b>.</li>
+            <li>Configure the OAuth consent screen (External, add yourself as a test user).</li>
+            <li>Credentials: create an <b>OAuth client ID</b>, type <b>Web application</b>.</li>
+            <li>Authorized JavaScript origin: <code>https://wdlexan.github.io</code> (add <code>http://localhost:8000</code> to test locally).</li>
+            <li>Scope used: <code>https://www.googleapis.com/auth/drive.file</code> (only files this app creates).</li>
+            <li>Paste the Client ID above. It stays in this browser (localStorage); the access token is kept in memory only.</li>
+          </ol>
+          <p class="text-slate-500">Saved plans contain your balances. Files go to your own Drive only; nothing is sent to any other server.</p>
+      <div id="gdSetMsg" class="text-emerald-700" aria-live="polite"></div>
+    </div></div></div>
+    <div id="gdToast" class="fixed bottom-4 right-4 z-40 max-w-sm hidden bg-slate-800 text-white text-sm rounded-lg shadow-lg px-3 py-2" role="status" aria-live="polite"></div>
+    <div id="gdPick" class="fixed inset-0 z-40 hidden bg-black/30"><div class="flex justify-center pt-24"><div class="bg-white rounded-xl shadow-xl w-[28rem] max-w-[92vw] p-4 space-y-2">
+      <div class="flex items-center justify-between"><h2 class="font-semibold text-slate-800">Load a plan from Google Drive</h2><button id="gdPickClose" type="button" class="btn text-xs">Close</button></div>
+      <ul id="gdList" class="divide-y border rounded-lg max-h-72 overflow-auto text-sm"></ul></div></div></div>
   </header>
 
   <div id="nwStrip" class="bg-white rounded-xl shadow-sm border-l-4 border-[#1f3864] px-3 py-2 mb-3"><div id="persNW" class="text-sm num"></div></div>
@@ -152,6 +186,15 @@
 
       </section>
 
+      <section data-card="assumptions" data-title="Assumptions / Returns" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="assumpCard">
+        <h2 class="font-semibold text-slate-800">Assumptions / Returns</h2>
+        <div class="cgrid">
+          <div><label for="c_Rent_Appr">Real Estate Appreciation (%)</label><input id="c_Rent_Appr" data-k="Rent_Appr" data-pct type="number" step="0.1"></div>
+          <div><label for="c_SellCost">Selling costs on property sale (%)</label><input id="c_SellCost" data-k="SellCost" data-pct type="number" step="0.1"></div>
+        </div>
+        <p class="text-xs text-slate-600 num" id="assumpNote"></p>
+        <p class="text-xs text-slate-500">Nominal annual growth applied to every property (personal and corporate) unless a property card has its own override. It drives the projected value, the capital gain over ACB on a planned sale, the deemed-disposition estate tax and ending net worth. Default 3.0% (FP Canada 2026 shelter growth ~3.1% against ~2.1% inflation). Inflation and the expected-return slider are in Key levers.</p>
+      </section>
       <section data-card="personal" data-title="Personal inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="persCard">
         <h2 class="font-semibold text-slate-800">Personal Inputs</h2>
         <div class="cgrid">
@@ -172,7 +215,7 @@
               </section>
 
       <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="corpCard">
-        <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
+        <h2 class="font-semibold text-slate-800">Corporate Inputs (Operating Corp / Holdco)</h2>
         <button id="corpImpLink" type="button" class="btn text-xs" data-nocollapse>Import accountant annual report PDF &rarr;</button>
         <div class="cgrid">
           <div><label for="c_Corp_Bal">Corp. portfolio market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corp. ACB ($, blank = n/a)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
@@ -181,13 +224,13 @@
         </div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
         <details id="arCard" class="border-t pt-2" open>
-          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Dr. Wayne A. Dong Inc. &amp; Lexan Holdings Inc.)</summary>
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Corporate / Holdco)</summary>
           <div class="space-y-2 mt-2">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
               <label class="flex items-center gap-2 text-sm"><input id="ar_excl" type="checkbox" checked class="accent-[#1f3864]"> Exclude one-time / capital gains from the recurring extrapolation</label>
               <span class="fld flex items-center gap-1"><label for="ar_year" class="whitespace-nowrap">Report fiscal year</label><input id="ar_year" type="number" step="1" placeholder="2025" class="!w-20"></span>
             </div>
-            <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Prior-year annual report ($)</th><th>Wayne A. Dong Inc.</th><th>Lexan Holdings Inc.</th></tr></thead><tbody id="arRows"></tbody></table></div>
+            <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Prior-year annual report ($)</th><th>Operating Corp</th><th>Holdco</th></tr></thead><tbody id="arRows"></tbody></table></div>
             <div class="cgrid fld">
               <div><label for="c_Corp_RevG">Revenue growth above inflation (%/yr)</label><input id="c_Corp_RevG" data-k="Corp_RevG" data-pct type="number" step="0.1"></div>
               <div><label for="c_Corp_OverG">Overhead growth above inflation (%/yr)</label><input id="c_Corp_OverG" data-k="Corp_OverG" data-pct type="number" step="0.1"></div>
@@ -250,20 +293,49 @@
             <div class="col-span-2"><label for="sl_Sal">Annual personal salary, T4 ($/yr, today's $): <b id="v_Sal"></b></label><div class="flex items-center gap-2"><input id="sl_Sal" data-k="Corp_Sal" type="range" min="0" max="300000" step="2500" class="flex-1"><input id="n_Sal" data-k="Corp_Sal" type="number" min="0" max="300000" step="2500" class="!w-28"></div></div>
             <div><label for="n_SalStart">Salary start age (0 = now)</label><input id="n_SalStart" data-k="Corp_SalStart" type="number" step="1"></div><div><label for="n_SalEnd">Salary end age (0 = when work ends)</label><input id="n_SalEnd" data-k="Corp_SalEnd" type="number" step="1"></div>
             <div><label for="n_SalCPI">Inflation-indexed (CPI)</label><select id="n_SalCPI" data-k="Corp_SalCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div><label for="n_SalCPP">CPP / CPP2 on the salary</label><select id="n_SalCPP" data-k="Corp_SalCPP"><option value="1">Apply during salary years</option><option value="0">Do not apply</option></select></div>
+            <div><label for="c_Corp_Cap">Corporate dividend cap ($/yr, today's $; 0 = none)</label><input id="c_Corp_Cap" data-k="Corp_Cap" type="number" min="0" step="5000"></div><div></div>
           </div>
           <div id="futNote" class="text-xs rounded px-2 py-1 bg-slate-50 border border-slate-200 text-slate-700" aria-live="polite"></div>
           <p class="text-xs text-slate-500">Each year in the salary window, the salary and the employer CPP/CPP2 are deducted from corporate active income (never below $0), the salary is taxed in your personal T1 (with the OAS clawback test) and earns RRSP room (18%, up to the annual limit) that can be used the following year. Active income up to the remaining SBD limit (after the passive-income grind) is taxed at 11%, the rest at 27%, and the after-tax amount stays in the corporation as retained earnings. If the salary is larger than the income, the shortfall comes out of corporate savings. The Salary slider is the same input as "Owner salary T4" above.</p>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-2" id="sugBox">
+            <div class="flex flex-wrap items-center gap-2"><button id="sugRun" type="button" class="btn text-xs">Suggest Optimal Salary / Dividend Mix</button>
+              <label for="sugRoom" class="!mb-0 text-xs">RRSP room goal ($ total, optional)</label><input id="sugRoom" type="number" min="0" step="10000" value="0" class="!w-28"></div>
+            <div id="sugOut" class="text-xs text-slate-700" aria-live="polite"></div>
+          </div>
         </div>
         <div class="border-t pt-2 space-y-1" id="passMod">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Passive Income (adjustable)</h3>
+          <div class="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700 space-y-1" id="passSrc">
+            <div class="font-semibold">Where each passive source is entered (enter each source once)</div>
+            <ol class="list-decimal pl-4 space-y-0.5">
+              <li><b>Corporate Investment Portfolio</b> (stocks, ETFs, GICs, cash): the Corporate balance and the return / yield inputs (interest, dividends, realized gains as % of balance). Already taxed inside the corporation as a pre-tax return.</li>
+              <li><b>Corporate Real Estate net rent</b>: each Corporate Real Estate card, field "Net rental cash flow ($/yr, taxed in the corp)". Already taxed at the passive rate.</li>
+              <li><b>Other / external corporate passive income</b>: the slider below, <b>only</b> for sources in neither list above (private lending or mortgages, royalties, accounts held outside this plan).</li>
+            </ol></div>
+          <div id="passWarn" class="hidden rounded-lg border border-amber-400 bg-amber-50 text-amber-900 text-xs p-2" role="alert"></div>
           <div class="cgrid">
-            <div class="col-span-2"><label for="sl_PassAmt">Annual corporate passive income ($/yr, today's $): <b id="v_PassAmt"></b></label><div class="flex items-center gap-2"><input id="sl_PassAmt" data-k="Corp_PassAmt" type="range" min="0" max="250000" step="1000" class="flex-1"><input id="c_Corp_PassAmt" data-k="Corp_PassAmt" type="number" min="0" max="250000" step="1000" class="!w-28"></div></div>
+            <div class="col-span-2"><label for="sl_PassAmt">Other / external corporate passive income ($/yr, today's $; not in the portfolio or property cards): <b id="v_PassAmt"></b></label><div class="flex items-center gap-2"><input id="sl_PassAmt" data-k="Corp_PassAmt" type="range" min="0" max="250000" step="1000" class="flex-1"><input id="c_Corp_PassAmt" data-k="Corp_PassAmt" type="number" min="0" max="250000" step="1000" class="!w-28"></div></div>
             <div><label for="c_Corp_PassStart">Start age (0 = now)</label><input id="c_Corp_PassStart" data-k="Corp_PassStart" type="number" step="1"></div><div><label for="c_Corp_PassEnd">End age (0 = to the horizon)</label><input id="c_Corp_PassEnd" data-k="Corp_PassEnd" type="number" step="1"></div>
             <div><label for="c_Corp_PassCPI">Inflation-indexed (CPI)</label><select id="c_Corp_PassCPI" data-k="Corp_PassCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div>
-            <div><label for="c_Corp_PassNoProp">Corporate property rent already modelled</label><select id="c_Corp_PassNoProp" data-k="Corp_PassNoProp"><option value="1">Yes: subtract it from the ordinary share</option><option value="0">No: slider is additional</option></select></div>
+            <div><label for="c_Corp_PassNoProp">Corporate property rent also entered on the property cards</label><select id="c_Corp_PassNoProp" data-k="Corp_PassNoProp"><option value="1">Yes: subtract it from the slider's ordinary share (no double count)</option><option value="0">No: slider is additional to the property rent</option></select></div>
             <div class="col-span-2"><label>Split (sums to 100%): Ordinary (interest, net rent, foreign dividends) <b id="v_PSOrd"></b> &middot; Eligible Cdn dividends <b id="v_PSDiv"></b> &middot; Realized gains <b id="v_PSCG"></b></label>
               <div class="grid grid-cols-3 gap-2"><input id="sl_PSOrd" data-split="Corp_PSOrd" type="range" min="0" max="100" step="5" aria-label="Ordinary share %"><input id="sl_PSDiv" data-split="Corp_PSDiv" type="range" min="0" max="100" step="5" aria-label="Eligible dividend share %"><input id="sl_PSCG" data-split="Corp_PSCG" type="range" min="0" max="100" step="5" aria-label="Realized gains share %"></div></div>
             <div><label for="c_Corp_CDAFirst">Corporate draws</label><select id="c_Corp_CDAFirst" data-k="Corp_CDAFirst"><option value="1">CDA first, then taxable dividends</option><option value="0">Use the priority order as set</option></select></div>
+          </div>
+          <div class="cgrid"><div class="col-span-2"><label for="c_Corp_AAII0">Opening prior-year AAII ($; reduces the FIRST projected year's SBD limit; 0 = none)</label><input id="c_Corp_AAII0" data-k="Corp_AAII0" type="number" min="0" step="1000"></div></div>
+          <div class="rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs text-slate-700" id="passPreviewBox"><div class="font-semibold mb-1">Live Year-1 Calculation Preview <span class="font-normal text-slate-500">(same math as the schedule; click a schedule row to inspect any year)</span></div><div id="passPreview"></div></div>
+          <div class="rounded-lg border border-slate-200 p-2 space-y-1" id="connMod">
+            <div class="font-semibold text-xs text-slate-800">Inter-Corporate Connected Dividend</div>
+            <div class="cgrid">
+              <div class="col-span-2"><label for="c_Corp_ConnDiv">Dividend received from a connected corporation ($/yr, today's $)</label><input id="c_Corp_ConnDiv" data-k="Corp_ConnDiv" type="number" min="0" step="5000"></div>
+              <div><label for="c_Corp_ConnStart">Start age (0 = now)</label><input id="c_Corp_ConnStart" data-k="Corp_ConnStart" type="number" step="1"></div><div><label for="c_Corp_ConnEnd">End age (0 = to the horizon)</label><input id="c_Corp_ConnEnd" data-k="Corp_ConnEnd" type="number" step="1"></div>
+              <div><label for="c_Corp_ConnCPI">Inflation-indexed (CPI)</label><select id="c_Corp_ConnCPI" data-k="Corp_ConnCPI"><option value="1">Yes</option><option value="0">No (fixed $)</option></select></div><div></div>
+            </div>
+            <p class="text-xs text-slate-500">Use for surplus earnings moved from a connected operating CCPC into this holding company that are <b>not</b> already in this plan's corporate revenue or balance. It is received tax-free (s.112 deduction) and adds to the corporate investable balance, but it is <b>excluded from AAII</b> (CRA Schedule 7) so it does not grind the SBD. The money's later investment return is still passive income as usual. Associated CCPCs <b>share one $500,000 SBD limit</b> and one group AAII grind ($50,000 start, nil at $150,000): enter the group's combined AAII above. Refundable Part IV tax (if the paying corporation gets a dividend refund) and the payer's own cash are not modelled; do not also enter the same money in corporate revenue.</p>
+          </div>
+          <div id="aaiiBox" class="rounded-lg border border-slate-200 p-2 text-xs text-slate-700 space-y-1">
+            <div class="font-semibold">Adjusted Aggregate Investment Income (AAII) breakdown</div>
+            <div id="aaiiTbl" class="num"></div>
           </div>
           <p class="text-xs text-slate-500">Taxed inside the corporation: ordinary 50.67% (30.67% to NERDTOH), gains 25.335% (15.335% to NERDTOH, the untaxed half to the CDA), eligible dividends 38.33% Part IV (to ERDTOH). The amount counts as part of the Corporate return, so entering one switches on the explicit passive tax model (Corporate return = pre-tax). Its AAII cuts next year's $500,000 SBD limit by $5 per $1 above $50,000 (nil at $150,000), moving active income from 11% to 27%. Taxable dividends recover 38.33% ($1 per $2.61) from ERDTOH / NERDTOH.</p>
         </div>
@@ -314,9 +386,9 @@
         <p class="text-xs text-slate-500">Everything is parsed locally in this browser tab; no file is uploaded.</p>
         <div id="corpImp" class="border-t pt-3 space-y-2">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Accountant Annual Report / T2</h3>
-          <div class="fld"><label for="corpEntity">Corporation</label><select id="corpEntity"><option value="auto">Auto-detect from PDF text</option><option value="wayne">Dr. Wayne A. Dong Inc.</option><option value="lexan">Lexan Holdings Inc.</option></select></div>
+          <div class="fld"><label for="corpEntity">Corporation</label><select id="corpEntity"><option value="auto">Auto-detect from PDF text</option><option value="op">Operating Corp</option><option value="hold">Holdco</option></select></div>
           <div id="corpDrop" class="border-2 border-dashed border-slate-300 rounded-lg p-4 text-center text-sm text-slate-600 cursor-pointer">
-            Drop Corporate Accountant Annual Report / T2 PDF (Dr. Wayne A. Dong Inc. / Lexan Holdings Inc.), or click to choose.
+            Drop Corporate Accountant Annual Report / T2 PDF (corp documents), or click to choose.
             <input id="corpFileIn" type="file" accept=".pdf,application/pdf" multiple class="hidden">
           </div>
           <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-300 rounded px-2 py-1">&#128274; Private: the PDF is read in this browser tab only. Its text is never uploaded or sent anywhere, and nothing is saved until you click Apply.</p>
@@ -478,7 +550,7 @@ const DEFAULTS = {
   Corp_Bal: 1500000, Corp_CDA: 150000, Corp_Ret: 0.045, Corp_Elig: 0.40, Corp_Cap: 0,
   PR_Val: 0, PR_Appr: 0.03, PR_DownAge: 0, PR_DownPct: 0.30,   // PR_Val is retired: the principal residence is a Real Estate card (Principal Residence Exemption ticked); any saved value is ignored
   Rent_Val: 850000, Rent_ACB: 550000, Rent_Mort: 250000, Rent_Principal: 12000, Rent_Net: 22000,
-  Rent_Appr: 0.03, Rent_SaleAge: 75, SellCost: 0.05,
+  Rent_Appr: 0.03, Rent_SaleAge: 0, SellCost: 0.05,
   Corp_Rev: 0, Corp_Over: 0, Corp_Sal: 0, Corp_RevStop: 0,   // active business: gross revenue, deductible overhead (excl. owner salary), T4 salary to the owner (today's $/yr); revenue stop age (0 = at retirement age)
   Sp_Div: 0, Sp_DivType: 0, Sp_Age: 0, Sp_Excl: 0, Sp_AgeBr: 2, Sp_Rel: 0, Sp_Hrs: 0, Sp_Sh10: 0, Sp_NotPC: 0, Sp_RR: 0,   // Sp_Excl = "spouse qualifies" preset; the rest are the TOSI screening answers
              // dividend to spouse (today's $/yr), 0 = non-eligible / 1 = eligible, spouse's current age (0 = unknown), TOSI excluded-business flag
@@ -486,6 +558,7 @@ const DEFAULTS = {
   Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
   Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
   Corp_Fut: 0, Corp_FutStart: 0, Corp_FutEnd: 0, Corp_FutCPI: 1, Corp_SalStart: 0, Corp_SalEnd: 0, Corp_SalCPI: 1, Corp_SalCPP: 1,   // future corporate income (added to active revenue) and the salary window / indexing / CPP toggle
+  Corp_ConnDiv: 0, Corp_ConnStart: 0, Corp_ConnEnd: 0, Corp_ConnCPI: 1,   // connected-corporation dividend received by the corporation ($/yr today's $, age window, CPI): tax-free, adds to the corporate balance, never AAII
   Corp_PassAmt: 0, Corp_PassStart: 0, Corp_PassEnd: 0, Corp_PassCPI: 1, Corp_PassNoProp: 1, Corp_PSOrd: 1, Corp_PSDiv: 0, Corp_PSCG: 0, Corp_CDAFirst: 1,   // passive income module: $/yr (today's $), start/end age (0 = now / horizon), CPI-indexed, net out corporate property rent, split shares (ordinary / eligible dividends / realized gains), CDA ahead of taxable dividends
   Corp_AAII0: 0, Corp_GRIP: 0, Corp_ERDTOH: 0,               // opening prior-year AAII, GRIP and eligible RDTOH balances
   Corp_RDTOH: 0, Corp_Draw: 0,   // existing RDTOH balance; target taxable dividend draw ($/yr, today's $, from retirement)
@@ -606,7 +679,8 @@ function runProjection(inp, S, noCompare) {
   const rows = [];
   const mkProps = (L, corp) => L.map(p => ({ pre: !corp && propPre(p), rp: +p.val || 0, mo: +p.mort || 0, hl: Math.max(0, +p.heloc || 0),
     hr: p.hRate === "" || p.hRate == null || !isFinite(+p.hRate) ? HELOC_RATE_DEFAULT : Math.max(0, +p.hRate), hd: p.hUse === "inv",
-    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: +p.saleAge || 0 }));
+    acb: p.acb === "" || p.acb == null ? (+p.val || 0) : +p.acb, net: +p.net || 0, saleAge: (+p.saleAge > I.CurAge && isFinite(+p.saleAge)) ? +p.saleAge : 0,   // sell only on an explicit age after today; blank / 0 / past age = hold to the estate
+    ap: p.appr === "" || p.appr == null || !isFinite(+p.appr) ? I.Rent_Appr : +p.appr }));   // per-property appreciation override, blank = global Real Estate Appreciation
   const props = mkProps(Array.isArray(I.Props) ? I.Props : legacyProps(I)), cprops = mkProps(Array.isArray(I.CProps) ? I.CProps : [], true);   // a corporation cannot claim the PRE
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
   props.concat(cprops).forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });   // principal paid / yr is split by opening debt
@@ -644,7 +718,7 @@ function runProjection(inp, S, noCompare) {
       prin += pp;
       saleCg += p.pre ? 0 : sale * TAX.CG_Incl * Math.max(0, px - p.acb);     // 50% inclusion, taxed in the sale year; a Principal Residence Exemption property is 0%
       saleCash += sale * Math.max(0, px - p.mo - p.hl);           // net proceeds (after mortgage and HELOC) join Non-Registered cash
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + p.ap), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     // corporate real estate: rent is taxed inside the corporation at the passive rate (30.67% of it feeds RDTOH);
     // a sale pays corporate tax on the taxable half of the gain, credits the CDA with the other half and adds RDTOH
@@ -659,7 +733,7 @@ function runProjection(inp, S, noCompare) {
       cSaleNet += sale * Math.max(0, px - p.mo - p.hl) - gain * TAX.CG_Incl * TAX.Corp_Pass;
       cGtax += gain * TAX.CG_Incl * TAX.Corp_Pass;
       cCda += gain * (1 - TAX.CG_Incl); cRd += gain * TAX.CG_Incl * TAX.RDTOH_Add;
-      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + I.Rent_Appr), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
+      return Object.assign({}, p, { rp: sale ? 0 : p.rp * (1 + p.ap), mo: sale ? 0 : p.mo - pp, hl: sale ? 0 : p.hl });
     });
     const cShield = Math.min(cIntD, crent);   // deductible HELOC interest shelters corporate rent at the passive rate
     cRd += (crent - cShield) * TAX.RDTOH_Add;
@@ -692,7 +766,8 @@ function runProjection(inp, S, noCompare) {
     const cPassInc = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv + cGtax / TAX.Corp_Pass;   // passive income earned inside the corporation: interest/foreign/rent + taxable gains (portfolio and property sales) + Cdn dividends
     const aaii = cPassInc;   // AAII = 100% interest/foreign/rent + 50% of realized gains + Canadian dividends (feeds NEXT year's SBD grind)   // feeds NEXT year's SBD grind (explicit and rental passive income)
     const actNet = cRev - cOver - sal - payCpp - aTax;                  // cash retained in (or drawn from) the corporation by the active business
-    const coA = Math.max(0, b.co + cIn + actNet), cdaA = b.cda + cCda, rdA = b.rd + cRd;
+    const connDiv = (I.Corp_ConnDiv > 0 && age >= I.Corp_ConnStart && (I.Corp_ConnEnd <= 0 || age <= I.Corp_ConnEnd) ? 1 : 0) * I.Corp_ConnDiv * (I.Corp_ConnCPI > 0 ? f : 1);   // s.112 deduction: no tax, not AAII (Schedule 7 excludes connected-corporation dividends)
+    const coA = Math.max(0, b.co + cIn + actNet + connDiv), cdaA = b.cda + cCda, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
     const conv = age >= PR.convAge ? 1 : 0;
@@ -842,8 +917,14 @@ function runProjection(inp, S, noCompare) {
       effP: persBase > 0 ? R.tax / persBase : 0, effT: totBase > 0 ? (R.tax + corpTaxAll - refund) / totBase : 0,
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
-      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
-      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt,
+      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
+      grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt, connDiv,
+      pm: { co: b.co, pOn, pIntR: I.Corp_PInt, pDivR: I.Corp_PDiv, pCgR: I.Corp_PCG, portOrd: pOn * b.co * I.Corp_PInt, portDiv: pOn * b.co * I.Corp_PDiv, portCg: pOn * b.co * I.Corp_PCG,
+        crent, cShield, rentNet: crent - cShield, slAmt, shO, shD, shG, slOrdGross: slAmt * shO, slOrd, slDiv: slAmt * shD, slCg: slAmt * shG, noProp: I.Corp_PassNoProp > 0 ? 1 : 0,
+        otcg: I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0, pInc, pCg, pDv, propGainTaxable: cGtax / TAX.Corp_Pass,
+        aaiiPrev: b.aaii, grindCut: TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr), sbdLim, aSm, aGen, aTI, aTax, extraTax: (Math.min(aTI, TAX.SBD_Limit) - aSm) * (TAX.GenR - TAX.SBR),
+        ordTax: pInc * TAX.Corp_Pass, cgTax: pCg * TAX.CG_Incl * TAX.Corp_Pass, dvTax: pDv * TAX.PartIV, pTax, pRdN, pRdE, pCda, rentTax: crent * TAX.Corp_Pass, rentRdN: (crent - cShield) * TAX.RDTOH_Add, propGainTax: cGtax, propCda: cCda,
+        refE, refN, refund, taxPaidDivs: dE + dN, rdnBal: Math.max(0, rdN0 - refN), rdeBal: Math.max(0, rdE0 - refE) },
       end: e,
     });
     b = e;
@@ -903,8 +984,8 @@ const KIND_RULES = [      // what the account is; checked in order
   ["BANK", /chequing|checking|savings|\bbank\b|\bhisa\b|credit union|\bgic\b/],
   ["NONREG", /non[- ]?reg(istered)?|individual|joint|\bcash\b|margin|taxable|personal|brokerage|unregistered/],
 ];
-// Corporate if the account text names a corporation (Corp, Inc, Ltd, Holdings, HoldCo, Lexan ...). Registered plans and the home are never corporate.
-const CORP_HINT = /\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bholdings?\b|\blexan\b|\bpc\b|professional corp|\blimited\b/;
+// Corporate if the account text names a corporation (Corp, Inc, Ltd, Holdings, HoldCo ...). Registered plans and the home are never corporate.
+const CORP_HINT = /\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bholdings?\b|\bpc\b|professional corp|\blimited\b/;
 const subKind = t => { const k = KIND_RULES.find(([n, rx]) => ["WLCSV", "ALT"].includes(n) && rx.test(t.toLowerCase())); return k ? k[0] : "BANK"; };
 const RENTAL_HINT = /rental|investment property|income property|revenue|tenant|suite|strata unit|\brent\b/i;
 const CASH_TEXT = /\bcash\b|money market|high[- ]interest|\bhisa\b|sweep|chequing|checking|savings account/i;
@@ -1263,7 +1344,7 @@ const ADV = [
   ["NR_Yield", "Non-reg dividend yield", "%"], ["NR_Appr", "Non-reg appreciation", "%"],
   ["Corp_Ret", "Corp after-tax return", "%"],
   ["Corp_ShareACB", "Corporate share ACB / PUC (terminal gain base)", "$"], ["WL_GPay", "WL policy growth while paying", "%"], ["WL_GPost", "WL policy growth after offset", "%"], ["Corp_Elig", "Eligible div share", "%"], ["Corp_Cap", "Corp dividend cap (0=none)", "$"],
-  ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Rental appreciation", "%"], ["SellCost", "Selling costs", "%"],
+  ["Rent_Principal", "Mortgage principal paid / yr (all rentals)", "$"], ["Rent_Appr", "Real Estate Appreciation (% / yr nominal, default for all properties; override per card)", "%"], ["SellCost", "Selling costs", "%"],
   ["CPP_Mo", "CPP monthly at 65", "$"], ["OAS_Mo", "OAS monthly at 65", "$"],
   ["SplitPct", "Split share (max 50%)", "%"], ["Spouse_Inc", "Spouse other income", "$"],
 ];
@@ -1292,6 +1373,238 @@ function syncAdvanced() {
   }
   syncCards();
 }
+// ---------- Salary / dividend mix optimizer ----------
+// Sweeps T4 salary tiers x salary end age x corporate dividend cap x CDA-first, each through runProjection (selected strategy).
+// Objective: lowest cumulative personal + corporate tax + OAS clawback. Rejected: candidates that add cash-flow shortfall, deplete earlier,
+// lose more than 1% of the after-tax estate, or miss the optional RRSP-room goal. Assumes today's strategy; not tax advice.
+const SUG_KEYS = ["Corp_Sal", "Corp_SalStart", "Corp_SalEnd", "Corp_Cap", "Corp_CDAFirst"];
+let sugPrev = null, sugBest = null;
+function sugEval(cand, S, roomGoal) {
+  const rows = runProjection(Object.assign({}, state, cand), S);
+  const sm = summarize(rows, rows);
+  return { cand, sm, tax: rows.reduce((t, r) => t + (r.tax + r.corpTax) / r.df, 0), short: sm.shortfall,
+    room: rows.reduce((t, r) => t + (r.rrspNew || 0), 0), minSbd: Math.min(...rows.filter(r => r.aTI > 0).map(r => r.sbdLim / r.df), Infinity),
+    ok: true, roomGoal };
+}
+function sugRun() {
+  const S = stratIdx(), roomGoal = Math.max(0, num($("sugRoom").value));
+  const sals = [...new Set([0, 30000, TAX.YMPE, 110000, 150000, Math.round(TAX.RRSP_Max / TAX.RRSP_Pct), num(state.Corp_Sal)])].sort((x, y) => x - y);
+  const ends = [...new Set([num(state.Corp_SalEnd), num(state.RetAge)])], caps = [...new Set([num(state.Corp_Cap), 0, 60000, 100000])];
+  const cdas = [...new Set([num(state.Corp_CDAFirst, 1), 1, 0])];
+  const base = sugEval(Object.fromEntries(SUG_KEYS.map(k => [k, state[k]])), S, roomGoal);
+  let best = null, n = 0, cheap = null;   // cheap: lowest-tax mix rejected only for lowering the estate
+  for (const sal of sals) for (const end of sal > 0 ? ends : [num(state.Corp_SalEnd)]) for (const cap of caps) for (const cda of cdas) {
+    const r = sugEval({ Corp_Sal: sal, Corp_SalStart: num(state.Corp_SalStart), Corp_SalEnd: end, Corp_Cap: cap, Corp_CDAFirst: cda }, S, roomGoal); n++;
+    const okShort = r.short <= base.short + 0.01 * num(state.Spend), okDep = (r.sm.depletion ?? 999) >= (base.sm.depletion ?? 999);
+    const okEst = r.sm.estateEnd >= base.sm.estateEnd * 0.99, okRoom = roomGoal <= 0 || r.room >= roomGoal;
+    if (okShort && okDep && okRoom && !okEst && (!cheap || r.tax < cheap.tax)) cheap = r;
+    if (!(okShort && okDep && okEst && okRoom)) continue;
+    if (!best || r.tax < best.tax - 1 || (Math.abs(r.tax - best.tax) <= 1 && r.sm.estateEnd > best.sm.estateEnd)) best = r;
+  }
+  sugBest = best || base;
+  const row = (l, x) => `<tr class="border-t"><td>${l}</td><td>${fmt$(x.cand.Corp_Sal)}</td><td>${x.cand.Corp_SalStart || "now"} to ${x.cand.Corp_SalEnd || "work end"}</td><td>${x.cand.Corp_Cap > 0 ? fmt$(x.cand.Corp_Cap) + "/yr cap" : "no cap"}, ${num(x.cand.Corp_CDAFirst, 1) > 0 ? "CDA first" : "dividends first"}</td><td>${fmt$(x.tax)}</td><td>${fmt$(x.sm.estateEnd)}</td></tr>`;
+  const save = base.tax - sugBest.tax, same = sugBest === base || (save < 1 && roomGoal <= 0);
+  $("sugOut").innerHTML = `<table class="w-full num"><thead><tr class="text-left"><th></th><th>T4 salary</th><th>Window (age)</th><th>Dividend / CDA</th><th>Cumulative tax + clawback</th><th>Net estate</th></tr></thead><tbody>${row("Current", base)}${same ? "" : row("Suggested", sugBest)}</tbody></table>
+    <p class="mt-1 ${same || save < 0 ? "" : "text-emerald-700 font-medium"}">${same ? "No tested mix beats your current settings under the constraints." + (cheap && cheap.tax < base.tax - 1 ? ` (A lower-tax mix exists, saving ${fmt$(base.tax - cheap.tax)}, but it cuts the net estate by ${fmt$(base.sm.estateEnd - cheap.sm.estateEnd)}: salary ${fmt$(cheap.cand.Corp_Sal)}, ${cheap.cand.Corp_Cap > 0 ? fmt$(cheap.cand.Corp_Cap) + " dividend cap" : "no dividend cap"}.)` : "") : `${save >= 0 ? "Estimated cumulative tax saving " + fmt$(save) : "Meeting the RRSP room goal costs " + fmt$(-save) + " more cumulative tax"}; net estate ${sugBest.sm.estateEnd - base.sm.estateEnd >= 0 ? "+" : ""}${fmt$(sugBest.sm.estateEnd - base.sm.estateEnd)}.`} ${n} combinations tested${roomGoal > 0 ? `; RRSP room built ${fmt$(sugBest.room)}` : ""}; ${Number.isFinite(sugBest.minSbd) ? `lowest SBD limit after the passive-income grind ${fmt$(sugBest.minSbd)}` : "no active income"}. Dollars follow the Real / Nominal toggle.</p>
+    <div class="flex gap-2 mt-1">${same ? "" : '<button id="sugApply" type="button" class="btn text-xs">Apply Suggested Mix</button>'}<button id="sugRevert" type="button" class="btn text-xs ${sugPrev ? "" : "hidden"}">Revert to previous</button></div>
+    <p class="text-slate-500 mt-1">An estimate from this model only. The best mix depends on your spending needs, RRSP / CPP preferences, TOSI and the corporation's facts: review with a CPA before acting.</p>`;
+  const ap = $("sugApply"); if (ap) ap.addEventListener("click", () => sugSet(sugBest.cand, true));
+  $("sugRevert").addEventListener("click", () => sugSet(sugPrev, false));
+}
+function sugSet(vals, saveOld) {
+  if (!vals) return;
+  if (saveOld) sugPrev = Object.fromEntries(SUG_KEYS.map(k => [k, state[k]]));
+  else sugPrev = null;
+  for (const k of SUG_KEYS) { state[k] = vals[k]; if (typeof arFromState === "function") arFromState(k); }
+  syncCards(); render(); sugRun();
+}
+$("sugRun").addEventListener("click", () => { $("sugOut").textContent = "Testing combinations..."; setTimeout(sugRun, 30); });
+// ---------- Passive income & tax math (year inspector + live preview) ----------
+const inspOpen = new Set();
+function passMath(r, prev) {
+  const m = r.pm, $$ = v => fmt$(v), pc = (v, d = 3) => (v * 100).toFixed(d).replace(/\.?0+$/, "") + "%", row = (l, v, note = "", cls = "") => `<tr class="${cls}"><td class="!text-left">${l}</td><td>${$$(v)}</td><td class="!text-left text-slate-500">${note}</td></tr>`;
+  const overlap = [m.slAmt > 0 && (m.portOrd + m.portDiv + m.portCg > 0) ? "the standalone amount and the portfolio yields both apply" : "", m.slAmt > 0 && m.crent > 0 ? (m.noProp ? "the standalone amount's ordinary share is already reduced by corporate property rent" : "the standalone amount is ADDITIONAL to corporate property rent") : ""].filter(Boolean);
+  const T = (title, rows) => `<div class="mb-2"><div class="font-semibold text-slate-800">${title}</div><table class="w-full">${rows}</table></div>`;
+  const s1 = T("Step 1 · Passive income components (nominal $)",
+    row("Portfolio ordinary (interest / foreign dividends)", m.portOrd, `${$$(m.co)} opening balance x ${pc(m.pIntR)}${m.pOn ? "" : " (explicit passive model off: yields not applied)"}`) +
+    row("Portfolio eligible Canadian dividends", m.portDiv, `${$$(m.co)} x ${pc(m.pDivR)}`) + row("Portfolio realized capital gains (full amount)", m.portCg, `${$$(m.co)} x ${pc(m.pCgR)}`) +
+    row("Corporate real estate net rent", m.crent, `sum of corporate property cards, less ${$$(m.cShield)} sheltered by deductible HELOC interest = ${$$(m.rentNet)} taxable passive`) +
+    row("Standalone passive: ordinary", m.slOrd, `${$$(m.slOrdGross)} (${pc(m.shO, 1)} of ${$$(m.slAmt)})${m.noProp && m.rentNet > 0 ? ` less ${$$(m.rentNet)} property rent already counted` : ""}`) +
+    row("Standalone passive: eligible dividends", m.slDiv, `${pc(m.shD, 1)} of ${$$(m.slAmt)}`) + row("Standalone passive: realized gains", m.slCg, `${pc(m.shG, 1)} of ${$$(m.slAmt)}`) +
+    (m.otcg ? row("One-time realized corporate gain", m.otcg, "Corp_OTCG in this year") : "") + (m.propGainTaxable ? row("Corporate property sale gain (taxable half)", m.propGainTaxable, "taxed in the corporation, 50% inclusion") : "") +
+    row("Total pre-tax passive income (cash basis)", m.portOrd + m.portDiv + m.portCg + m.crent + m.slOrd + m.slDiv + m.slCg + m.otcg, overlap.length ? "<b class='text-amber-700'>Possible overlap: " + overlap.join("; ") + ".</b>" : "no overlapping sources detected", "border-t font-semibold"));
+  const s2 = T("Step 2 · Schedule 7 AAII and the SBD grind (this year's limit uses LAST year's AAII)",
+    row("Inputs feeding this year's AAII", r.aaii, `Corporate inputs: balance x interest / dividend / gain yields (Explicit passive model ${m.pOn ? "on" : "off"}) · Corporate Real Estate cards: net rent · standalone passive slider · one-time gain · property sales. Not counted: connected-corp dividends, the untaxed half of gains, and active business income.`) +
+    row("AAII this year (feeds NEXT year)", r.aaii, `ordinary ${$$(m.portOrd + m.slOrd)} + rent ${$$(m.rentNet)} + dividends ${$$(m.portDiv + m.slDiv)} + 50% of gains ${$$(0.5 * (m.portCg + m.slCg + m.otcg) + m.propGainTaxable)}; excludes connected-corp dividends (${$$(r.connDiv || 0)}) and the untaxed 50% of gains`, "font-semibold") +
+    row("Prior-year AAII", m.aaiiPrev, `excess over $${TAX.AAII_Thr.toLocaleString("en-CA")}: ${$$(Math.max(0, m.aaiiPrev - TAX.AAII_Thr))}. Source: ${prev ? `${prev.year} AAII = portfolio yields ${$$(prev.aaiiPort)} + corporate rent ${$$(prev.aaiiRent)} + standalone / one-time ${$$(prev.aaiiOther)} + property-sale gains ${$$(prev.aaiiGain)}` : `the "Opening prior-year AAII" input (${$$(m.aaiiPrev)})`}`) +
+    row("SBD limit reduction", m.grindCut, `$${TAX.AAII_Grind} x excess (SBD gone at AAII $${(TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind).toLocaleString("en-CA")})`) +
+    row("SBD limit this year", m.sbdLim, `$${TAX.SBD_Limit.toLocaleString("en-CA")} - ${$$(m.grindCut)}`, "font-semibold") +
+    row(`Active income ${$$(m.aTI)} at ${pc(TAX.SBR, 0)} SBD rate`, m.aSm * TAX.SBR, `${$$(m.aSm)} x ${pc(TAX.SBR, 0)}`) + row(`Active income at ${pc(TAX.GenR, 0)} general rate`, m.aGen * TAX.GenR, `${$$(m.aGen)} x ${pc(TAX.GenR, 0)}`) +
+    row("Active income tax", m.aTax, "", "border-t") + row("Extra tax caused by the grind", m.extraTax, `${$$(Math.min(m.aTI, TAX.SBD_Limit) - m.aSm)} moved from ${pc(TAX.SBR, 0)} to ${pc(TAX.GenR, 0)}`, m.extraTax > 0.5 ? "text-red-600" : ""));
+  const s3 = T("Step 3 · Passive tax, RDTOH and CDA",
+    row(`Ordinary passive tax (${pc(TAX.Corp_Pass, 2)})`, m.ordTax, `${$$(m.pInc)} x ${pc(TAX.Corp_Pass, 2)}; ${pc(TAX.RDTOH_Add, 2)} to NERDTOH = ${$$(m.pInc * TAX.RDTOH_Add)}`) +
+    row(`Eligible dividends Part IV tax (${pc(TAX.PartIV, 2)})`, m.dvTax, `${$$(m.pDv)} x ${pc(TAX.PartIV, 2)}; 100% to ERDTOH = ${$$(m.pRdE)}`) +
+    row(`Capital gains tax (${pc(TAX.CG_Incl * TAX.Corp_Pass, 3)})`, m.cgTax, `${$$(m.pCg)} x 50% x ${pc(TAX.Corp_Pass, 2)}; ${pc(TAX.CG_Incl * TAX.RDTOH_Add, 3)} to NERDTOH = ${$$(m.pCg * TAX.CG_Incl * TAX.RDTOH_Add)}; untaxed 50% to CDA = ${$$(m.pCda)}`) +
+    row("Tax on property rent / property gains (from the property cards)", m.rentTax + m.propGainTax, `rent ${$$(m.crent)} x ${pc(TAX.Corp_Pass, 2)}; NERDTOH +${$$(m.rentRdN)}; property-gain CDA +${$$(m.propCda)}`) +
+    row("Gross corporate passive tax", m.pTax + m.rentTax + m.propGainTax, "", "border-t") +
+    row("Less RDTOH refund on taxable dividends paid", -m.refund, `dividends paid ${$$(m.taxPaidDivs)}; refunds ${pc(TAX.RDTOH_Refund, 2)}: ERDTOH ${$$(m.refE)}, NERDTOH ${$$(m.refN)}`) +
+    row("Net corporate passive tax", m.pTax + m.rentTax + m.propGainTax - m.refund, `closing NERDTOH ${$$(m.rdnBal)} · ERDTOH ${$$(m.rdeBal)} · CDA ${$$(r.cdaBal)}`, "border-t font-semibold"));
+  return `<div class="grid md:grid-cols-3 gap-4 p-2"><div>${s1}</div><div>${s2}</div><div>${s3}</div></div>`;
+}
+document.addEventListener("click", e => {
+  const tr = e.target.closest && e.target.closest("#tbody tr[data-y]"); if (!tr || !last) return;
+  const y = +tr.dataset.y, row = last.rows[stratIdx() - 1].find(x => x.year === y); if (!row) return;
+  if (inspOpen.has(y)) { inspOpen.delete(y); tr.classList.remove("open"); const nx = tr.nextElementSibling; if (nx && nx.classList.contains("insp")) nx.parentNode.removeChild(nx); }
+  else { inspOpen.add(y); tr.classList.add("open"); tr.insertAdjacentHTML("afterend", `<tr class="insp"><td colspan="${tr.children.length}">${passMath(row, last.rows[stratIdx() - 1][last.rows[stratIdx() - 1].indexOf(row) - 1])}</td></tr>`); }
+  publishSchedule();
+});
+// ---------- Reset actions: stale figures must never stick ----------
+$("zeroPass").addEventListener("click", () => {
+  for (const k of ["Corp_PassAmt", "Corp_PInt", "Corp_PDiv", "Corp_PCG", "Corp_PassOn", "Corp_AAII0", "Corp_OTCG", "Corp_OTCGYear", "Corp_ConnDiv"]) state[k] = 0;
+  (state.CProps || []).forEach(x => { x.net = 0; delete x.seed; delete x.imp; });
+  for (const e of ["w", "l"]) for (const k of ["int", "pdv", "cg"]) delete AR[e][k];
+  saveAR(); saveHoldings(); arRender(); renderHoldings(); syncCards(); render();
+});
+$("resetAll").addEventListener("click", () => {
+  if (!confirm("Clear everything saved in this browser for this calculator and reload the defaults?\n\nKept: your saved scenarios and your Google OAuth Client ID.\nCleared: property and account cards, one-time expenses, annual-report grid, schedule view, tab and card layout.\n\nSave to Drive first if you want a copy.")) return;
+  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  location.reload();
+});
+// ---------- New client: blank-slate reset (keeps Google Client ID, tax tables, inflation / return assumptions, current year) ----------
+const CLIENT_ZERO = ["Spend", "RRSP_Bal", "RRSP_Contrib", "TFSA_Bal", "TFSA_Room", "NR_MV", "NR_ACB", "Corp_Bal", "Corp_CDA", "Corp_Cap",
+  "Rent_Val", "Rent_ACB", "Rent_Mort", "Rent_Principal", "Rent_Net", "Rent_SaleAge", "PR_Val", "PR_DownAge",
+  "Corp_Rev", "Corp_Over", "Corp_Sal", "Corp_RevStop", "Corp_Post", "Sp_Div", "Sp_DivType", "Sp_Age", "Sp_Excl", "Sp_Rel", "Sp_Hrs", "Sp_Sh10", "Sp_NotPC", "Sp_RR",
+  "Corp_PassOn", "Corp_PInt", "Corp_PCG", "Corp_PDiv", "Corp_OTCG", "Corp_OTCGYear", "Corp_Fut", "Corp_FutStart", "Corp_FutEnd", "Corp_SalStart", "Corp_SalEnd",
+  "Corp_ConnDiv", "Corp_ConnStart", "Corp_ConnEnd", "Corp_PassAmt", "Corp_PassStart", "Corp_PassEnd", "Corp_AAII0", "Corp_GRIP", "Corp_ERDTOH", "Corp_RDTOH", "Corp_Draw",
+  "WL_On", "WL_CSV", "WL_DB", "WL_ACB", "WL_Base", "WL_EDO", "WL_Loan", "Corp_ShareACB", "Tx_Bal", "CPP_Mo", "OAS_Mo", "Spouse_Inc"];
+function resetForNewClient() {
+  for (const k of CLIENT_ZERO) state[k] = 0;
+  state.WL_Pol = ""; state.Corp_ACB = "";
+  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.OneTime = [];
+  AR.w = {}; AR.l = {}; AR.excl = true; AR.year = "";
+  try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
+    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY]) localStorage.removeItem(k);
+  } catch { /* storage blocked */ }
+  saveHoldings(); saveAR(); saveOT();
+  try { const t = $("scName"); if (t) t.value = ""; } catch { /* ignore */ }
+  refreshScenarioList(); renderHoldings(); renderOTTable(); arRender(); pushStateToControls(); syncCards(); render();
+  gdToast("Cleared all fields — ready for a new client"); clearTimeout(gdToastTimer); gdToastTimer = setTimeout(() => $("gdToast").classList.add("hidden"), 4000);
+}
+$("newClient").addEventListener("click", () => {
+  if (!confirm("Clear all client inputs, properties, and saved data to start a new client? (Your Google Drive Client ID will be kept.)")) return;
+  resetForNewClient();
+});
+// ---------- Corporate passive-income audit: double-count warning + AAII breakdown vs. the SBD grind ----------
+function passAudit(rows) {
+  const w = $("passWarn"), box = $("aaiiTbl"); if (!w || !box) return;
+  const has = k => rows.some(r => (r[k] || 0) > 0.5), port = has("aaiiPort") || num(state.Corp_Bal) > 0 || (Array.isArray(state.CAccts) && state.CAccts.some(x => num(x.bal) > 0)), rent = has("aaiiRent") || (Array.isArray(state.CProps) && state.CProps.some(x => num(x.net) !== 0));
+  const dbl = num(state.Corp_PassAmt) > 0 && (port || rent);
+  w.classList.toggle("hidden", !dbl);
+  if (dbl) w.innerHTML = `<b>Check for double counting.</b> The "Other / external passive income" slider is ${fmt$(state.Corp_PassAmt)}/yr while you also have ${[port ? "a corporate investment portfolio (its returns and yields are already taxed)" : "", rent ? "corporate real estate net rent" : ""].filter(Boolean).join(" and ")}. Keep the slider only for income that is in neither place.${rent && num(state.Corp_PassNoProp) > 0 ? " Property rent is already netted out of the slider's ordinary share." : ""}`;
+  const pk = rows.reduce((m, r) => (r.aaii > m.aaii ? r : m), rows[0]), y1 = rows[0], D = () => 1;   // nominal: the $50,000 / $150,000 SBD thresholds are statutory and not indexed
+  const col = (r, lab) => { const t = v => fmt$(v / D(r)); return `<tr class="border-t"><td>${lab}</td><td>${t(r.aaiiPort)}</td><td>${t(r.aaiiGain)}</td><td>${t(r.aaiiRent)}</td><td>${t(r.aaiiOther)}</td><td class="font-semibold">${t(r.aaii)}</td><td>${fmt$(r.sbdLim / D(r))}</td></tr>`; };
+    const thr = TAX.AAII_Thr, end = TAX.AAII_Thr + TAX.SBD_Limit / TAX.AAII_Grind;
+  const status = pk.aaii <= thr ? `${fmt$(thr - pk.aaii)} below the $${thr.toLocaleString("en-CA")} grind start` : pk.aaii >= end ? `at or above the $${end.toLocaleString("en-CA")} point where the SBD is eliminated` : `${fmt$(pk.aaii - thr)} over the grind start; ${fmt$(end - pk.aaii)} to the $${end.toLocaleString("en-CA")} elimination point`;
+  const cd = rows.reduce((t, x) => t + (x.connDiv || 0), 0);
+  box.innerHTML = `<table class="w-full"><thead><tr class="text-left"><th></th><th>Portfolio yield (interest + dividends + taxable gains)</th><th>Property-sale and one-time gains</th><th>Corporate net rent</th><th>Other passive</th><th>Total AAII</th><th>Next-year SBD limit</th></tr></thead><tbody>${col(y1, "Year 1 (" + y1.year + ")")}${pk === y1 ? "" : col(pk, "Peak (" + pk.year + ")")}</tbody></table>
+    <div class="h-2 rounded bg-slate-200 overflow-hidden mt-1" role="img" aria-label="AAII versus the SBD grind start"><div style="width:${Math.min(100, pk.aaii / end * 100)}%" class="h-2 ${pk.aaii > thr ? "bg-amber-500" : "bg-emerald-600"}"></div></div>
+    <p>Peak AAII is ${status}. AAII excludes dividends from connected corporations${cd > 0 ? ` (${fmt$(rows[0].connDiv)} received in Year 1, ${fmt$(cd)} over the horizon, excluded)` : " (enter them in the Inter-Corporate Connected Dividend box)"} and counts only 50% of realized gains. A year's AAII reduces the NEXT year's $500,000 SBD limit by $5 per $1 above $50,000. All figures are nominal dollars (the SBD limits are not indexed).${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > 0 && num(state.Corp_PassOn) <= 0 && num(state.Corp_PassAmt) <= 0 ? " Note: the portfolio yields you entered are ignored until the Explicit passive tax model is switched on." : ""}</p>`;
+}
+// ---------- Google Drive save / load (Google Identity Services + Drive v3, no backend) ----------
+// OAuth Client ID is pasted by the user and kept in localStorage; the access token lives in memory only. Scope drive.file = only files this app creates.
+const GD_SCOPE = "https://www.googleapis.com/auth/drive.file", GD_CLIENT_KEY = "bcRetirementCalc.gdClientId.v1";
+let gdTok = null, gdExp = 0, gdClient = null, gdClientFor = "", gdToastTimer = null;
+const gdId = () => { try { return (localStorage.getItem(GD_CLIENT_KEY) || "").trim(); } catch { return ""; } };
+function gdToast(html, sticky) {
+  const t = $("gdToast"); t.innerHTML = html; t.classList.remove("hidden"); clearTimeout(gdToastTimer);
+  if (!sticky) gdToastTimer = setTimeout(() => t.classList.add("hidden"), 12000);
+}
+(function loadGis() { const sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true; sc.defer = true; document.head.appendChild(sc); })();
+$("gdClient").value = gdId();
+function gdOpenSettings(msg) {
+  $("gdToast").classList.add("hidden"); $("gdPick").classList.add("hidden");
+  $("gdClient").value = gdId(); $("gdSetMsg").textContent = msg || ""; $("gdSet").classList.remove("hidden");
+  setTimeout(() => $("gdClient").focus(), 0);
+}
+$("gdSetBtn").addEventListener("click", () => gdOpenSettings());
+$("gdSetClose").addEventListener("click", () => $("gdSet").classList.add("hidden"));
+$("gdSet").addEventListener("click", e => { if (e.target === $("gdSet") || e.target.parentNode === $("gdSet")) $("gdSet").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("gdSet").classList.add("hidden"); });
+$("gdClientSave").addEventListener("click", () => { try { localStorage.setItem(GD_CLIENT_KEY, $("gdClient").value.trim()); } catch { /* blocked */ } gdTok = null; gdClient = null; $("gdSetMsg").textContent = $("gdClient").value.trim() ? "Client ID saved in this browser." : "Nothing to save: the field is empty."; });
+$("gdClientClear").addEventListener("click", () => { try { localStorage.removeItem(GD_CLIENT_KEY); } catch { /* blocked */ } $("gdClient").value = ""; gdTok = null; gdClient = null; $("gdSetMsg").textContent = "Client ID cleared."; });
+function gdToken() {     // resolves an access token, prompting Google sign-in in a popup only when needed
+  return new Promise((resolve, reject) => {
+    const id = gdId();
+    if (!id) { const e = new Error("Paste your Google OAuth Client ID in Google Drive Settings first."); e.needId = true; return reject(e); }
+    if (gdTok && Date.now() < gdExp - 60000) return resolve(gdTok);
+    if (!(window.google && google.accounts && google.accounts.oauth2)) return reject(new Error("Google sign-in script has not loaded (offline or blocked). Try again in a moment."));
+    if (!gdClient || gdClientFor !== id) {
+      gdClientFor = id;
+      gdClient = google.accounts.oauth2.initTokenClient({ client_id: id, scope: GD_SCOPE, callback: () => {} });
+    }
+    gdClient.callback = resp => {
+      if (resp.error) return reject(new Error(resp.error_description || resp.error));
+      gdTok = resp.access_token; gdExp = Date.now() + (+resp.expires_in || 3600) * 1000; resolve(gdTok);
+    };
+    gdClient.error_callback = e => reject(new Error(e && e.type === "popup_closed" ? "Sign-in window was closed." : (e && e.message) || "Google sign-in failed."));
+    gdClient.requestAccessToken({ prompt: "" });
+  });
+}
+async function gdFetch(url, opt, tok) {
+  const res = await fetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: "Bearer " + tok }, opt && opt.headers) }));
+  if (res.status === 401) gdTok = null;
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error.message || m; } catch { /* not json */ } throw new Error(`Drive ${res.status}: ${m}`); }
+  return res;
+}
+function gdUpload(name, mimeType, bodyMime, body, tok) {   // multipart: JSON metadata part + media part
+  const bnd = "bcrc" + Math.random().toString(36).slice(2);
+  const payload = `--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType })}\r\n--${bnd}\r\nContent-Type: ${bodyMime}\r\n\r\n${body}\r\n--${bnd}--`;
+  return gdFetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink", { method: "POST", headers: { "Content-Type": `multipart/related; boundary=${bnd}` }, body: payload }, tok).then(r => r.json());
+}
+const gdStamp = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; };
+function gdSnapshot() {
+  const S = stratIdx(), rows = last ? last.rows[S - 1] : [], sm = last ? last.sums[S - 1] : null;
+  const flat = r => { const o = {}; for (const k in r) { const v = r[k]; if (v === null || ["number", "string", "boolean"].includes(typeof v)) o[k] = v; else if (k === "end" && v && typeof v === "object") o.end = Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "number")); } return o; };
+  return { app: "bc-retirement-calculator", version: 1, savedAt: new Date().toISOString(), displayMode: state.DisplayMode, strategy: state.Strategy,
+    inputs: JSON.parse(JSON.stringify(state)), summary: sm, schedule: rows.map(flat) };
+}
+$("gdSave").addEventListener("click", async () => {
+  const fmt = $("gdFmt").value, stamp = gdStamp();
+  try {
+    gdToast("Saving to Google Drive...", true);
+    const tok = await gdToken(), links = [];
+    if (fmt !== "sheet") { const f = await gdUpload(`retirement-plan-${stamp}.json`, "application/json", "application/json; charset=UTF-8", JSON.stringify(gdSnapshot()), tok); links.push(["JSON plan", f.id]); }
+    if (fmt !== "json") { const f = await gdUpload(`retirement-schedule-${stamp}`, "application/vnd.google-apps.spreadsheet", "text/csv; charset=UTF-8", schedCsv(), tok); links.push(["Google Sheet", f.id]); }
+    gdToast("Saved: " + links.map(([l, id]) => `<a class="underline text-sky-300" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(id)}/view">${l}</a>`).join(" · "));
+  } catch (err) { if (err.needId) gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); else gdToast("Drive save failed: " + esc(err.message)); }
+});
+function gdRestore(snap) {
+  const inp = JSON.parse(JSON.stringify(snap.inputs)), keepOT = state.OneTime;
+  Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();
+  cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
+}
+$("gdLoad").addEventListener("click", async () => {
+  const list = $("gdList"); list.innerHTML = `<li class="px-3 py-2 text-xs text-slate-500">Loading...</li>`; $("gdPick").classList.remove("hidden");
+  try {
+    const tok = await gdToken();
+    const q = new URLSearchParams({ q: "trashed=false", orderBy: "modifiedTime desc", fields: "files(id,name,modifiedTime,mimeType)", pageSize: "50" });
+    const files = (await (await gdFetch("https://www.googleapis.com/drive/v3/files?" + q, {}, tok)).json()).files || [];
+    list.innerHTML = files.length ? files.map(f => f.mimeType === "application/json"
+      ? `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate" title="${esc(f.name)}"><b>${esc(f.name)}</b><br><span class="text-xs text-slate-500">${esc(new Date(f.modifiedTime).toLocaleString())}</span></span><button type="button" class="btn text-xs" data-gdid="${esc(f.id)}">Restore</button></li>`
+      : `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate text-slate-500" title="${esc(f.name)}">${esc(f.name)}<br><span class="text-xs">${esc(f.mimeType.includes("spreadsheet") ? "Google Sheet (open only)" : f.mimeType)}</span></span><a class="btn text-xs" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view">Open</a></li>`).join("")
+      : `<li class="px-3 py-2 text-xs text-slate-500">No files created by this app yet.</li>`;
+  } catch (err) { if (err.needId) return gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); list.innerHTML = `<li class="px-3 py-2 text-xs text-red-700">${esc(err.message)}</li>`; }
+});
+$("gdList").addEventListener("click", async e => {
+  const id = e.target.dataset && e.target.dataset.gdid; if (!id) return;
+  try {
+    const tok = await gdToken(), snap = await (await gdFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {}, tok)).json();
+    if (!snap || snap.app !== "bc-retirement-calculator" || !snap.inputs) throw new Error("That file is not a saved calculator plan.");
+    gdRestore(snap); $("gdPick").classList.add("hidden"); gdToast("Plan restored from Drive.");
+  } catch (err) { if (err.needId) gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); else gdToast("Drive load failed: " + esc(err.message)); }
+});
+$("gdPickClose").addEventListener("click", () => $("gdPick").classList.add("hidden"));
 // ---------- Levers <-> state ----------
 const stratIdx = () => STRATEGIES.indexOf(state.Strategy) + 1;
 function pushStateToControls() {
@@ -1376,6 +1689,8 @@ function render() {
   const all = runAll(state);
   last = all;
   holdingTotals();   // corporate tax engine table and TOSI card read the fresh projection
+  passAudit(all.rows[S - 1]);
+  if ($("passPreview")) $("passPreview").innerHTML = passMath(all.rows[S - 1][0]);
   const rows = all.rows[S - 1], sm = all.sums[S - 1];
   const d = (r, v) => v / r.df, db = (r, v) => v / r.de;
   const P = { cpp: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.CPP_Start, oas: S === 2 && state.Melt_Defer === "Yes" ? 70 : state.OAS_Start };
@@ -1385,6 +1700,7 @@ function render() {
   $("v_ret").textContent = pct(state.RRSP_Ret);
   $("v_ret_note").textContent = `RRSP ${pct(state.RRSP_Ret)} · TFSA ${pct(state.TFSA_Ret)} · Non-reg ${pct(state.NR_Yield + state.NR_Appr)} · Corp ${pct(state.Corp_Ret)} (after corp tax)`;
   $("v_infl").textContent = pct(state.Infl);
+  if ($("assumpNote")) $("assumpNote").innerHTML = `Inflation ${pct(state.Infl)} · Expected return (RRSP) ${pct(state.RRSP_Ret)} · Real estate ${pct(state.Rent_Appr)} nominal = <b>${pct((1 + num(state.Rent_Appr)) / (1 + num(state.Infl)) - 1)}</b> real`;
   const cppAdj = (P.cpp - 65) * 12 * (P.cpp < 65 ? 0.006 : 0.007), oasAdj = Math.max(0, P.oas - 65) * 12 * 0.006;
   $("v_cpp").textContent = `${P.cpp} (${cppAdj >= 0 ? "+" : ""}${pct(cppAdj)})`;
   $("v_oas").textContent = `${P.oas} (+${pct(oasAdj)})`;
@@ -1477,8 +1793,8 @@ function render() {
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
-    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
-    ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
+    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => r.sbdLim],
+    ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["Connected dividend received (not AAII)", r => d(r, r.connDiv)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
     ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
     ["Estate Tax (No WL)", r => db(r, r.etNoWl)], ["Estate Tax (With WL)", r => db(r, r.etWl)], ["Estate Tax Saved", r => db(r, r.etSaved)],
@@ -1490,7 +1806,7 @@ function render() {
     ["RE equity (all)", r => db(r, r.re + r.reC)], ["Estate tax", r => db(r, r.et)], ["Net estate", r => db(r, r.estate)],
   ];
   schedCsv = () => WLE.toScheduleCsv(rows, cols.map(([label, fn]) => ({ label, value: fn })));   // every column, whatever is collapsed
-  const GRP = { corp: ["Corp revenue", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
+  const GRP = { corp: ["Corp revenue", "Connected dividend received (not AAII)", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
     tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
@@ -1529,10 +1845,10 @@ function render() {
   };
   const stk = k => k === 0 ? ' stk" style="left:0;min-width:44px' : k === 1 ? ' stk" style="left:44px;min-width:36px' : "";
   $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}" title="${esc(TIPS[c[0]] || "")}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
-  $("tbody").innerHTML = rows.map(r => `<tr class="${r.depleted ? "depleted" : ""}">` + cols.map(([name, fn, t, h], k) => {
+  $("tbody").innerHTML = rows.map(r => `<tr data-y="${r.year}" title="Click to inspect the corporate passive-income math for ${r.year}" class="${r.depleted ? "depleted" : ""}${inspOpen.has(r.year) ? " open" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
     return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
-  }).join("") + "</tr>").join("");
+  }).join("") + "</tr>" + (inspOpen.has(r.year) ? `<tr class="insp"><td colspan="${cols.length}">${passMath(r, rows[rows.indexOf(r) - 1])}</td></tr>` : "")).join("");
   const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && colHid(n)).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
     Object.keys(GROUP_LABEL).map(g => `<button type="button" class="chip ${gv[g] === false ? "" : "on"}" data-chip="${g}" aria-pressed="${gv[g] !== false}">${gv[g] === false ? "&#9711;" : "&#10003;"} ${GROUP_LABEL[g]}</button>`).join("") +
@@ -1649,7 +1965,7 @@ const LISTS = [   // key = state array; types only apply to account lists
 ];
 const ROW_RET = { cash: 0.03, alt: 0.06, wlcsv: 0.04, ccash: 0.03, ceq: 0.06, cwl: 0.04 };
 function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts })); } catch { /* storage blocked */ } }
-const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
+const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", appr: p.appr !== "" && p.appr != null && Number.isFinite(parseFloat(p.appr)) ? parseFloat(p.appr) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
 const cleanAcct = a => Object.assign({}, a, { name: String(a.name ?? ""), type: String(a.type || "cash"), bal: num(a.bal), acb: Number.isFinite(parseFloat(a.acb)) ? parseFloat(a.acb) : "", ret: num(a.ret, ROW_RET[a.type] ?? 0.03) });
 function cleanState(o) {          // numeric scalars from saved scenarios / storage: anything non-finite falls back to its default
   for (const k in DEFAULTS) if (typeof DEFAULTS[k] === "number") o[k] = num(o[k], DEFAULTS[k]);
@@ -1668,6 +1984,10 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
   let saved = null; try { saved = JSON.parse(localStorage.getItem(HOLD_KEY) || "null"); } catch { /* ignore */ }
   const h = migrateHoldings(saved || state);
   if (!saved) h.Props.forEach(p => { p.seed = true; });             // seed = the untouched default example rental
+  const MIG = "bcRetirementCalc.saleAge75cleared.v1";               // one-time: the old default seeded age 75 and older saves kept it on edited rows; clear it once (re-enter any real sale age)
+  let migrated = false; try { migrated = !!localStorage.getItem(MIG); } catch { /* ignore */ }
+  if (!migrated) { h.Props.concat(h.CProps).forEach(p => { if (+p.saleAge === 75) p.saleAge = 0; }); try { localStorage.setItem(MIG, "1"); if (saved) localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: h.Props, Accts: h.Accts, CProps: h.CProps, CAccts: h.CAccts })); } catch { /* storage blocked */ } }
+  h.Props.forEach(p => { if (p.seed) p.saleAge = 0; });            // an untouched example row never carries a sale (older saves seeded age 75)
   Object.assign(state, h);
   cleanState(state);                                              // Corp_ACB blank = corporate unrealized gains not modelled
 })();
@@ -1682,10 +2002,11 @@ function renderHoldings() {
         <div class="grid grid-cols-2 gap-x-2 gap-y-1">${box("Market value ($)", "val", r.val)}${box("ACB ($, true cost base)", "acb", r.acb)}${box("Mortgage ($)", "mort", r.mort)}${box("HELOC drawn ($, not the limit)", "heloc", r.heloc || 0)}
           <div><label>HELOC rate (%, blank = ${HELOC_RATE_DEFAULT * 100}%)</label><input data-f="hRate" type="number" step="0.1" min="0" value="${r.hRate === "" || r.hRate == null ? "" : +(num(r.hRate) * 100).toFixed(3)}" placeholder="${HELOC_RATE_DEFAULT * 100}"></div>
           <div><label>HELOC use</label><select data-f="hUse" aria-label="HELOC use" class="!text-left"><option value="personal" ${r.hUse !== "inv" ? "selected" : ""}>Personal / Non-Deductible</option><option value="inv" ${r.hUse === "inv" ? "selected" : ""}>Investment / Deductible</option></select></div>
+          <div class="col-span-2"><label>Appreciation override (% / yr, blank = use global Real Estate Appreciation)</label><input data-f="appr" type="number" step="0.1" value="${r.appr === "" || r.appr == null ? "" : +(num(r.appr) * 100).toFixed(3)}" placeholder="global"></div>
           ${box(L.key === "CProps" ? "Net rental cash flow ($/yr, taxed in the corp)" : "Net rental cash flow ($/yr, pre-tax)", "net", r.net)}
           ${L.key === "CProps" ? "" : `<label class="col-span-2 flex items-center gap-2 !text-[13px] !text-slate-700"><input data-f="pre" type="checkbox" class="!w-auto accent-[#1f3864]" ${propPre(r) ? "checked" : ""}> Principal Residence Exemption (100% exempt)</label>`}
           <div class="col-span-2 text-xs text-slate-600 num" data-sum>${propSum(r)}</div>
-          <div class="col-span-2"><label>Planned sale age (blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
+          <div class="col-span-2"><label>Planned sale age (must be after current age; blank = hold for estate)</label><input data-f="saleAge" type="number" step="1" min="0" max="100" value="${r.saleAge ? r.saleAge : ""}" placeholder="hold"></div></div></div>`
       : `<div class="border rounded-lg p-2 space-y-1" data-i="${i}">${rowHead(r.name, "Account / asset name")}
         <select data-f="type" aria-label="Type" class="!text-left">${L.types.map(([v, l]) => `<option value="${v}" ${v === r.type ? "selected" : ""}>${l}</option>`).join("")}</select>
         <div class="grid grid-cols-3 gap-x-2">${box("Balance ($)", "bal", r.bal)}${box("ACB ($)", "acb", r.acb)}<div><label>Return (%)</label><input data-f="ret" type="number" step="0.1" value="${+(num(r.ret) * 100).toFixed(3)}"></div></div></div>`
@@ -1799,7 +2120,7 @@ function holdingTotals() {
       act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.sd > 0 ? (r.tosi ? ' <span class="text-red-600 font-medium" title="Subject to TOSI: top marginal rate">TOSI</span>' : ` <span class="text-emerald-700" title="${esc(r.tosiWhy)}">exempt</span>`) : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
   }
 }
-// ---------- Annual Report Baseline (Wayne A. Dong Inc. + Lexan Holdings Inc.) ----------
+// ---------- Annual Report Baseline (Operating Corp + Holdco) ----------
 const AR_KEY = "bcrc_annual_report_v1";
 const AR_FIELDS = [["reO", "Retained earnings, opening"], ["reC", "Retained earnings, closing"], ["rev", "Active revenue"], ["nonrec", "...of which non-recurring revenue"], ["over", "Deductible overhead (excl. salary)"],
   ["sal", "Owner salary (T4)"], ["spd", "Dividend to spouse"], ["int", "Interest / foreign income / rent"], ["pdv", "Cdn eligible portfolio dividends"], ["cg", "Realized capital gains (one-time)"],
@@ -1848,7 +2169,7 @@ $("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveA
 $("ar_year").addEventListener("input", e => { AR.year = e.target.value === "" ? "" : num(e.target.value); saveAR(); });
 $("arApply").addEventListener("click", arApply);
 $("arGain").addEventListener("click", () => { state.Corp_OTCG = arSum("cg"); if (!num(state.Corp_OTCGYear)) state.Corp_OTCGYear = num(state.StartYear) + 1; syncCards(); render(); });
-// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Wayne column absorbs the difference to the Lexan column).
+// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Operating Corp column absorbs the difference to the Holdco column).
 const STATE_TO_AR = { Corp_Rev: "rev", Corp_Over: "over", Corp_Sal: "sal", Sp_Div: "spd", Corp_CDA: "cda", Corp_RDTOH: "rd", Corp_ERDTOH: "erd", Corp_GRIP: "grip", Corp_PInt: "int", Corp_PDiv: "pdv" };
 function arFromState(sk) {
   if (sk === "Corp_Bal") { if (arHas("int") || arHas("pdv") || arHas("cg")) arApply(); return; }   // the passive yields are % of this balance
@@ -1857,7 +2178,7 @@ function arFromState(sk) {
   if ((sk === "Corp_PInt" || sk === "Corp_PDiv") && !(bal > 0)) return;
   const target = k === "rev" ? v + arV("w", "nonrec") + arV("l", "nonrec") : v;   // the grid holds gross revenue; the input holds revenue net of non-recurring
   const rest = +(target - arV("l", k)).toFixed(2);
-  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Wayne column takes the difference; if that would go negative, Lexan takes the whole figure
+  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Operating Corp column takes the difference; if that would go negative, Holdco takes the whole figure
   saveAR(); arPaint(); arSummary();
 }
 function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
@@ -1893,7 +2214,7 @@ for (const L of LISTS) {
     state[L.key].splice(+d.closest("[data-i]").dataset.i, 1); saveHoldings(); renderHoldings(); render();
   });
   $(L.pfx + "Add").addEventListener("click", () => {
-    state[L.key].push(L.kind === "prop" ? { name: "", pre: false, val: 0, acb: "", mort: 0, heloc: 0, hRate: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
+    state[L.key].push(L.kind === "prop" ? { name: "", pre: false, val: 0, acb: "", mort: 0, heloc: 0, hRate: "", appr: "", hUse: "personal", net: 0, saleAge: 0 } : { name: "", type: L.dflt, bal: 0, acb: "", ret: ROW_RET[L.dflt] });
     saveHoldings(); renderHoldings();
   });
 }
@@ -1903,6 +2224,7 @@ function holdingEdit(key, e) {
   if (f === "pre") { item.pre = e.target.checked; item.touchedPre = true; }
   else if (f === "name") { item.name = v; if (!item.touchedPre && key === "Props") { item.pre = PRIMARY_RE.test(v); const cb = row.querySelector('[data-f="pre"]'); if (cb) cb.checked = item.pre; } }
   else if (f === "hUse") item.hUse = v === "inv" ? "inv" : "personal";
+  else if (f === "appr") item.appr = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = global rate
   else if (f === "hRate") item.hRate = Number.isFinite(parseFloat(v)) ? parseFloat(v) / 100 : "";   // blank = default rate
   else if (f === "type") { item.type = v; if (!item.touchedRet) item.ret = ROW_RET[v]; }
   else if (f === "ret") { item.ret = num(v) / 100; item.touchedRet = true; }
@@ -2163,9 +2485,9 @@ function parseCorpReport(text) {
   }
   if (!found.over && !found.sal) { /* nothing */ }
   else if (found.over && found.sal && /total/i.test(found.over.line) && found.over.value > found.sal.value) { found.over = { value: found.over.value - found.sal.value, line: found.over.line + " (less owner salary)" }; }
-  const nL = (String(text).match(/lexan holdings/gi) || []).length, nW = (String(text).match(/wayne a\.? dong/gi) || []).length;
+  const nL = (String(text).match(/holdings?\b|holdco/gi) || []).length, nW = (String(text).match(/professional corp|operating (?:corp|company)/gi) || []).length;
   const ym = String(text).match(/(?:year|period|fiscal year)\s+ended?[^\n]{0,30}?\b(20\d\d)\b/i) || String(text).match(/\b(?:december|june|march|september)\s+\d{1,2},?\s+(20\d\d)/i);
-  const ent = nL > nW ? "lexan" : nW > nL ? "wayne" : "";   // the name that appears more often; a tie means choose the corporation yourself
+  const ent = nL > nW ? "hold" : nW > nL ? "op" : "";   // the name that appears more often; a tie means choose the corporation yourself
   return { found, entity: ent, year: ym ? +ym[1] : cols ? Math.max(...cols.years) : 0 };
 }
 // ----- PDF Import Preview & Confirm modal: always opens after a PDF (or pasted text) is read -----
@@ -2188,7 +2510,7 @@ function renderPdfModal() {
     <div class="text-slate-600">Source: <b>${esc(s.src)}</b> &mdash; ${s.lines.length} text line${s.lines.length === 1 ? "" : "s"} read${s.numPages ? ` from ${s.numPages} page${s.numPages === 1 ? "" : "s"}` : ""}. Review and edit every figure, or type in anything the automatic reader missed (blank rows are skipped). Nothing is saved until you click Apply.</div>
     <div id="pdfStatus" class="space-y-1">${pdfStatusHtml(s)}</div>
     <div class="grid grid-cols-2 gap-3">
-      <div class="fld"><label for="pdfEntity">Corporation</label><select id="pdfEntity"><option value="" ${!ent ? "selected" : ""}>Not detected (Wayne A. Dong Inc. is used)</option><option value="wayne" ${ent === "wayne" ? "selected" : ""}>Dr. Wayne A. Dong Inc.</option><option value="lexan" ${ent === "lexan" ? "selected" : ""}>Lexan Holdings Inc.</option></select></div>
+      <div class="fld"><label for="pdfEntity">Corporation</label><select id="pdfEntity"><option value="" ${!ent ? "selected" : ""}>Not detected (Operating Corp is used)</option><option value="op" ${ent === "op" ? "selected" : ""}>Operating Corp</option><option value="hold" ${ent === "hold" ? "selected" : ""}>Holdco</option></select></div>
       <div class="fld"><label for="pdfYear">Fiscal year</label><input id="pdfYear" type="number" step="1" value="${s.year || ""}" placeholder="e.g. 2026"></div>
     </div>
     <div class="overflow-x-auto"><table class="mini w-full"><thead><tr class="text-slate-500 text-left"><th>Line item</th><th>Figure ($)</th><th>Treatment</th><th>Found on</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
@@ -2223,7 +2545,7 @@ const CORP_TO_AR = { rev: "rev", over: "over", sal: "sal", div: "spd", pint: "in
 function applyCorpReview() {
   if (!pdfSess) return;
   const rows = readPdfRows(), entity = $("pdfEntity").value, year = Math.round(num($("pdfYear").value));
-  const en = entity === "lexan" ? "l" : "w", applied = [];
+  const en = entity === "hold" ? "l" : "w", applied = [];
   for (const r of rows) {
     const v = Math.max(0, r.value), rec = r.rec, k = CORP_TO_AR[r.key];
     if (r.key === "bal") { if (rec) { state.Corp_Bal = v; applied.push(`${r.label}: ${fmt$(v)}`); } continue; }   // the portfolio the passive yields are measured against
@@ -2234,9 +2556,9 @@ function applyCorpReview() {
   if (year >= 1990 && year <= 2100) AR.year = year;
   if (!num(state.Corp_OTCGYear) && num(state.Corp_OTCG) > 0) state.Corp_OTCGYear = num(state.StartYear) + 1;
   saveAR(); arRender(); arApply(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
-  const entName = en === "w" ? "Wayne A. Dong Inc." : "Lexan Holdings Inc.";
+  const entName = en === "w" ? "Operating Corp" : "Holdco";
   closePdfModal();
-  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Wayne A. Dong Inc. was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
+  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Operating Corp was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
   pdfSess = null;
 }
 async function runPdfOcr() {
