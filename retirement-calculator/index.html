@@ -21,6 +21,9 @@
   .num { font-variant-numeric: tabular-nums; }
   .fld input, .fld select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
   .fld label { font-size: 12px; color: var(--text-secondary); }
+  /* statement review: .fld forces width:100%, so give the compact editors their own widths */
+  #impBody [data-st] { width: auto; padding: 2px 4px; }
+  #impBody input.w-16 { width: 4rem; } #impBody input.w-20 { width: 5rem; } #impBody input.w-24 { width: 6rem; } #impBody input.w-28 { width: 7rem; } #impBody input.w-32 { width: 8rem; } #impBody input.w-64 { width: 16rem; max-width: 100%; }
   .btn { border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #fff; }
   .btn:hover { background: #f1f5f9; }
   .btn-primary { background: #1f3864; color: #fff; border-color: #1f3864; }
@@ -384,7 +387,7 @@
       <section data-card="import" data-title="Import statements" data-group="inputs" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
         <h2 class="font-semibold text-slate-800">Import statements</h2>
         <div id="drop" class="border-2 border-dashed border-slate-300 rounded-lg p-5 text-center text-sm text-slate-600 cursor-pointer">
-          Drop Wealthsimple, TD Direct Investing, IBKR (Flex Query) and Quicken <b>.csv</b> exports here (several brokerages at once), or click to choose. PDFs are read heuristically.
+          Drop Wealthsimple, TD Direct Investing, IBKR (Flex Query) and Quicken <b>.csv</b> exports here (several brokerages at once), or click to choose. Wealthsimple monthly statement <b>.pdf</b>s open an editable review (account, FX, cash, holdings) before anything is applied; other PDFs are read heuristically.
           <input id="fileIn" type="file" accept=".csv,.pdf" multiple class="hidden">
         </div>
         <div class="fld flex items-center gap-2"><label for="fx" class="whitespace-nowrap">USD to CAD rate</label><input id="fx" type="number" step="0.0001" value="1.38" class="max-w-[7rem]"></div>
@@ -1256,6 +1259,7 @@ function readRows(text) {
   return Papa.parse(text.replace(/^﻿/, ""), { skipEmptyLines: false, delimiter: "," }).data.map(r => r.map(c => c ?? ""));
 }
 function parseSource(src, map) {                 // -> [kind, holdings, message]
+  if (src.stmt) return ["wealthsimple-pdf", stmtHoldings(src.stmt), src.stmt.warnings.length ? `${src.stmt.warnings.length} parser warning(s): see the statement review` : null];
   if (src.holdings) return ["pdf", src.holdings, src.holdings.length ? "PDF is heuristic: review the buckets" : "no 'total value' lines recognised"];
   const rows = readRows(src.text);
   if (!rows.length) return ["unknown", [], "empty file"];
@@ -1273,6 +1277,7 @@ function parseSource(src, map) {                 // -> [kind, holdings, message]
 }
 const hashText = s => { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16) + s.length; };
 function fileDate(src) {
+  if (src.stmt && src.stmt.date) return src.stmt.date;
   const m = stemOf(src.name).match(/(\d{4})[-_]?(\d{2})[-_]?(\d{2})/);
   if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return `${m[1]}-${m[2]}-${m[3]}`;
   return new Date(src.mtime || 0).toISOString().slice(0, 10);
@@ -1307,9 +1312,9 @@ function importSources(sources, map = IBKR_ACCOUNT_MAP, tags = {}, ignore = []) 
 function buildFrame(holdings, fx, overrides = {}) {
   const rows = [], warnings = [];
   for (const h of holdings) {
-    const rate = { CAD: 1, USD: fx }[h.cur];
+    const rate = { CAD: 1, USD: h.fx || fx }[h.cur];
     if (rate === undefined) { warnings.push(`${h.account}: ${h.symbol || h.desc} is in ${h.cur}; only CAD/USD are converted, row skipped`); continue; }
-    const mv = h.mv * rate, ar = { CAD: 1, USD: fx }[h.acbCur] ?? rate;
+    const mv = h.mv * rate, ar = { CAD: 1, USD: h.fx || fx }[h.acbCur] ?? rate;
     let acb, assumed = false;
     if (h.acb !== null) acb = h.acb * ar; else { acb = mv; assumed = !h.cash; }
     const id = accId(h), ov = overrides[id];
@@ -1358,8 +1363,147 @@ function summarizeImport(rows) {
   if (accounts.some(a => a.bucket === "CPORT")) notes.push("Corporate Portfolio ACB was set from the import, so unrealized corporate gains now credit the CDA at death.");
   return { accounts, totals: t, notes: [...new Set(notes)], pprops, cprops, paccts, caccts };
 }
+// ---- Wealthsimple PDF monthly statement: structured heuristic parser (account metadata, summary/cash tables, holdings) ----
+// Input: text lines from pdf.js (columns separated by 3+ spaces). Output: an editable statement object, or null if it is not a Wealthsimple-style statement.
+const WS_NOISE = [
+  /^(cipf|canadian|member)(\s+(cipf|canadian|member))*$/i,
+  /^regulated by canadian investment regulatory organi[sz]ation/i,
+  /^r[ée]glement[ée]e?\s+par\s+organisme\s+canadien/i,
+  /^(page\s+)?\d{1,3}\s*(\/|of)\s*\d{1,3}$/i,                    // "1/8", "2/8", "Page 3 of 8"
+];
+function wsNormalize(lines) {
+  const out = [];
+  for (const raw of lines) {
+    const cols = String(raw).replace(/[   ]/g, " ").split(/\s{3,}/).map(c => c.trim()).filter(c => c && !WS_NOISE.some(rx => rx.test(c)));
+    if (cols.length) out.push(cols.join("   "));
+  }
+  return out;
+}
+function wsQty(s) {          // "100,0000" -> 100 (decimal comma / typo); "1,234" -> 1234; "1.234,5678" -> 1234.5678; "1,234.5678" -> 1234.5678
+  s = String(s).replace(/[$\s]/g, "");
+  if (/^\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d+,(\d{1,2}|\d{4,})$/.test(s)) s = s.replace(",", ".");
+  return parseNum(s);
+}
+const WS_NUM = /^\(?-?\$?\d[\d,]*(\.\d+)?\)?$/, WS_TICKER = /^[A-Z]{1,5}([.\-][A-Z])?$/;
+const WS_STOP = new Set(["INC", "CORP", "LTD", "ETF", "CL", "CLASS", "COM", "THE", "OF", "AND", "CO", "PLC", "ADR", "NEW", "LP", "TRUST", "FUND", "UNITS", "UNIT", "BANK", "COMMON", "SHARES", "CAD", "USD", "CASH", "TOTAL", "NA"]);
+const WS_HEADS = [["summary", /^portfolio summary\b/i], ["cash", /^portfolio cash\b/i], ["assets", /^portfolio assets\b/i], ["lending", /^stock lending\b/i],
+  ["other", /^(account activity|activity|transactions?|trade confirmations?|dividends?( and interest)?|income|fees( and charges)?|important information|disclosures?|notes?)\b/i]];
+const moneyIn = line => (String(line).match(MONEY) || []).map(m => parseNum(m)).filter(v => v !== null);
+const accTypeOf = text => {
+  const t = text.toLowerCase();
+  if (/\btfsa\b|tax[- ]free savings|\bceli\b/.test(t)) return "TFSA";
+  if (/\bfhsa\b|first home savings/.test(t)) return "FHSA";
+  if (/\brrsp\b|\brrif\b|\blira\b|registered retirement|\bspousal\b/.test(t)) return "RRSP";
+  if (/\bcorporate (investment )?account\b|\bholdco\b|\bbusiness account\b|\bcorporation account\b/.test(t)) return "CPORT";
+  if (/non[- ]?registered|personal account|joint account|\bmargin\b|individual account|\bcash account\b/.test(t)) return "NONREG";
+  return null;
+};
+function wsParseAssets(lines, secCur, warnings) {
+  const toks = [], used = new Set(); let cur = secCur;
+  lines.forEach((ln, li) => {
+    if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "CAD"; return; }
+    if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|holdings|assets)\b/i.test(ln)) { cur = "USD"; return; }
+    if (/\b(loan|recall)\b/i.test(ln) && !/quantity on loan/i.test(ln)) return;      // stock-lending rows: never holdings
+    if (/^total\b/i.test(ln.trim())) return;
+    ln.split(/\s+/).filter(Boolean).forEach((t, k) => {
+      if (t === "$" || t === "C$" || t === "US$") return;
+      if (/^(CAD|USD)$/.test(t)) { toks.push({ cc: t, li, cur }); return; }
+      toks.push({ t, li, first: k === 0 || toks.length === 0 || toks[toks.length - 1].li !== li, cur });
+    });
+  });
+  const rows = []; let i = 0, seg = 0;
+  while (i < toks.length) {
+    if (toks[i].cc || !WS_NUM.test(toks[i].t)) { i++; continue; }
+    let j = i; const nums = [];
+    while (j < toks.length && (toks[j].cc || WS_NUM.test(toks[j].t))) { if (!toks[j].cc) nums.push(toks[j]); j++; }
+    const segToks = toks.slice(seg, i).filter(x => !x.cc), cc = toks.slice(seg, j).find(x => x.cc);
+    const cands = segToks.filter(x => WS_TICKER.test(x.t) && !WS_STOP.has(x.t));
+    const tk = cands.find(x => x.first) || cands[0];
+    if (nums.length < 6) {                                 // a row needs Total/Segregated/On-loan qty + price + value + book cost
+      warnings.push(`${tk ? tk.t : "A row"}: only ${nums.length} numeric column(s) found (${nums.map(n => n.t).join(" ")}), expected 6. The row was skipped: add it manually.`);
+      nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j; continue;
+    }
+    if (!tk) { warnings.push(`Numbers with no ticker symbol before them (line ${nums[0].li + 1} of assets): ${nums.slice(0, 6).map(n => n.t).join(" ")}`); i = j; seg = j; continue; }
+    const v = nums.slice(0, 6).map((n, k) => (k < 3 ? wsQty(n.t) : parseNum(n.t)));
+    const ticker = tk.t, name = segToks.filter(x => x !== tk).map(x => x.t).join(" ");
+    rows.push({ ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
+    nums.slice(0, 6).forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li));
+    i = j; seg = j;
+  }
+  lines.forEach((ln, li) => { if (!used.has(li) && /\d/.test(ln) && !/^total\b/i.test(ln.trim()) && !/\b(loan|recall)\b/i.test(ln) && /[A-Z]{1,5}/.test(ln) && moneyIn(ln).length + (ln.match(/\d[\d,.]*/g) || []).length >= 3)
+    warnings.push(`Could not match this Portfolio Assets line to a holding: "${ln.slice(0, 90)}"`); });
+  for (const r of rows) {
+    if (r.price !== null && r.qty !== null && r.mv !== null && r.mv > 0 && Math.abs(r.qty * r.price - r.mv) > Math.max(1, 0.02 * r.mv)) warnings.push(`${r.ticker}: quantity × price (${(r.qty * r.price).toFixed(2)}) does not equal market value (${r.mv.toFixed(2)}): check the row`);
+  }
+  return rows;
+}
+function parseWealthsimpleStatement(rawLines, fileName) {
+  const lines = wsNormalize(rawLines), warnings = [];
+  const text = lines.join("\n");
+  if (!/portfolio assets/i.test(text) || !/portfolio summary|portfolio cash|closing cash balance/i.test(text)) return null;
+  // ---- split into sections; stock-lending tables are discarded
+  const sec = { head: [], summary: [], cash: [], assets: [], lending: [], other: [] }; let cur = "head";
+  for (const ln of lines) { const h = WS_HEADS.find(([, rx]) => rx.test(ln.trim())); if (h) { cur = h[0]; if (cur !== "other") { sec[cur].push(ln); continue; } } sec[cur].push(ln); }
+  const head = sec.head.slice(0, 60).join("\n");
+  // ---- header metadata
+  const type = accTypeOf(head) || accTypeOf(text.slice(0, 1500));
+  const noAcct = /\b[A-Z]{2}\d{2,3}[A-Z0-9]{3,10}\b/;
+  const mNo = head.match(/account\s*(?:number|no\.?|#)?\s*[:\-]?\s*([A-Z]{2}\d{2,3}[A-Z0-9]{3,10})\b/i) || head.match(noAcct) || text.match(noAcct);
+  const number = mNo ? (mNo[1] || mNo[0]).toUpperCase() : "";
+  const mP = text.match(/(\d{4}-\d{2}-\d{2})\s+(?:to|au|-)\s+(\d{4}-\d{2}-\d{2})/i);
+  const mFx = text.match(/\$\s*1\s*USD\s*=\s*\$\s*(\d+\.\d+)\s*CAD/i);
+  const nameLine = head.split("\n").find(l => /(order execution only|self[- ]directed|managed|invest)?.*\b(tfsa|rrsp|fhsa|rrif|lira|non-registered|personal|joint|corporate)\b.*\baccount\b/i.test(l) && l.length < 100);
+  // ---- summary + cash tables
+  const amountAfter = (arr, rx) => { const i = arr.findIndex(l => rx.test(l)); if (i < 0) return null; for (const l of [arr[i], arr[i + 1]]) { const m = l ? moneyIn(l) : []; if (m.length) return m[m.length - 1]; } return null; };
+  const sumAll = sec.summary.length ? sec.summary : lines;
+  const stated = { total: amountAfter(sumAll, /total portfolio market value/i), cash: amountAfter(sec.summary, /^cash\b(?!.*balance)/i),
+    cdn: amountAfter(sumAll, /canadian equities/i), us: amountAfter(sumAll, /\bu\.?s\.? equities/i) };
+  let cashCad = null, cashUsd = null, lastCur = null;
+  for (const l of (sec.cash.length ? sec.cash : lines)) {
+    const c = l.match(/\b(CAD|USD)\b/g);
+    if (!/closing cash balance/i.test(l)) { if (c && c.length === 1 && !moneyIn(l).length) lastCur = c[0]; continue; }
+    const pairs = [...l.matchAll(/\b(CAD|USD)\b\s*\$?\s*(\(?-?[\d,]+\.\d{2}\)?)/g)];
+    if (pairs.length) pairs.forEach(m => { const v = parseNum(m[2]); if (m[1] === "USD") cashUsd = v; else cashCad = v; });
+    else { const m = moneyIn(l); if (m.length) { const cc = (c && c[0]) || lastCur || "CAD"; if (cc === "USD") cashUsd = m[m.length - 1]; else cashCad = m[m.length - 1]; } }
+  }
+  const fx = mFx ? parseFloat(mFx[1]) : null;
+  if (!fx) warnings.push("No month-end FX rate ('$1 USD = $x CAD') found on this statement: using the default USD to CAD rate. Check it.");
+  // ---- holdings (stock-lending section excluded by construction)
+  const rows = wsParseAssets(sec.assets, "CAD", warnings);
+  if (!rows.length) warnings.push("No holdings could be read from the Portfolio Assets section: add rows manually or switch to summary totals.");
+  if (stated.cash !== null && (cashCad !== null || cashUsd !== null) && fx && Math.abs((cashCad || 0) + (cashUsd || 0) * fx - stated.cash) > 1)
+    warnings.push(`Closing cash balances (CAD ${(cashCad || 0).toFixed(2)} + USD ${(cashUsd || 0).toFixed(2)}) do not add up to the summary's Cash line (${stated.cash.toFixed(2)} CAD).`);
+  if (cashCad === null && cashUsd === null) { if (stated.cash !== null) cashCad = stated.cash; else warnings.push("No cash balance found: cash set to 0."); }
+  const lowType = type || "NONREG";
+  if (!type) warnings.push("Account type not recognised in the header: assumed Non-Registered. Pick the right type.");
+  if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
+  const st = { file: fileName, name: nameLine ? nameLine.replace(/\s+/g, " ").trim() : `${lowType} account`, number, type: lowType, guessed: !type,
+    period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
+    stated, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
+  const t = stmtTotals(st, 1.38);
+  if (stated.total !== null && Math.abs(t.total - stated.total) > 1)
+    warnings.push(`Holdings + cash = ${t.total.toFixed(2)} CAD but the statement's Total Portfolio Market Value is ${stated.total.toFixed(2)}: a holding may be missing or mis-read.`);
+  return st;
+}
+const stmtRate = (st, cur, dfx) => cur === "USD" ? (st.fx || dfx) : 1;
+function stmtTotals(st, dfx) {
+  const fx = st.fx || dfx, hold = st.rows.reduce((t, r) => t + num(r.mv) * stmtRate(st, r.cur, dfx), 0), cash = num(st.cashCad) + num(st.cashUsd) * fx;
+  return { hold, cash, total: st.mode === "summary" ? num(st.summaryTotal) : cash + hold };
+}
+const ST_BUCKET = { TFSA: "TFSA", RRSP: "RRSP", FHSA: "TFSA", NONREG: "NONREG", CPORT: "CPORT" };
+function stmtHoldings(st) {                 // editable statement -> importer holdings (native currency kept, FX of the statement)
+  const src = { name: st.file }, b = ST_BUCKET[st.type] || "NONREG", label = (st.name || st.type) + (st.number ? " " + mask(st.number) : ""), key = ["Wealthsimple", st.number || st.file], fx = st.fx || undefined;   // undefined: the importer's USD to CAD input applies
+  const mkh = o => mk(src, "Wealthsimple", key, label, b, st.guessed, Object.assign({ fx }, o));
+  if (st.mode === "summary") return num(st.summaryTotal) ? [mkh({ symbol: "TOTAL", desc: "Statement total (summary)", cur: "CAD", mv: num(st.summaryTotal) })] : [];
+  const out = [];
+  if (num(st.cashCad)) out.push(mkh({ symbol: "CASH CAD", desc: "Closing cash balance", cash: true, cur: "CAD", mv: num(st.cashCad), qty: num(st.cashCad), acb: num(st.cashCad) }));
+  if (num(st.cashUsd)) out.push(mkh({ symbol: "CASH USD", desc: "Closing cash balance", cash: true, cur: "USD", mv: num(st.cashUsd), qty: num(st.cashUsd), acb: num(st.cashUsd) }));
+  for (const r of st.rows) if (r.ticker || num(r.mv)) out.push(mkh({ symbol: r.ticker, desc: r.name || "", qty: r.qty, cur: r.cur === "USD" ? "USD" : "CAD", mv: num(r.mv), acb: r.book === null || r.book === undefined || r.book === "" ? null : num(r.book) }));
+  return out;
+}
 // ============================= IMPORT-END =============================
-if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { classify, parseNum, parseSource, importSources, buildFrame, summarizeImport, parsePdfLines, hintFromName });
+if (typeof module !== "undefined") module.exports = Object.assign(module.exports || {}, { classify, parseNum, parseSource, importSources, buildFrame, summarizeImport, parsePdfLines, hintFromName, wsNormalize, wsQty, parseWealthsimpleStatement, stmtTotals, stmtHoldings });
 </script>
 
 <script>
@@ -2611,6 +2755,8 @@ async function handleFiles(files) {
       const src = /\.pdf$/i.test(f.name) ? await (async () => {
           const ex = await pdfExtract(f), q = assessText(ex.lines, ex.numPages);
           ex.warnings.forEach(w => errs.push(`${f.name}: ${w}`));
+          const stmt = parseWealthsimpleStatement(ex.lines, f.name);       // structured Wealthsimple statement (own number handling: not normalizeNumbers)
+          if (stmt) return { name: f.name, mtime: f.lastModified, stmt };
           if (!q.ok) { pdfLog("warn", f.name, q.reason); errs.push(`${f.name}: ${q.reason}. No holdings could be read; use the CSV export, or import it through the Corporate Annual Report box (which offers OCR and manual entry).`); }
           return { name: f.name, mtime: f.lastModified, holdings: parsePdfLines(ex.lines.map(normalizeNumbers), f.name) };
         })()
@@ -2633,11 +2779,69 @@ const SRC_NOTE = {
   "Interactive Brokers": "IBKR account_map: ClientAccountID / alias to bucket. Edit the drop-down (code default: IBKR_ACCOUNT_MAP).",
   "Quicken": "If Quicken tracks accounts that you also import from a brokerage, set the duplicates to Ignored.",
 };
+const ST_TYPES = [["TFSA", "TFSA"], ["RRSP", "RRSP"], ["FHSA", "FHSA"], ["NONREG", "Non-Reg"], ["CPORT", "Corp"]];
+const stIn = (n, f, v, cls = "", extra = "") => `<input data-st="${esc(n)}" data-f="${f}" value="${esc(v ?? "")}" class="border rounded px-1 py-0.5 text-xs bg-white ${cls}" ${extra}>`;
+function stmtReviewHtml(fx) {       // editable review cards for structured statement PDFs (Wealthsimple)
+  const sts = imp.sources.filter(s => s.stmt);
+  if (!sts.length) return "";
+  return `<div class="space-y-3"><h3 class="font-semibold text-sm text-[#1f3864]">Statement review (editable)</h3>` + sts.map(src => {
+    const st = src.stmt, n = src.name, t = stmtTotals(st, fx), eff = st.fx || fx, summ = st.mode === "summary";
+    const live = [...st.warnings];
+    if (!summ && st.stated.total !== null && Math.abs(t.total - st.stated.total) > 1) { const m = `Account value ${fmt$(t.total)} differs from the statement's ${fmt$(st.stated.total)} (difference ${fmt$(t.total - st.stated.total)}).`; if (!live.some(w => w.startsWith("Holdings + cash"))) live.push(m); }
+    const rows = st.rows.map((r, i) => { const rt = num(r.mv) * stmtRate(st, r.cur, fx);
+      return `<tr class="border-t"><td class="!text-left">${stIn(n, "ticker", r.ticker, "w-16", `data-r="${i}"`)}</td><td>${stIn(n, "qty", r.qty, "w-24 text-right", `data-r="${i}" inputmode="decimal"`)}</td>
+        <td>${stIn(n, "price", r.price, "w-20 text-right", `data-r="${i}" inputmode="decimal"`)}</td>
+        <td><select data-st="${esc(n)}" data-f="cur" data-r="${i}" class="text-xs border rounded bg-white"><option ${r.cur === "CAD" ? "selected" : ""}>CAD</option><option ${r.cur === "USD" ? "selected" : ""}>USD</option></select></td>
+        <td>${stIn(n, "mv", r.mv, "w-24 text-right", `data-r="${i}" inputmode="decimal"`)}</td><td>${fmt$(rt)}</td>
+        <td><button type="button" class="btn !px-2" data-act="delrow" data-st="${esc(n)}" data-r="${i}" aria-label="Remove ${esc(r.ticker)}">✕</button></td></tr>`; }).join("");
+    return `<div class="border rounded-lg p-3 space-y-2 ${summ ? "bg-slate-50" : ""}">
+      <div class="flex flex-wrap items-end gap-3 text-xs">
+        <label class="grid">Account name${stIn(n, "name", st.name, "w-64")}</label><label class="grid">Account number${stIn(n, "number", st.number, "w-32")}</label>
+        <label class="grid">Account type<select data-st="${esc(n)}" data-f="type" class="text-xs border rounded bg-white py-0.5">${ST_TYPES.map(([v, l]) => `<option value="${v}" ${v === st.type ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="grid">Statement date${stIn(n, "date", st.date || "", "w-28", 'placeholder="YYYY-MM-DD"')}</label>
+        <label class="grid">USD→CAD used${stIn(n, "fx", st.fx ?? "", "w-20 text-right", `inputmode="decimal" placeholder="${fx}"`)}</label>
+        <label class="grid">Import as<select data-st="${esc(n)}" data-f="mode" class="text-xs border rounded bg-white py-0.5"><option value="items" ${summ ? "" : "selected"}>Itemized holdings + cash</option><option value="summary" ${summ ? "selected" : ""}>Summary total only</option></select></label>
+        <button type="button" class="btn !px-2 ml-auto" data-act="delst" data-st="${esc(n)}">Remove statement</button></div>
+      <div class="text-xs text-slate-500">${esc(n)}${st.period ? ` · period ${st.period[0]} to ${st.period[1]}` : ""} · FX ${st.fxFound ? `read from statement (${st.fx})` : st.fx ? "entered manually" : `not found, default ${fx} applies`}</div>
+      <div class="grid sm:grid-cols-4 gap-2 text-sm">
+        <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Total account value (CAD)</div><div class="font-bold text-[#1f3864]" data-total="${esc(n)}">${fmt$(t.total)}</div>${st.stated.total !== null ? `<div class="text-xs text-slate-400">statement: ${fmt$(st.stated.total)}</div>` : ""}</div>
+        <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Cash balance (CAD eq.)</div><div class="font-semibold">${fmt$(t.cash)}</div>
+          <div class="text-xs text-slate-500 flex gap-1 items-center">CAD ${stIn(n, "cashCad", st.cashCad, "w-20 text-right", 'inputmode="decimal"')} USD ${stIn(n, "cashUsd", st.cashUsd, "w-16 text-right", 'inputmode="decimal"')}</div></div>
+        <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Holdings (${st.rows.length}), CAD eq.</div><div class="font-semibold">${fmt$(t.hold)}</div>
+          ${st.stated.cdn !== null || st.stated.us !== null ? `<div class="text-xs text-slate-400">stmt: Cdn ${fmt$(st.stated.cdn || 0)} · US ${fmt$(st.stated.us || 0)}</div>` : ""}</div>
+        <div class="bg-white border rounded p-2"><div class="text-xs text-slate-500">Summary total (used when “Summary total only”)</div>${stIn(n, "summaryTotal", st.summaryTotal ?? "", "w-28 text-right", 'inputmode="decimal"')}</div></div>
+      ${summ ? `<p class="text-xs text-slate-500">Summary mode: the holdings table is ignored and the account is imported as one balance.</p>` : ""}
+      <div class="overflow-auto ${summ ? "opacity-50" : ""}"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Ticker</th><th>Qty</th><th>Price</th><th>Cur</th><th>Market value (native)</th><th>Market value (CAD)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <button type="button" class="btn" data-act="addrow" data-st="${esc(n)}">+ Add holding</button>
+      ${live.length ? `<ul class="text-xs text-amber-700 list-disc pl-4">${live.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : `<p class="text-xs text-green-800">All lines matched and the account reconciles to the statement.</p>`}</div>`;
+  }).join("") + `</div>`;
+}
+function stmtEdit(el) {
+  const src = imp.sources.find(s => s.name === el.dataset.st); if (!src || !src.stmt) return false;
+  const st = src.stmt, f = el.dataset.f, v = el.value, nv = x => { const n = parseFloat(String(x).replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : null; };
+  if (el.dataset.r !== undefined) {
+    const r = st.rows[+el.dataset.r]; if (!r) return false;
+    if (f === "ticker") r.ticker = v.toUpperCase().trim();
+    else if (f === "cur") r.cur = v;
+    else { r[f] = nv(v); if ((f === "qty" || f === "price") && r.qty !== null && r.price !== null) r.mv = +(r.qty * r.price).toFixed(2); }
+  } else if (["cashCad", "cashUsd", "summaryTotal", "fx"].includes(f)) st[f] = f === "summaryTotal" || f === "fx" ? nv(v) : (nv(v) ?? 0);
+  else if (f === "type") { st.type = v; st.guessed = false; }
+  else st[f] = v;
+  return true;
+}
+function stmtAct(i) {       // i = { act, st, r } read from the button
+  const src = imp.sources.find(s => s.name === i.st); if (!src || !src.stmt) return;
+  if (i.act === "delrow") src.stmt.rows.splice(+i.r, 1);
+  else if (i.act === "addrow") src.stmt.rows.push({ ticker: "", name: "", qty: null, price: null, cur: "CAD", mv: 0, book: null });
+  else if (i.act === "delst") imp.sources = imp.sources.filter(s => s !== src);
+  renderImport();
+}
 function openImport(errs = []) {
   imp.errs = errs; $("impModal").classList.remove("hidden"); renderImport();
 }
 function renderImport() {
-  const fx = num($("fx").value, 1.38) || 1.38;
+  const fx = num($("fx").value, 1.38) || 1.38, ae = document.activeElement, aeVal = ae && ae.tagName === "INPUT" ? [ae.value, ae.selectionStart, ae.selectionEnd] : null;
+  const focusSel = ae && ae.dataset && ae.dataset.st && $("impBody").contains(ae) ? `[data-st="${CSS.escape(ae.dataset.st)}"][data-f="${ae.dataset.f}"]` + (ae.dataset.r !== undefined ? `[data-r="${ae.dataset.r}"]` : ":not([data-r])") : null;   // Tab from one edited field to the next must not lose the caret
   const res = importSources(imp.sources, imp.map), fr = buildFrame(res.holdings, fx, imp.overrides), sm = summarizeImport(fr.rows);
   imp.cur = { sm, fr, res };
   const bySrc = new Map();
@@ -2661,13 +2865,15 @@ function renderImport() {
     <div class="flex flex-wrap items-center gap-3 fld"><label for="impFx">USD to CAD rate</label><input id="impFx" type="number" step="0.0001" value="${fx}" class="max-w-[7rem]">
       <button id="impSamples" class="btn">Load Sample Multi-Brokerage CSVs</button><button id="impMore" class="btn">Add files…</button><button id="impClear" class="btn">Clear all</button></div>
     <p class="text-xs text-slate-500">${log.map(esc).join("<br>") || "No files loaded. Drop CSVs on the importer or load the sample files."}</p>
+    ${stmtReviewHtml(fx)}
     ${sm.accounts.length ? `<div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Bucket</th><th>Lines</th><th>Cash (CAD)</th><th>Market value (CAD)</th><th>ACB (CAD)</th><th>Unrealized</th></tr></thead><tbody>${accRows}</tbody></table></div>
     <div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Bucket</th><th>Market value</th><th>of which cash</th><th>ACB</th><th>Unrealized gain</th><th>Taxable at ${pct(TAX.CG_Incl, 0)} inclusion</th></tr></thead><tbody>${bucketRows}</tbody></table></div>
     <details><summary class="text-sm font-semibold cursor-pointer">Holdings detail (${fr.rows.length} lines)</summary><div class="overflow-auto max-h-64 mt-2"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Symbol</th><th>Description</th><th>Qty</th><th>Cur</th><th>Value (native)</th><th>Value (CAD)</th><th>ACB (CAD)</th></tr></thead><tbody>${holdRows}</tbody></table></div></details>` : ""}
     <p class="text-sm"><b>Will set:</b> ${live.map(([k, v]) => `${k} <b>${fmt$(v)}</b>`).join(" · ") || "no balance inputs"}${nProp ? ` · <b>${nProp}</b> property row(s)` : ""}${nAcct ? ` · <b>${nAcct}</b> bank / alt account row(s)` : ""}</p>
     ${[...sm.notes, ...res.warnings, ...fr.warnings].length ? `<p class="text-xs text-amber-700">${[...sm.notes, ...res.warnings, ...fr.warnings].map(esc).join("<br>")}</p>` : ""}
     <p class="text-xs text-slate-500">Non-registered ACB drives the unrealized-gain tax at death and on withdrawals. Corporate ACB is shown for reference only; the engine taxes the HoldCo wind-up as dividends. Your CDA balance is not on statements: enter it yourself.</p>
-    <div class="flex gap-2"><button id="impApply" class="btn btn-primary" ${live.length || nProp || nAcct ? "" : "disabled"}>Apply to inputs</button><button id="impClose" class="btn">Close</button></div>`;
+    <div class="flex gap-2"><button id="impApply" class="btn btn-primary" ${live.length || nProp || nAcct ? "" : "disabled"}>Apply to Net Worth &amp; Accounts</button><button id="impClose" class="btn">Close</button></div>`;
+  if (focusSel) { const el = $("impBody").querySelector(focusSel); if (el) { el.focus(); if (aeVal && el.tagName === "INPUT") { el.value = aeVal[0]; try { el.setSelectionRange(aeVal[1], aeVal[2]); } catch { /* no selection */ } } } }   // keep text typed but not yet committed
   $("importOut").innerHTML = sm.accounts.length ? `<p class="text-slate-500">${imp.sources.length} file(s), ${sm.accounts.length} account(s) loaded. <button id="impReopen" class="underline text-[#1f3864]">Review &amp; apply</button></p>` : "";
   if ($("impReopen")) $("impReopen").addEventListener("click", () => openImport());
 }
@@ -2680,7 +2886,8 @@ function applyImport() {
   if (sm.pprops.length + sm.cprops.length + sm.paccts.length + sm.caccts.length) { saveHoldings(); renderHoldings(); }
   $("impModal").classList.add("hidden");
   render();
-  $("importOut").innerHTML = `<p class="text-green-800">Applied: ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS || k === "Corp_ACB").map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}${sm.pprops.length + sm.cprops.length ? ` · ${sm.pprops.length + sm.cprops.length} property row(s)` : ""}${sm.paccts.length + sm.caccts.length ? ` · ${sm.paccts.length + sm.caccts.length} account row(s)` : ""}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
+  const nwNow = startingNW(state).pers;
+  $("importOut").innerHTML = `<p class="text-green-800">Applied (Total Personal Net Worth now <b>${fmt$(nwNow)}</b>): ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS || k === "Corp_ACB").map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}${sm.pprops.length + sm.cprops.length ? ` · ${sm.pprops.length + sm.cprops.length} property row(s)` : ""}${sm.paccts.length + sm.caccts.length ? ` · ${sm.paccts.length + sm.caccts.length} account row(s)` : ""}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
   $("impReopen").addEventListener("click", () => openImport());
 }
 
@@ -2889,16 +3096,37 @@ $("fileIn").addEventListener("change", e => { handleFiles([...e.target.files]); 
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
 drop.addEventListener("drop", e => handleFiles([...e.dataTransfer.files]));
 $("btnSamples").addEventListener("click", loadSamples);
+const impInfo = el => { const b = el && el.closest ? el.closest("button") : null; return b ? { id: b.id, act: b.dataset.act, st: b.dataset.st, r: b.dataset.r } : null; };
+let impTimer = null;      // a field edit commits during a Tab/click focus change: re-render after it, so the newly focused field is kept
+const impRenderSoon = () => { clearTimeout(impTimer); impTimer = setTimeout(() => { impTimer = null; renderImport(); }, 0); };
+const impFlush = () => { if (impTimer !== null) { clearTimeout(impTimer); impTimer = null; renderImport(); } };
+function impDo(i) {
+  impFlush();
+  if (i.act) stmtAct(i);
+  else if (i.id === "impClose" || i.id === "impX") $("impModal").classList.add("hidden");
+  else if (i.id === "impApply") applyImport();
+  else if (i.id === "impSamples") loadSamples();
+  else if (i.id === "impMore") $("fileIn").click();
+  else if (i.id === "impClear") { imp.sources = []; imp.overrides = {}; imp.map = Object.assign({}, IBKR_ACCOUNT_MAP); renderImport(); }
+}
+// Editing a field commits on blur and re-renders the review; that would swallow the click on a button pressed right after typing
+// (the button is replaced between mousedown and mouseup). So a mouse press on a button while a field is focused commits the edit first and runs the action itself.
+let impSwallow = false;
+$("impModal").addEventListener("mousedown", e => {
+  impSwallow = false;
+  const i = impInfo(e.target), a = document.activeElement;
+  if (!i || e.button !== 0 || !(a && a.dataset && a.dataset.st && $("impBody").contains(a))) return;
+  impSwallow = true; e.preventDefault(); a.blur(); impFlush(); impDo(i);
+});
 $("impModal").addEventListener("click", e => {
-  const t = e.target;
-  if (t.id === "impModal" || t.id === "impClose" || t.id === "impX") $("impModal").classList.add("hidden");
-  else if (t.id === "impApply") applyImport();
-  else if (t.id === "impSamples") loadSamples();
-  else if (t.id === "impMore") $("fileIn").click();
-  else if (t.id === "impClear") { imp.sources = []; imp.overrides = {}; imp.map = Object.assign({}, IBKR_ACCOUNT_MAP); renderImport(); }
+  if (impSwallow && e.detail > 0) { impSwallow = false; return; }
+  impSwallow = false;
+  if (e.target.id === "impModal") { $("impModal").classList.add("hidden"); return; }
+  const i = impInfo(e.target); if (i) impDo(i);
 });
 $("impModal").addEventListener("change", e => {
-  if (e.target.dataset.acc) { imp.overrides[e.target.dataset.acc] = e.target.value; renderImport(); }
+  if (e.target.dataset.st) { if (stmtEdit(e.target)) impRenderSoon(); }
+  else if (e.target.dataset.acc) { imp.overrides[e.target.dataset.acc] = e.target.value; renderImport(); }
   else if (e.target.id === "impFx") { $("fx").value = num(e.target.value, 1.38) || 1.38; renderImport(); }
 });
 $("fx").addEventListener("input", () => { if (!$("impModal").classList.contains("hidden")) renderImport(); });
