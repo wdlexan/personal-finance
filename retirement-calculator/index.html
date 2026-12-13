@@ -39,6 +39,7 @@
   table.sched .colx { background: transparent; border: 0; color: #cbd5e1; font-weight: 700; cursor: pointer; padding: 0 2px; margin-left: 2px; line-height: 1; } table.sched .colx:hover { color: #fff; }
   input.bl, select.bl { background: #eaf2ff !important; box-shadow: inset 3px 0 0 #2f5597; }
   #arApply[aria-checked="true"] { background: #166534; border-color: #166534; color: #fff; }
+  td.oascross { background: #fff1f2 !important; color: #b91c1c; font-weight: 600; }
   .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
   table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
   table.sched thead tr.grp th.core { background: #1f3864; border-left: 0; }
@@ -291,6 +292,9 @@
           <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Tax-Minimizing Compensation &amp; Drawdown Optimizer</summary>
           <div class="space-y-2 mt-2">
             <p class="text-xs text-slate-500">Searches your current inputs under 2026 federal + BC rules and recommends (1) the salary / dividend / retained-earnings mix for the first working year and (2) the retirement drawdown set-up with the lowest lifetime tax including the terminal estate tax, without reducing the net after-tax estate. It runs the same projection engine as the schedule. Planning estimate only; confirm with your CPA.</p>
+            <div class="cgrid"><div><label for="c_OAS_Guard">OAS clawback guardrail</label><select id="c_OAS_Guard" data-k="OAS_Guard"><option value="0">Allow partial clawback</option><option value="1">Keep net income &le; OAS threshold</option></select></div>
+              <div><label for="c_OAS_Buf">Threshold buffer ($ below the threshold)</label><input id="c_OAS_Buf" data-k="OAS_Buf" type="number" step="1000" min="0"></div></div>
+            <p class="text-xs text-slate-500">With the guardrail on, retirement draws swap taxable money (RRSP/RRIF, corporate dividends, non-registered gains) for tax-free CDA, then TFSA, whenever net income would cross the OAS threshold ($95,323 in 2026, $97,801 in 2027, then indexed). Mandatory RRIF minimums, a required dividend draw and capital gains from a property sale cannot be swapped, so those years can still cross; they are shaded red in the schedule with a note on what pushed income over.</p>
             <div class="flex flex-wrap gap-2"><button id="optRun" type="button" class="btn btn-primary text-xs">Analyze my inputs</button><button id="optApply" type="button" class="btn text-xs" disabled>Apply Optimal Mix to Sliders</button><button id="optUndo" type="button" class="btn text-xs" disabled>Undo / reset to my inputs</button></div>
             <div id="optOut" class="text-xs"></div>
           </div>
@@ -568,6 +572,7 @@ const DEFAULTS = {
   Corp_PassOn: 0, Corp_PInt: 0, Corp_PCG: 0, Corp_PDiv: 0,  // explicit passive tax model on/off (Corp_Ret then = pre-tax return); yields on the corporate balance: interest/foreign/rent, realized gains, Cdn eligible dividends
   Corp_RevG: 0, Corp_OverG: 0, Corp_SalG: 0, Sp_DivG: 0, Corp_Post: 0,   // real growth per year above inflation for revenue, overhead, salary, spouse dividend; share of revenue/overhead/salary kept after clinical work ends (0 = stops)
   Corp_OTCG: 0, Corp_OTCGYear: 0,   // one-time realized corporate capital gain (nominal $) and the calendar year it is realized (0 = none); taxed through the passive model
+  OAS_Guard: 0, OAS_Buf: 0,   // OAS guardrail: 0 = allow partial clawback, 1 = keep net income at or under the OAS threshold (minus this buffer, $) by drawing CDA / TFSA instead of taxable money
   Corp_Fut: 0, Corp_FutStart: 0, Corp_FutEnd: 0, Corp_FutCPI: 1, Corp_SalStart: 0, Corp_SalEnd: 0, Corp_SalCPI: 1, Corp_SalCPP: 1,   // future corporate income (added to active revenue) and the salary window / indexing / CPP toggle
   Corp_ConnDiv: 0, Corp_ConnStart: 0, Corp_ConnEnd: 0, Corp_ConnCPI: 1,   // connected-corporation dividend received by the corporation ($/yr today's $, age window, CPI): tax-free, adds to the corporate balance, never AAII
   Corp_PassAmt: 0, Corp_PassStart: 0, Corp_PassEnd: 0, Corp_PassCPI: 1, Corp_PassNoProp: 1, Corp_PSOrd: 1, Corp_PSDiv: 0, Corp_PSCG: 0, Corp_CDAFirst: 1,   // passive income module: $/yr (today's $), start/end age (0 = now / horizon), CPI-indexed, net out corporate property rent, split shares (ordinary / eligible dividends / realized gains), CDA ahead of taxable dividends
@@ -629,12 +634,14 @@ function rrifFactor(age) {
 // Row 3 of each Calc_ sheet: strategy-dependent parameters.
 // Corporate draws: tax-free CDA dividends come out before taxable dividends (which are the ones that trigger RDTOH refunds).
 const cdaFirst = (rk, on) => on && rk.cda > rk.div ? Object.assign({}, rk, { cda: rk.div - 0.01 }) : rk;
+// OAS recovery threshold: $95,323 for 2026 and $97,801 for 2027 (published), then indexed by the inflation assumption.
+function oasThreshold(year, infl) { return year <= 2026 ? 95323 : year === 2027 ? 97801 : 97801 * Math.pow(1 + infl, year - 2027); }
 function strategyParams(I, S) {
   const melt = S === 2, defer = melt && I.Melt_Defer === "Yes";
   return {
     S,
     cppS: defer ? 70 : I.CPP_Start,
-    oasS: defer ? 70 : Math.max(65, I.OAS_Start),
+    oasS: defer ? 70 : Math.min(70, Math.max(65, I.OAS_Start)),
     convAge: melt ? Math.min(TAX.RRIF_Age, I.Melt_Start) : (I.EarlyRRIF === "Yes" ? Math.min(TAX.RRIF_Age, I.RetAge) : TAX.RRIF_Age),
     rank: cdaFirst(S === 1 ? STANDARD_ORDER : S === 2 ? MELTDOWN_ORDER
         : S === 4 ? (I.BF_Hold > 0 ? BRACKET_ORDER : STANDARD_ORDER)
@@ -821,6 +828,8 @@ function runProjection(inp, S, noCompare) {
     const spInc = I.Spouse_Inc * f;
     const spFed0 = fedTax(spInc, 0, 0, 0, sAge, idxF), spBc0 = bcTax(spInc, 0, 0, 0, sAge, idxB);
     const baseO = cpp + oas + rent + saleCg + sal;
+    const oasThrY = oasThreshold(year, I.Infl), capOn = I.OAS_Guard > 0 && oas > 0, capNI = oasThrY - Math.max(0, I.OAS_Buf);
+    const gdiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N), nfac = { div: gdiv, rr: 1 - splitR, nr: gfrac * TAX.CG_Incl };
     const sdGross = sdE * (1 + TAX.GU_E) + sdN * (1 + TAX.GU_N);
 
     const evalW = (W) => {
@@ -830,18 +839,30 @@ function runProjection(inp, S, noCompare) {
         for (const j of BUCKETS) if (j !== k && rank[j] < rank[k]) ahead += avF[j];
         a[k] = fz[k] + Math.min(avF[k], Math.max(0, W - ahead));
       }
+      let shifted = 0;
+      const niNow = () => { const E0 = nrDiv + (a.div + fd) * I.Corp_Elig, N0 = (a.div + fd) * (1 - I.Corp_Elig), rf = rrBase + a.rr;
+        return Math.max(0, baseO + rf - splitR * rf + a.nr * gfrac * TAX.CG_Incl + E0 * (1 + TAX.GU_E) + N0 * (1 + TAX.GU_N) - pDed); };
+      if (capOn) {   // guardrail: swap taxable withdrawals (least preferred first) for tax-free CDA, then TFSA, until net income is under the OAS threshold or no tax-free money is left
+        let ex = niNow() - capNI;
+        for (const k of ["rr", "div", "nr"].sort((x, y) => rank[y] - rank[x])) {
+          if (ex <= 0.5) break; const room = (av.cda - a.cda) + (av.tf - a.tf); if (room <= 0) break;
+          if (!(nfac[k] > 0) || !(a[k] > 0)) continue;
+          const amt = Math.min(a[k], ex / nfac[k], room), toC = Math.min(amt, av.cda - a.cda);
+          a[k] -= amt; a.cda += toC; a.tf += amt - toC; shifted += amt; ex = niNow() - capNI;
+        }
+      }
       const E = nrDiv + (a.div + fd) * I.Corp_Elig, N = (a.div + fd) * (1 - I.Corp_Elig);
       const rrif = rrBase + a.rr, spl = splitR * rrif;
       const O = baseO + rrif - spl + a.nr * gfrac * TAX.CG_Incl;
       const P = penOk * (rrif - spl);
       const NI = Math.max(0, O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N) - pDed);   // pDed: deductible (investment-use) HELOC interest
-      const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - TAX.OAS_Thr * idxF));
+      const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - oasThrY));   // 15% x (net income - threshold), never more than the OAS received
       const TI = NI - cl;
       const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
       const sTI = spInc + spl + (tosi ? 0 : sdGross);   // spouse: other income + split pension + grossed-up dividend (federal and BC dividend tax credits in fedTax / bcTax)
       const sfed = fedTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxF) + tT.fed, sbc = bcTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxB) + tT.bc;
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
-      return { W, a, rrif, spl, NI, cl, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
+      return { W, a, rrif, spl, NI, cl, shifted, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
     // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
     const clamp = w => Math.min(avTot, Math.max(0, w));
@@ -936,6 +957,8 @@ function runProjection(inp, S, noCompare) {
         aaiiPrev: b.aaii, grindCut: TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr), sbdLim, aSm, aGen, aTI, aTax, extraTax: (Math.min(aTI, TAX.SBD_Limit) - aSm) * (TAX.GenR - TAX.SBR),
         ordTax: pInc * TAX.Corp_Pass, cgTax: pCg * TAX.CG_Incl * TAX.Corp_Pass, dvTax: pDv * TAX.PartIV, pTax, pRdN, pRdE, pCda, rentTax: crent * TAX.Corp_Pass, rentRdN: (crent - cShield) * TAX.RDTOH_Add, propGainTax: cGtax, propCda: cCda,
         refE, refN, refund, taxPaidDivs: dE + dN, rdnBal: Math.max(0, rdN0 - refN), rdeBal: Math.max(0, rdE0 - refE) },
+      oasThr: oasThrY, niTest: R.NI, oasShift: R.shifted, oasCross: oas > 0 && R.NI > oasThrY,
+      oasParts: { rrif: R.rrif, div: (R.a.div + fd) * gdiv, cg: saleCg + R.a.nr * gfrac * TAX.CG_Incl },
       end: e,
     });
     b = e;
@@ -1790,20 +1813,26 @@ function render() {
   ];
   const incData = incSeries.map(([label, fn, c]) => ({ label, data: rows.map(r => d(r, fn(r))), backgroundColor: css(c), borderColor: "#fff", borderWidth: { top: 1 }, borderRadius: 2, borderSkipped: false }));
   const spendLine = { type: "line", label: "After-tax spending need", data: rows.map(r => d(r, r.spend)), borderColor: css("--text-primary"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, fill: false, order: -1 };
+  const oasLines = [
+    { type: "line", label: "OAS clawback", data: rows.map(r => d(r, r.claw)), borderColor: "#dc2626", backgroundColor: "#dc2626", borderWidth: 2, pointRadius: 0, fill: false, order: -1 },
+    { type: "line", label: "OAS threshold", data: rows.map(r => d(r, r.oasThr)), borderColor: "#7f1d1d", borderDash: [2, 3], borderWidth: 2, pointRadius: 0, fill: false, order: -1 },
+    { type: "line", label: "Net income (OAS test)", data: rows.map(r => d(r, r.niTest)), borderColor: "#f59e0b", borderWidth: 2, pointRadius: 0, fill: false, order: -1, hidden: false }];
   if (!charts.chInc) {
-    charts.chInc = mk("chInc", { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData] },
+    charts.chInc = mk("chInc", { type: "bar", data: { labels: ages, datasets: [spendLine, ...incData, ...oasLines] },
       options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 250 },
         plugins: { legend: legend(), tooltip: tooltipMoney }, scales: { x: { ...axisX(), stacked: true }, y: { ...axisY(), stacked: true } } } });
   } else {
     charts.chInc.data.labels = ages; charts.chInc.data.datasets[0].data = spendLine.data;
-    incData.forEach((s, i) => charts.chInc.data.datasets[i + 1].data = s.data); charts.chInc.update();
+    incData.forEach((s, i) => charts.chInc.data.datasets[i + 1].data = s.data);
+    oasLines.forEach((s, i) => { const ds = charts.chInc.data.datasets[incData.length + 1 + i]; if (ds) ds.data = s.data; });
+    charts.chInc.update();
   }
 
   // Schedule table
   const cols = [
     ["Year", r => r.year, "i"], ["Age", r => r.age, "i"],
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
-    ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
+    ["OAS clawback", r => d(r, r.claw)], ["Net OAS", r => d(r, r.oas - r.claw)], ["Net income (OAS test)", r => d(r, r.niTest)], ["OAS threshold", r => d(r, r.oasThr)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
     ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => r.sbdLim],
     ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["Connected dividend received (not AAII)", r => d(r, r.connDiv)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
@@ -1819,7 +1848,7 @@ function render() {
   ];
   schedCsv = () => WLE.toScheduleCsv(rows, cols.map(([label, fn]) => ({ label, value: fn })));   // every column, whatever is collapsed
   const GRP = { corp: ["Corp revenue", "Connected dividend received (not AAII)", "Owner salary", "Corp active income", "Corp after-tax retained", "RRSP room earned", "Corp passive income", "AAII (grind base)", "SBD limit", "Corp active tax", "Corp passive tax", "RDTOH refund", "NERDTOH", "ERDTOH", "RDTOH balance", "CDA distributed", "CDA balance"], inc: ["Total gross income", "CPP", "OAS", "Net rental", "Corp div/CDA", "RRSP/RRIF", "Non-reg W", "Non-reg div", "TFSA W", "TFSA in"],
-    tax: ["Personal tax", "Corporate tax", "OAS clawback", "Gross taxable inc", "Federal tax", "BC tax"],
+    tax: ["Personal tax", "Corporate tax", "OAS clawback", "Net OAS", "Net income (OAS test)", "OAS threshold", "Gross taxable inc", "Federal tax", "BC tax"],
     wl: ["WL Prem", "WL CSV", "WL Estate (CDA)", "Estate Tax (No WL)", "Estate Tax (With WL)", "Estate Tax Saved"], bal: ["Liquid", "RE equity (all)", "Estate tax", "Net estate"] };
   const grpOf = n => Object.keys(GRP).find(g => GRP[g].includes(n)) || "core";
   const gv = schedView.groups, allZero = n => { const c = cols.find(x => x[0] === n); return !!c && rows.every(r => c[3] === "%" || c[2] === "%" ? Math.abs(num(c[1](r))) < 1e-9 : Math.abs(num(c[1](r))) < 0.5); },
@@ -1837,6 +1866,11 @@ function render() {
     "Total gross income": "Cash inflow, NOT a tax base: CPP, OAS, rent, RRIF, dividends, owner salary and spouse dividends plus withdrawals of tax-free or already-taxed money (TFSA, CDA, non-registered principal).",
     "Personal tax": "Federal + BC income tax for you and your spouse (the spouse's increase from split pension and dividends). Excludes OAS clawback.",
     "Corporate tax": "Tax inside the corporation: active income (11% to the SBD limit, 27% above) + passive tax (50.67% on interest/rent, 25.335% on gains, 38.33% Part IV on Canadian dividends). Before RDTOH refunds.",
+    "OAS": "Gross OAS received: the start age you chose (65-70, +0.6% a month deferred, up to +36% at 70) and the extra 10% from age 75.",
+    "Net OAS": "Gross OAS less the recovery tax (clawback).",
+    "OAS clawback": "15% x (personal net income - OAS threshold), never more than the OAS received. Red = net income is over the threshold; hover for what pushed it over.",
+    "Net income (OAS test)": "Personal net income used for the OAS recovery test: pensions, RRIF, OAS, grossed-up dividends and taxable capital gains.",
+    "OAS threshold": "OAS recovery threshold: $95,323 (2026), $97,801 (2027), then indexed by your inflation assumption.",
     "Total tax paid": "Personal tax + OAS clawback + corporate tax (before RDTOH refunds).",
     "Personal eff. tax %": "(Personal tax + OAS clawback) / household taxable income = gross taxable income + the spouse's grossed-up dividend. Corporate tax is NOT in this ratio.",
     "Total burden %": "(Personal tax + OAS clawback + corporate tax - RDTOH refund) / (household taxable income - grossed-up dividends paid by the corporation + the corporation's taxable income earned this year, active + passive). Dividends are removed from the base so corporate income is counted once.",
@@ -1859,7 +1893,8 @@ function render() {
   $("thead").innerHTML = `<tr class="grp">${grpTh}<th class="csvOnly"></th></tr><tr>` + cols.map((c, k) => `<th class="${[c[3] ? "csvOnly" : "", hid(c[0]) ? "gh" : ""].filter(Boolean).join(" ")}${stk(k)}" title="${esc(TIPS[c[0]] || "")}">${c[0]}${anchor(k) || c[3] ? "" : ` <button type="button" class="colx" data-col="${esc(c[0])}" aria-label="Hide ${esc(c[0])} column" title="Hide column">&times;</button>`}</th>`).join("") + "</tr>";
   $("tbody").innerHTML = rows.map(r => `<tr data-y="${r.year}" title="Click to inspect the corporate passive-income math for ${r.year}" class="${r.depleted ? "depleted" : ""}${inspOpen.has(r.year) ? " open" : ""}">` + cols.map(([name, fn, t, h], k) => {
     const v = num(fn(r)), cc = t === "i" || t === "%" ? "" : getCellColorClass(v, TAX_COLS.has(name));
-    return `<td class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
+    const oc = r.oasCross && (name === "OAS clawback" || name === "Net income (OAS test)"), pp = r.oasParts, why = oc ? ` title="Net income ${fmt$(r.niTest / r.df)} is over the ${fmt$(r.oasThr / r.df)} OAS threshold. Includes: RRSP/RRIF ${fmt$(pp.rrif / r.df)}, corporate dividends (grossed up) ${fmt$(pp.div / r.df)}, taxable capital gains ${fmt$(pp.cg / r.df)}."` : "";
+    return `<td${why} class="${[h ? "csvOnly" : "", hid(name) ? "gh" : "", cc, oc ? "oascross" : ""].filter(Boolean).join(" ")}${stk(k)}">${t === "i" ? v : t === "%" ? pct(v) : (Math.abs(v) < 0.5 ? "-" : fmt$(v))}</td>`;
   }).join("") + "</tr>" + (inspOpen.has(r.year) ? `<tr class="insp"><td colspan="${cols.length}">${passMath(r, rows[rows.indexOf(r) - 1])}</td></tr>` : "")).join("");
   const hiddenCols = cols.filter(([n, , , h], k) => !h && !anchor(k) && colHid(n)).map(c => c[0]);
   $("schedBar").innerHTML = `<button type="button" class="chip ${schedView.compact ? "on" : ""}" data-fit>Fit to Screen</button><button type="button" class="chip" data-expand>Expand All</button><button type="button" class="chip" data-csv>Download CSV</button><span class="text-slate-400">|</span>` +
@@ -2215,7 +2250,7 @@ function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el =
 arRender(); arSummary();
 
 // ---------- Tax-minimizing compensation and drawdown optimizer ----------
-const OPT = { rec: null, undo: null, keys: ["Strategy", "Melt_Ceiling", "BF_Ceil", "Corp_Draw", "Sp_Div", "Split", "Corp_CDAFirst", "Corp_Sal", "Pri_NR", "Pri_CDA", "Pri_Div", "Pri_RRSP", "Pri_TFSA"] };
+const OPT = { rec: null, undo: null, keys: ["OAS_Guard", "OAS_Buf", "Strategy", "Melt_Ceiling", "BF_Ceil", "Corp_Draw", "Sp_Div", "Split", "Corp_CDAFirst", "Corp_Sal", "Pri_NR", "Pri_CDA", "Pri_Div", "Pri_RRSP", "Pri_TFSA"] };
 function optPayroll(sal, idxF, on) {   // employer CPP1 + CPP2 (the employee pays the same)
   if (!(sal > 0) || !on) return 0; const y = TAX.YMPE * idxF, ya = TAX.YAMPE * idxF;
   return TAX.CPP_Rate * Math.max(0, Math.min(sal, y) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, ya) - y);
@@ -2266,7 +2301,7 @@ function optRetire(I0) {
   sweep("Corp_Draw", draws);
   if (ceilKey) sweep(ceilKey, [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5].map(m => Math.round(thr * m / 1000) * 1000));
   sweep("Sp_Div", [0, 10000, 20000, 30000, 40000, 60000]);
-  sweep("Split", ["Yes", "No"]); sweep("Corp_Draw", draws);
+  sweep("Split", ["Yes", "No"]); sweep("Corp_Draw", draws); sweep("OAS_Guard", [1, 0]);
   if (ceilKey) sweep(ceilKey, [0.8, 0.9, 1, 1.1, 1.25].map(m => Math.round(thr * m / 1000) * 1000));
   return { base, best, runs };
 }
