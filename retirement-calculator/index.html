@@ -215,7 +215,7 @@
               </section>
 
       <section data-card="corporate" data-title="Corporate inputs" data-group="inputs" class="bg-white rounded-xl shadow-sm p-3 space-y-2 fld" id="corpCard">
-        <h2 class="font-semibold text-slate-800">Corporate Inputs (Dr. Wayne A. Dong Inc. / Lexan Holdings)</h2>
+        <h2 class="font-semibold text-slate-800">Corporate Inputs (Operating Corp / Holdco)</h2>
         <button id="corpImpLink" type="button" class="btn text-xs" data-nocollapse>Import accountant annual report PDF &rarr;</button>
         <div class="cgrid">
           <div><label for="c_Corp_Bal">Corp. portfolio market value ($)</label><input id="c_Corp_Bal" data-k="Corp_Bal" type="number" step="1000" ></div><div><label for="c_Corp_ACB">Corp. ACB ($, blank = n/a)</label><input id="c_Corp_ACB" data-k="Corp_ACB" type="number" step="1000" placeholder="blank"></div>
@@ -224,13 +224,13 @@
         </div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
         <details id="arCard" class="border-t pt-2" open>
-          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Dr. Wayne A. Dong Inc. &amp; Lexan Holdings Inc.)</summary>
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Corporate / Holdco)</summary>
           <div class="space-y-2 mt-2">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
               <label class="flex items-center gap-2 text-sm"><input id="ar_excl" type="checkbox" checked class="accent-[#1f3864]"> Exclude one-time / capital gains from the recurring extrapolation</label>
               <span class="fld flex items-center gap-1"><label for="ar_year" class="whitespace-nowrap">Report fiscal year</label><input id="ar_year" type="number" step="1" placeholder="2025" class="!w-20"></span>
             </div>
-            <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Prior-year annual report ($)</th><th>Wayne A. Dong Inc.</th><th>Lexan Holdings Inc.</th></tr></thead><tbody id="arRows"></tbody></table></div>
+            <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Prior-year annual report ($)</th><th>Operating Corp</th><th>Holdco</th></tr></thead><tbody id="arRows"></tbody></table></div>
             <div class="cgrid fld">
               <div><label for="c_Corp_RevG">Revenue growth above inflation (%/yr)</label><input id="c_Corp_RevG" data-k="Corp_RevG" data-pct type="number" step="0.1"></div>
               <div><label for="c_Corp_OverG">Overhead growth above inflation (%/yr)</label><input id="c_Corp_OverG" data-k="Corp_OverG" data-pct type="number" step="0.1"></div>
@@ -385,9 +385,9 @@
         <p class="text-xs text-slate-500">Everything is parsed locally in this browser tab; no file is uploaded.</p>
         <div id="corpImp" class="border-t pt-3 space-y-2">
           <h3 class="font-semibold text-sm text-slate-800">Corporate Accountant Annual Report / T2</h3>
-          <div class="fld"><label for="corpEntity">Corporation</label><select id="corpEntity"><option value="auto">Auto-detect from PDF text</option><option value="wayne">Dr. Wayne A. Dong Inc.</option><option value="lexan">Lexan Holdings Inc.</option></select></div>
+          <div class="fld"><label for="corpEntity">Corporation</label><select id="corpEntity"><option value="auto">Auto-detect from PDF text</option><option value="op">Operating Corp</option><option value="hold">Holdco</option></select></div>
           <div id="corpDrop" class="border-2 border-dashed border-slate-300 rounded-lg p-4 text-center text-sm text-slate-600 cursor-pointer">
-            Drop Corporate Accountant Annual Report / T2 PDF (Dr. Wayne A. Dong Inc. / Lexan Holdings Inc.), or click to choose.
+            Drop Corporate Accountant Annual Report / T2 PDF (corp documents), or click to choose.
             <input id="corpFileIn" type="file" accept=".pdf,application/pdf" multiple class="hidden">
           </div>
           <p class="text-xs text-emerald-800 bg-emerald-50 border border-emerald-300 rounded px-2 py-1">&#128274; Private: the PDF is read in this browser tab only. Its text is never uploaded or sent anywhere, and nothing is saved until you click Apply.</p>
@@ -983,8 +983,8 @@ const KIND_RULES = [      // what the account is; checked in order
   ["BANK", /chequing|checking|savings|\bbank\b|\bhisa\b|credit union|\bgic\b/],
   ["NONREG", /non[- ]?reg(istered)?|individual|joint|\bcash\b|margin|taxable|personal|brokerage|unregistered/],
 ];
-// Corporate if the account text names a corporation (Corp, Inc, Ltd, Holdings, HoldCo, Lexan ...). Registered plans and the home are never corporate.
-const CORP_HINT = /\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bholdings?\b|\blexan\b|\bpc\b|professional corp|\blimited\b/;
+// Corporate if the account text names a corporation (Corp, Inc, Ltd, Holdings, HoldCo ...). Registered plans and the home are never corporate.
+const CORP_HINT = /\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bholdings?\b|\bpc\b|professional corp|\blimited\b/;
 const subKind = t => { const k = KIND_RULES.find(([n, rx]) => ["WLCSV", "ALT"].includes(n) && rx.test(t.toLowerCase())); return k ? k[0] : "BANK"; };
 const RENTAL_HINT = /rental|investment property|income property|revenue|tenant|suite|strata unit|\brent\b/i;
 const CASH_TEXT = /\bcash\b|money market|high[- ]interest|\bhisa\b|sweep|chequing|checking|savings account/i;
@@ -2099,7 +2099,7 @@ function holdingTotals() {
       act.map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${x(r, r.cRev)}</td><td>${x(r, r.sal)}</td><td>${x(r, r.aTI)}</td><td>${x(r, r.sbdLim)}</td><td>${x(r, r.aTax)}</td><td>${x(r, r.aaii)}</td><td>${x(r, r.pTax)}</td><td>${x(r, r.sd)}${r.sd > 0 ? (r.tosi ? ' <span class="text-red-600 font-medium" title="Subject to TOSI: top marginal rate">TOSI</span>' : ` <span class="text-emerald-700" title="${esc(r.tosiWhy)}">exempt</span>`) : ""}</td><td>${x(r, r.refund)}</td><td>${x(r, r.grip)}</td><td>${x(r, r.rdE)}</td><td>${x(r, r.rdN)}</td><td>${x(r, r.rrspRoom)}</td></tr>`).join("") + `</tbody></table>`;
   }
 }
-// ---------- Annual Report Baseline (Wayne A. Dong Inc. + Lexan Holdings Inc.) ----------
+// ---------- Annual Report Baseline (Operating Corp + Holdco) ----------
 const AR_KEY = "bcrc_annual_report_v1";
 const AR_FIELDS = [["reO", "Retained earnings, opening"], ["reC", "Retained earnings, closing"], ["rev", "Active revenue"], ["nonrec", "...of which non-recurring revenue"], ["over", "Deductible overhead (excl. salary)"],
   ["sal", "Owner salary (T4)"], ["spd", "Dividend to spouse"], ["int", "Interest / foreign income / rent"], ["pdv", "Cdn eligible portfolio dividends"], ["cg", "Realized capital gains (one-time)"],
@@ -2148,7 +2148,7 @@ $("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveA
 $("ar_year").addEventListener("input", e => { AR.year = e.target.value === "" ? "" : num(e.target.value); saveAR(); });
 $("arApply").addEventListener("click", arApply);
 $("arGain").addEventListener("click", () => { state.Corp_OTCG = arSum("cg"); if (!num(state.Corp_OTCGYear)) state.Corp_OTCGYear = num(state.StartYear) + 1; syncCards(); render(); });
-// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Wayne column absorbs the difference to the Lexan column).
+// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Operating Corp column absorbs the difference to the Holdco column).
 const STATE_TO_AR = { Corp_Rev: "rev", Corp_Over: "over", Corp_Sal: "sal", Sp_Div: "spd", Corp_CDA: "cda", Corp_RDTOH: "rd", Corp_ERDTOH: "erd", Corp_GRIP: "grip", Corp_PInt: "int", Corp_PDiv: "pdv" };
 function arFromState(sk) {
   if (sk === "Corp_Bal") { if (arHas("int") || arHas("pdv") || arHas("cg")) arApply(); return; }   // the passive yields are % of this balance
@@ -2157,7 +2157,7 @@ function arFromState(sk) {
   if ((sk === "Corp_PInt" || sk === "Corp_PDiv") && !(bal > 0)) return;
   const target = k === "rev" ? v + arV("w", "nonrec") + arV("l", "nonrec") : v;   // the grid holds gross revenue; the input holds revenue net of non-recurring
   const rest = +(target - arV("l", k)).toFixed(2);
-  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Wayne column takes the difference; if that would go negative, Lexan takes the whole figure
+  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Operating Corp column takes the difference; if that would go negative, Holdco takes the whole figure
   saveAR(); arPaint(); arSummary();
 }
 function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
@@ -2462,9 +2462,9 @@ function parseCorpReport(text) {
   }
   if (!found.over && !found.sal) { /* nothing */ }
   else if (found.over && found.sal && /total/i.test(found.over.line) && found.over.value > found.sal.value) { found.over = { value: found.over.value - found.sal.value, line: found.over.line + " (less owner salary)" }; }
-  const nL = (String(text).match(/lexan holdings/gi) || []).length, nW = (String(text).match(/wayne a\.? dong/gi) || []).length;
+  const nL = (String(text).match(/holdings?\b|holdco/gi) || []).length, nW = (String(text).match(/professional corp|operating (?:corp|company)/gi) || []).length;
   const ym = String(text).match(/(?:year|period|fiscal year)\s+ended?[^\n]{0,30}?\b(20\d\d)\b/i) || String(text).match(/\b(?:december|june|march|september)\s+\d{1,2},?\s+(20\d\d)/i);
-  const ent = nL > nW ? "lexan" : nW > nL ? "wayne" : "";   // the name that appears more often; a tie means choose the corporation yourself
+  const ent = nL > nW ? "hold" : nW > nL ? "op" : "";   // the name that appears more often; a tie means choose the corporation yourself
   return { found, entity: ent, year: ym ? +ym[1] : cols ? Math.max(...cols.years) : 0 };
 }
 // ----- PDF Import Preview & Confirm modal: always opens after a PDF (or pasted text) is read -----
@@ -2487,7 +2487,7 @@ function renderPdfModal() {
     <div class="text-slate-600">Source: <b>${esc(s.src)}</b> &mdash; ${s.lines.length} text line${s.lines.length === 1 ? "" : "s"} read${s.numPages ? ` from ${s.numPages} page${s.numPages === 1 ? "" : "s"}` : ""}. Review and edit every figure, or type in anything the automatic reader missed (blank rows are skipped). Nothing is saved until you click Apply.</div>
     <div id="pdfStatus" class="space-y-1">${pdfStatusHtml(s)}</div>
     <div class="grid grid-cols-2 gap-3">
-      <div class="fld"><label for="pdfEntity">Corporation</label><select id="pdfEntity"><option value="" ${!ent ? "selected" : ""}>Not detected (Wayne A. Dong Inc. is used)</option><option value="wayne" ${ent === "wayne" ? "selected" : ""}>Dr. Wayne A. Dong Inc.</option><option value="lexan" ${ent === "lexan" ? "selected" : ""}>Lexan Holdings Inc.</option></select></div>
+      <div class="fld"><label for="pdfEntity">Corporation</label><select id="pdfEntity"><option value="" ${!ent ? "selected" : ""}>Not detected (Operating Corp is used)</option><option value="op" ${ent === "op" ? "selected" : ""}>Operating Corp</option><option value="hold" ${ent === "hold" ? "selected" : ""}>Holdco</option></select></div>
       <div class="fld"><label for="pdfYear">Fiscal year</label><input id="pdfYear" type="number" step="1" value="${s.year || ""}" placeholder="e.g. 2026"></div>
     </div>
     <div class="overflow-x-auto"><table class="mini w-full"><thead><tr class="text-slate-500 text-left"><th>Line item</th><th>Figure ($)</th><th>Treatment</th><th>Found on</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
@@ -2522,7 +2522,7 @@ const CORP_TO_AR = { rev: "rev", over: "over", sal: "sal", div: "spd", pint: "in
 function applyCorpReview() {
   if (!pdfSess) return;
   const rows = readPdfRows(), entity = $("pdfEntity").value, year = Math.round(num($("pdfYear").value));
-  const en = entity === "lexan" ? "l" : "w", applied = [];
+  const en = entity === "hold" ? "l" : "w", applied = [];
   for (const r of rows) {
     const v = Math.max(0, r.value), rec = r.rec, k = CORP_TO_AR[r.key];
     if (r.key === "bal") { if (rec) { state.Corp_Bal = v; applied.push(`${r.label}: ${fmt$(v)}`); } continue; }   // the portfolio the passive yields are measured against
@@ -2533,9 +2533,9 @@ function applyCorpReview() {
   if (year >= 1990 && year <= 2100) AR.year = year;
   if (!num(state.Corp_OTCGYear) && num(state.Corp_OTCG) > 0) state.Corp_OTCGYear = num(state.StartYear) + 1;
   saveAR(); arRender(); arApply(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
-  const entName = en === "w" ? "Wayne A. Dong Inc." : "Lexan Holdings Inc.";
+  const entName = en === "w" ? "Operating Corp" : "Holdco";
   closePdfModal();
-  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Wayne A. Dong Inc. was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
+  $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Operating Corp was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
   pdfSess = null;
 }
 async function runPdfOcr() {
