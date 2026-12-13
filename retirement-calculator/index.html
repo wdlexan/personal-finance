@@ -1728,6 +1728,9 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
   let saved = null; try { saved = JSON.parse(localStorage.getItem(HOLD_KEY) || "null"); } catch { /* ignore */ }
   const h = migrateHoldings(saved || state);
   if (!saved) h.Props.forEach(p => { p.seed = true; });             // seed = the untouched default example rental
+  const MIG = "bcRetirementCalc.saleAge75cleared.v1";               // one-time: the old default seeded age 75 and older saves kept it on edited rows; clear it once (re-enter any real sale age)
+  let migrated = false; try { migrated = !!localStorage.getItem(MIG); } catch { /* ignore */ }
+  if (!migrated) { h.Props.concat(h.CProps).forEach(p => { if (+p.saleAge === 75) p.saleAge = 0; }); try { localStorage.setItem(MIG, "1"); if (saved) localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: h.Props, Accts: h.Accts, CProps: h.CProps, CAccts: h.CAccts })); } catch { /* storage blocked */ } }
   h.Props.forEach(p => { if (p.seed) p.saleAge = 0; });            // an untouched example row never carries a sale (older saves seeded age 75)
   Object.assign(state, h);
   cleanState(state);                                              // Corp_ACB blank = corporate unrealized gains not modelled
