@@ -287,6 +287,14 @@
             <div><label for="c_Corp_ERDTOH">Opening ERDTOH ($)</label><input id="c_Corp_ERDTOH" data-k="Corp_ERDTOH" type="number" step="1000"></div>
           </div>
           <p class="text-xs text-slate-500">When On, the Corporate return in All inputs is read as a <b>pre-tax</b> return and passive tax is charged explicitly: interest, foreign dividends and rent 50.67% (30.67% to NERDTOH); gains 25.335% (15.335% to NERDTOH, the untaxed half to CDA); Canadian dividends 38.33% Part IV (all to ERDTOH). AAII = passive income + 50% of gains + Canadian dividends (including corporate rent); each $1 above $50,000 cuts next year's $500,000 SBD limit by $5 (nil at $150,000). Eligible dividends recover 38.33% from ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only. Yields must not exceed the return.</p>
+        <details id="optCard" class="border rounded-lg p-2 mt-1">
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Tax-Minimizing Compensation &amp; Drawdown Optimizer</summary>
+          <div class="space-y-2 mt-2">
+            <p class="text-xs text-slate-500">Searches your current inputs under 2026 federal + BC rules and recommends (1) the salary / dividend / retained-earnings mix for the first working year and (2) the retirement drawdown set-up with the lowest lifetime tax including the terminal estate tax, without reducing the net after-tax estate. It runs the same projection engine as the schedule. Planning estimate only; confirm with your CPA.</p>
+            <div class="flex flex-wrap gap-2"><button id="optRun" type="button" class="btn btn-primary text-xs">Analyze my inputs</button><button id="optApply" type="button" class="btn text-xs" disabled>Apply Optimal Mix to Sliders</button><button id="optUndo" type="button" class="btn text-xs" disabled>Undo / reset to my inputs</button></div>
+            <div id="optOut" class="text-xs"></div>
+          </div>
+        </details>
         <div class="border-t pt-2 space-y-1" id="futMod">
           <h3 class="font-semibold text-sm text-slate-800">Future Corporate Income &amp; Personal Salary</h3>
           <div class="cgrid">
@@ -2205,6 +2213,129 @@ function arFromState(sk) {
 }
 function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
 arRender(); arSummary();
+
+// ---------- Tax-minimizing compensation and drawdown optimizer ----------
+const OPT = { rec: null, undo: null, keys: ["Strategy", "Melt_Ceiling", "BF_Ceil", "Corp_Draw", "Sp_Div", "Split", "Corp_CDAFirst", "Corp_Sal", "Pri_NR", "Pri_CDA", "Pri_Div", "Pri_RRSP", "Pri_TFSA"] };
+function optPayroll(sal, idxF, on) {   // employer CPP1 + CPP2 (the employee pays the same)
+  if (!(sal > 0) || !on) return 0; const y = TAX.YMPE * idxF, ya = TAX.YAMPE * idxF;
+  return TAX.CPP_Rate * Math.max(0, Math.min(sal, y) - TAX.CPP_Exempt * idxF) + TAX.CPP2_Rate * Math.max(0, Math.min(sal, ya) - y);
+}
+// Part 1: first working year. Evaluate a salary; dividends are solved so the household nets exactly the target spending.
+function optWorkYear(I, r0, sal, lim, target) {
+  const age = r0.age, idxF = Math.pow(1 + I.Infl, Math.max(0, r0.year - TAX.TaxYear)), idxB = Math.pow(1 + I.Infl, Math.max(0, r0.year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
+  const R = r0.cRev, O = r0.cOver, cppEr = optPayroll(sal, idxF, I.Corp_SalCPP > 0);
+  const pre = R - O - sal - cppEr, A = Math.max(0, pre), sm = Math.min(A, lim), aTax = sm * TAX.SBR + (A - sm) * TAX.GenR;
+  const ret0 = pre - aTax, gripAvail = Math.max(0, I.Corp_GRIP) + (A - sm) * (1 - TAX.GenR), rdAvail = Math.max(0, I.Corp_RDTOH) + Math.max(0, I.Corp_ERDTOH);
+  const dMax = Math.max(0, ret0) + Math.max(0, I.Corp_Bal), room = sal > 0 ? Math.min(TAX.RRSP_Pct * sal, TAX.RRSP_Max * idxF) : 0;
+  const pers = (dE, dN) => { const ti = sal + dE * (1 + TAX.GU_E) + dN * (1 + TAX.GU_N); return fedTax(ti, dE, dN, 0, age, idxF) + bcTax(ti, dE, dN, 0, age, idxB); };
+  let best = null;
+  for (const eligFirst of [false, true]) {
+    const split = d => { const dE = eligFirst ? Math.min(d, gripAvail) : 0; return [dE, d - dE]; };
+    const net = d => { const [dE, dN] = split(d); return sal - cppEr - pers(dE, dN) + d; };
+    let lo = 0, hi = dMax; if (net(0) >= target) hi = 0; else if (net(hi) < target) lo = hi; else for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (net(m) >= target) hi = m; else lo = m; }
+    const d = hi, [dE, dN] = split(d), tax = pers(dE, dN), refund = Math.min(rdAvail, TAX.RDTOH_Refund * d), short = Math.max(0, target - net(d));
+    const cost = tax + 2 * cppEr + aTax - refund;
+    if (!best || cost < best.cost - 1) best = { sal, dE, dN, d, tax, cpp: 2 * cppEr, aTax, refund, cost, retained: ret0 - d + refund, room, sbd: sm, short, eligFirst };
+  }
+  return best;
+}
+function optWorking(I, rows) {
+  const r0 = rows[0]; if (!(r0.ret === 0 && r0.cRev > 0)) return null;
+  const lim = r0.sbdLim, target = Math.max(0, I.Spend);
+  const cur = optWorkYear(I, r0, r0.sal, lim, target); let best = null;
+  const top = Math.min(300000, Math.max(0, r0.cRev - r0.cOver));
+  for (let s = 0; s <= top + 1; s += 2500) { const c = optWorkYear(I, r0, s, lim, target); if (c.short > 50) continue; if (!best || c.cost < best.cost - 250 || (Math.abs(c.cost - best.cost) <= 250 && c.room > best.room)) best = c; }
+  return best ? { cur, best, lim, target } : { cur, best: cur, lim, target };
+}
+// Part 2: coordinate search over the engine's levers; the objective is the net after-tax estate at the end, with no new shortfall.
+function optRetire(I0) {
+  const score = (inp, S) => { const rows = runProjection(inp, S, true), sm = summarize(rows, rows), corpNet = rows.reduce((t, r) => t + (r.corpTax - r.refund) / r.df, 0);
+    return { rows, sm, S, inp, est: sm.estateEnd, short: sm.shortfall, tax: sm.lifeTax + corpNet, tot: sm.lifeTax + corpNet + sm.etEnd, corpNet }; };   // tot = lifetime tax + terminal estate tax: the quantity being minimized
+  const base = score(state, stratIdx()); let best = base, runs = 1;
+  const ok = c => c.short <= base.short + 1 && (!c.sm.depletion || (base.sm.depletion && c.sm.depletion >= base.sm.depletion));
+  const tryIt = (patch, S) => { const c = score(Object.assign({}, best.inp, patch), S ?? best.S); runs++; if (ok(c) && c.est >= base.est - 1 && c.tot < best.tot - 1) best = Object.assign(c, { patch: Object.assign({}, best.patch || {}, patch) }); };
+  const bk = { nr: "Pri_NR", cda: "Pri_CDA", div: "Pri_Div", rr: "Pri_RRSP", tf: "Pri_TFSA" };
+  const orders = [["cda", "div", "nr", "rr", "tf"], ["cda", "nr", "div", "rr", "tf"], ["cda", "div", "rr", "nr", "tf"], ["nr", "cda", "div", "rr", "tf"], ["cda", "rr", "div", "nr", "tf"], ["cda", "div", "nr", "tf", "rr"], ["cda", "nr", "rr", "div", "tf"]];
+  const common = { Corp_CDAFirst: 1 };
+  for (const S of [1, 2, 4]) tryIt(Object.assign({ Strategy: STRATEGIES[S - 1] }, common), S);
+  for (const o of orders) { const p = { Strategy: STRATEGIES[2], Corp_CDAFirst: 1 }; o.forEach((k, i) => { p[bk[k]] = i + 1; }); tryIt(p, 3); }
+  const thr = TAX.OAS_Thr * Math.pow(1 + I0.Infl, 0);
+  const sweep = (key, vals) => vals.forEach(v => tryIt({ [key]: v }));
+  const ceilKey = best.S === 2 ? "Melt_Ceiling" : best.S === 4 ? "BF_Ceil" : null;
+  const draws = [0, 10000, 20000, 30000, 40000, 50000, 60000, 80000, 100000, 120000];
+  sweep("Corp_Draw", draws);
+  if (ceilKey) sweep(ceilKey, [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5].map(m => Math.round(thr * m / 1000) * 1000));
+  sweep("Sp_Div", [0, 10000, 20000, 30000, 40000, 60000]);
+  sweep("Split", ["Yes", "No"]); sweep("Corp_Draw", draws);
+  if (ceilKey) sweep(ceilKey, [0.8, 0.9, 1, 1.1, 1.25].map(m => Math.round(thr * m / 1000) * 1000));
+  return { base, best, runs };
+}
+function optHtml(res) {
+  const { work, ret } = res, I = cleanInputs(state), d = fmt$;
+  let h = "";
+  if (work) {
+    const c = work.cur, b = work.best, sv = c.cost - b.cost;
+    h += `<div class="font-semibold text-slate-800 mt-1">1. Working years (first year, spending target ${d(work.target)} after tax)</div>
+    <table class="mini num w-full"><thead><tr class="text-slate-500"><th></th><th>Current inputs</th><th>Recommended</th></tr></thead><tbody>
+    <tr><td>Annual salary (T4)</td><td>${d(c.sal)}</td><td class="font-semibold">${d(b.sal)}</td></tr>
+    <tr><td>Non-eligible dividends</td><td>${d(c.dN)}</td><td class="font-semibold">${d(b.dN)}</td></tr>
+    <tr><td>Eligible dividends (limited to GRIP)</td><td>${d(c.dE)}</td><td class="font-semibold">${d(b.dE)}</td></tr>
+    <tr><td>Retained corporate earnings (after tax and dividends)</td><td>${d(c.retained)}</td><td class="font-semibold">${d(b.retained)}</td></tr>
+    <tr class="border-t"><td>Personal tax</td><td>${d(c.tax)}</td><td>${d(b.tax)}</td></tr>
+    <tr><td>CPP / CPP2 (employee + employer)</td><td>${d(c.cpp)}</td><td>${d(b.cpp)}</td></tr>
+    <tr><td>Corporate active tax (SBD limit ${d(work.lim)}: 11% / 27%)</td><td>${d(c.aTax)}</td><td>${d(b.aTax)}</td></tr>
+    <tr><td>RDTOH refund recovered</td><td>${d(c.refund)}</td><td>${d(b.refund)}</td></tr>
+    <tr><td>RRSP room earned (18%, annual cap)</td><td>${d(c.room)}</td><td>${d(b.room)}</td></tr>
+    <tr class="border-t font-semibold"><td>Total tax + CPP</td><td>${d(c.cost)}</td><td>${d(b.cost)} <span class="${sv > 0 ? "text-emerald-700" : "text-slate-500"}">(${sv > 0 ? "saves " : ""}${d(sv)}/yr)</span></td></tr></tbody></table>
+    <p class="text-slate-500">Salary is deducted at the corporation (11% / 27%) and taxed personally; CPP is counted as a cost here although it also buys future CPP benefits. Eligible dividends are used first only where that lowers the tax. Retained earnings are taxed again when they are later paid out, so a low-salary mix defers tax rather than removing it. Spouse income splitting and the CPP credit are not part of this first-year comparison.</p>`;
+  } else h += `<p class="text-slate-500">1. Working years: no active corporate income in the first projection year (or you are already retired), so there is no salary / dividend mix to optimize.</p>`;
+  const bb = ret.base, bo = ret.best, rr = bo.rows.filter(r => r.ret), nY = Math.max(1, rr.length), pers = x => x.rows.filter(r => r.ret).reduce((t, r) => t + (r.tax + r.corpTax - r.refund) / r.df, 0);   // personal + corporate tax net of RDTOH refunds, retirement years
+  const lifeB = bb.tax, lifeO = bo.tax, estB = bb.est, estO = bo.est, tB = bb.sm.etEnd, tO = bo.sm.etEnd;
+  const p = bo.patch || {}, order = bo.S === 3 ? ["nr", "cda", "div", "rr", "tf"].sort((a, c) => num(bo.inp[bk2[a]]) - num(bo.inp[bk2[c]])).map(k => ({ nr: "non-registered", cda: "CDA", div: "taxable dividends", rr: "RRSP/RRIF", tf: "TFSA" }[k])).join(" &rarr; ") : "";
+  h += `<div class="font-semibold text-slate-800 mt-2">2. Retirement drawdown and corporate extraction (${ret.runs} projections searched)</div>
+    <table class="mini num w-full"><thead><tr class="text-slate-500"><th></th><th>Current inputs</th><th>Optimized</th></tr></thead><tbody>
+    <tr><td>Strategy</td><td>${esc(STRATEGIES[bb.S - 1])}</td><td class="font-semibold">${esc(STRATEGIES[bo.S - 1])}</td></tr>
+    <tr><td>Target corporate dividend draw ($/yr, today's $)</td><td>${d(bb.inp.Corp_Draw)}</td><td class="font-semibold">${d(bo.inp.Corp_Draw)}</td></tr>
+    ${bo.S === 2 ? `<tr><td>RRSP meltdown ceiling</td><td>${d(bb.inp.Melt_Ceiling)}</td><td class="font-semibold">${d(bo.inp.Melt_Ceiling)}</td></tr>` : ""}${bo.S === 4 ? `<tr><td>Bracket-fill ceiling</td><td>${d(bb.inp.BF_Ceil)}</td><td class="font-semibold">${d(bo.inp.BF_Ceil)}</td></tr>` : ""}
+    <tr><td>Dividend to spouse ($/yr)</td><td>${d(bb.inp.Sp_Div)}</td><td class="font-semibold">${d(bo.inp.Sp_Div)}</td></tr><tr><td>Pension income splitting</td><td>${esc(bb.inp.Split)}</td><td class="font-semibold">${esc(bo.inp.Split)}</td></tr>
+    <tr class="border-t"><td>Lifetime tax (personal + OAS clawback + corporate net of refunds)</td><td>${d(lifeB)}</td><td>${d(lifeO)}</td></tr>
+    <tr><td>Average annual tax in retirement (personal + corporate net)</td><td>${d(pers(bb) / Math.max(1, bb.rows.filter(r => r.ret).length))}</td><td>${d(pers(bo) / nY)} <span class="text-slate-500">(${pers(bb) / Math.max(1, bb.rows.filter(r => r.ret).length) - pers(bo) / nY >= 0 ? "saves " : "up "}${d(Math.abs(pers(bb) / Math.max(1, bb.rows.filter(r => r.ret).length) - pers(bo) / nY))}/yr)</span></td></tr>
+    <tr><td>Terminal estate tax (age ${bo.rows[bo.rows.length - 1].age})</td><td>${d(tB)}</td><td>${d(tO)}</td></tr>
+    <tr><td>Lifetime tax + terminal estate tax (minimized)</td><td>${d(lifeB + tB)}</td><td class="font-semibold ${lifeO + tO < lifeB + tB ? "text-emerald-700" : ""}">${d(lifeO + tO)} (${lifeB + tB - lifeO - tO >= 0 ? "saves " : "up "}${d(Math.abs(lifeB + tB - lifeO - tO))})</td></tr>
+    <tr class="border-t font-semibold"><td>Net after-tax estate</td><td>${d(estB)}</td><td>${d(estO)} <span class="${estO > estB ? "text-emerald-700" : "text-slate-500"}">(${estO - estB >= 0 ? "+" : ""}${d(estO - estB)})</span></td></tr></tbody></table>
+    <ol class="list-decimal ml-4 mt-1 space-y-0.5"><li>Corporate funds: tax-free <b>CDA</b> dividends come out first${order ? ` (order: ${order})` : ""}.</li>
+    <li>Then taxable dividends: ${d(bo.inp.Corp_Draw)}/yr (today's $) is drawn so ERDTOH / NERDTOH is refunded at 38.33% ($1 per $2.61); ${bo.S === 4 ? "bracket-fill keeps taxable income under " + d(bo.inp.BF_Ceil) + " before age 72" : bo.S === 2 ? "the meltdown keeps taxable income near " + d(bo.inp.Melt_Ceiling) : "the OAS clawback threshold is " + d(TAX.OAS_Thr)} to stay below the OAS clawback.</li>
+    <li>RRSP/RRIF and TFSA fill the rest: RRSP in the lower brackets before the age-71/72 RRIF minimums, the TFSA last as a tax-free buffer.</li>
+    <li>Spouse: dividend ${d(bo.inp.Sp_Div)}/yr (TOSI exemption applies per your screening answers and automatically once you are 65) and pension splitting ${esc(bo.inp.Split)}.</li></ol>
+    <div class="font-semibold text-slate-800 mt-2">Optimized cash mix, first retirement years (today's $)</div>
+    <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Year</th><th>Age</th><th>CDA</th><th>Taxable corp dividends</th><th>RRSP/RRIF</th><th>Non-reg</th><th>TFSA</th><th>Tax</th><th>OAS clawback</th></tr></thead><tbody>` +
+    rr.slice(0, 10).map(r => `<tr class="border-t"><td>${r.year}</td><td>${r.age}</td><td>${d(r.cdaUsed / r.df)}</td><td>${d((r.corp - r.cdaUsed) / r.df)}</td><td>${d(r.rrif / r.df)}</td><td>${d((r.nrW + r.nrDiv) / r.df)}</td><td>${d(r.tfW / r.df)}</td><td>${d(r.tax / r.df)}</td><td>${d(r.claw / r.df)}</td></tr>`).join("") + `</tbody></table></div>`;
+  return h;
+}
+const bk2 = { nr: "Pri_NR", cda: "Pri_CDA", div: "Pri_Div", rr: "Pri_RRSP", tf: "Pri_TFSA" };
+$("optRun").addEventListener("click", () => {
+  const out = $("optOut"); out.textContent = "Searching…";
+  setTimeout(() => {   // let the message paint first
+    try {
+      const I = cleanInputs(state), rows = (last && last.rows[stratIdx() - 1]) || runProjection(state, stratIdx());
+      const work = optWorking(I, rows), ret = optRetire(I);
+      OPT.rec = { work, ret }; out.innerHTML = optHtml(OPT.rec); $("optApply").disabled = false;
+    } catch (e) { out.innerHTML = `<p class="text-red-600">Optimizer failed: ${esc(e.message)}</p>`; }
+  }, 20);
+});
+$("optApply").addEventListener("click", () => {
+  if (!OPT.rec) return; const { work, ret } = OPT.rec, patch = ret.best.inp, wasOn = AR.on === true;
+  OPT.undo = {}; OPT.keys.forEach(k => { OPT.undo[k] = state[k]; });
+  OPT.keys.forEach(k => { if (k in patch && k !== "Corp_Sal") state[k] = patch[k]; });
+  if (work && work.best) state.Corp_Sal = work.best.sal;
+  if (wasOn) { AR.on = false; AR.snap = null; saveAR(); }   // the optimizer's values are custom inputs, so the recurring baseline steps aside
+  pushStateToControls(); syncCards(); render(); $("optUndo").disabled = false;
+  $("optOut").insertAdjacentHTML("afterbegin", `<div class="text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-1 mb-1">Optimal mix applied to the inputs${wasOn ? " (the recurring baseline was switched OFF)" : ""}. Use Undo to go back.</div>`);
+});
+$("optUndo").addEventListener("click", () => {
+  if (!OPT.undo) return; OPT.keys.forEach(k => { state[k] = OPT.undo[k]; }); OPT.undo = null; $("optUndo").disabled = true;
+  pushStateToControls(); syncCards(); render();
+});
 function syncPass() {
   $("v_Fut").textContent = fmt$(state.Corp_Fut); $("v_Sal").textContent = fmt$(state.Corp_Sal);
   const pc = k => Math.round(num(state[k]) * 100); $("v_PassAmt").textContent = fmt$(state.Corp_PassAmt);
