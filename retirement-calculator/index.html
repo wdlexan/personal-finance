@@ -1420,15 +1420,20 @@ function wsParseAssets(lines, secCur, warnings) {
     const segToks = toks.slice(seg, i).filter(x => !x.cc), cc = toks.slice(seg, j).find(x => x.cc);
     const cands = segToks.filter(x => WS_TICKER.test(x.t) && !WS_STOP.has(x.t));
     const tk = cands.find(x => x.first) || cands[0];
-    if (nums.length < 6) {                                 // a row needs Total/Segregated/On-loan qty + price + value + book cost
-      warnings.push(`${tk ? tk.t : "A row"}: only ${nums.length} numeric column(s) found (${nums.map(n => n.t).join(" ")}), expected 6. The row was skipped: add it manually.`);
-      nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j; continue;
+    if (nums.length < 5) {                                 // holding rows carry 5 or 6 numbers; fewer is not a holding
+      nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j;     // always restart the next record after this run, so a stray "A row (100)" fragment can't become its ticker
+      if (nums.length < 2) continue;                       // a lone number (e.g. "(500)") is just text: no warning
+      warnings.push(`${tk ? tk.t : "A row"}: only ${nums.length} numeric column(s) found (${nums.map(n => n.t).join(" ")}), expected 5 or 6. The row was skipped: add it manually.`);
+      continue;
     }
     if (!tk) { warnings.push(`Numbers with no ticker symbol before them (line ${nums[0].li + 1} of assets): ${nums.slice(0, 6).map(n => n.t).join(" ")}`); i = j; seg = j; continue; }
-    const v = nums.slice(0, 6).map((n, k) => (k < 3 ? wsQty(n.t) : parseNum(n.t)));
+    // 6 columns: total qty, segregated qty, qty on loan, price, market value, book cost. 5 columns: the loan column was not extracted (loan = total - segregated).
+    const six = nums.length >= 6, vals = nums.slice(0, six ? 6 : 5), nQ = six ? 3 : 2;
+    const v = vals.map((n, k) => (k < nQ ? wsQty(n.t) : parseNum(n.t)));
+    if (!six) v.splice(2, 0, Math.max(0, (v[0] ?? 0) - (v[1] ?? 0)));
     const ticker = tk.t, name = segToks.filter(x => x !== tk).map(x => x.t).join(" ");
     rows.push({ ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
-    nums.slice(0, 6).forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li));
+    vals.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li));
     i = j; seg = j;
   }
   lines.forEach((ln, li) => { if (!used.has(li) && /\d/.test(ln) && !/^total\b/i.test(ln.trim()) && !/\b(loan|recall)\b/i.test(ln) && /[A-Z]{1,5}/.test(ln) && moneyIn(ln).length + (ln.match(/\d[\d,.]*/g) || []).length >= 3)
