@@ -19,6 +19,8 @@
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
   input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #1f3864; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
   .num { font-variant-numeric: tabular-nums; }
+  .mcspin { display: inline-block; width: 11px; height: 11px; border: 2px solid #cbd5e1; border-top-color: #1f3864; border-radius: 50%; animation: mcspin .8s linear infinite; vertical-align: -1px; }
+  @keyframes mcspin { to { transform: rotate(360deg); } }
   .fld input, .fld select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
   .fld label { font-size: 12px; color: var(--text-secondary); }
   /* import accounts table: long names wrap inside their own column; the entity/bucket selectors sit under the name, the figures never share space with them */
@@ -507,6 +509,67 @@
         </div>
         <p class="text-xs text-slate-500 mt-2">Total gross income = all cash received (CPP, OAS, rent, RRIF, dividends, salary and withdrawals, including tax-free ones). Personal tax is federal + BC (including spouse tax on split income); OAS clawback is shown separately. Corporate tax is paid inside the corporation on rental income and property gains (the 50.67% passive rate, before RDTOH refunds); tax on portfolio returns is already inside the after-tax corporate return. Personal eff. tax % = personal tax + OAS clawback over household taxable income. Total burden % adds corporate tax (net of RDTOH refunds) to the numerator and the corporation's own taxable income (less the dividends it pays out) to the denominator. Hover a column heading for its exact formula. Total gross income is cash inflow, not a tax base.</p>
       </section>
+
+      <!-- ===================== Monte Carlo tab (three cards, group "mc") ===================== -->
+      <section data-card="mcSettings" data-title="Simulation settings" data-group="mc" class="bg-white rounded-xl shadow-sm p-5 space-y-4 fld border-l-4 border-[#1f3864]">
+        <h2 class="font-semibold text-slate-800">Monte Carlo: simulation settings <span id="mcBusy" class="hidden text-xs font-normal text-slate-500"><span class="mcspin" aria-hidden="true"></span> <span id="mcBusyTxt">Running…</span></span></h2>
+        <p class="text-xs text-slate-600">Re-runs the full year-by-year tax and drawdown engine (RRIF minimums, TFSA, non-registered, corporate dividends / CDA / SBD, real estate, one-time expenses, federal + BC tax) over random market sequences, using every other input on this page.</p>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+          <div><label for="mc_n">Number of simulations</label><select id="mc_n"><option>250</option><option>500</option><option selected>1000</option><option>2500</option></select></div>
+          <div><label for="mc_eq">Equity % of portfolio</label><input id="mc_eq" type="number" min="0" max="100" step="5" value="70"></div>
+          <div><label>Fixed income %</label><div id="mc_fi" class="num text-sm text-right py-1 font-semibold text-[#1f3864]">30%</div></div>
+          <div><label for="mc_seed" title="Same seed = same results. Run Simulation draws a fresh one.">Random seed</label><input id="mc_seed" type="number" min="1" step="1" value="20260101"></div>
+        </div>
+        <div>
+          <div class="text-xs text-slate-500 mb-1">Return generation method</div>
+          <div class="seg flex" id="mcMethod" role="group" aria-label="Return generation method"><button type="button" data-m="bootstrap">Historical Bootstrap (default)</button><button type="button" data-m="parametric">Parametric (Log-Normal)</button></div>
+        </div>
+        <div id="mcBoot" class="space-y-1">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+            <div><label for="mc_block">Sampling block</label><select id="mc_block"><option value="1">1 year (annual pairs)</option><option value="3" selected>3-year contiguous blocks</option><option value="5">5-year contiguous blocks</option></select></div>
+          </div>
+          <p class="text-xs text-slate-500">Samples 1970–2025 annual returns for equities (50% S&amp;P/TSX, 50% S&amp;P 500), Canadian universe bonds and Canadian CPI, together, so crashes and inflation spikes keep their real-world clustering. Figures are rounded approximations (2025 estimated), not a licensed data feed.</p>
+        </div>
+        <div id="mcPar" class="hidden space-y-1">
+          <div class="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+            <div><label for="mc_eqMean">Equity mean %</label><input id="mc_eqMean" type="number" step="0.1"></div>
+            <div><label for="mc_eqSd">Equity volatility %</label><input id="mc_eqSd" type="number" step="0.5" min="0"></div>
+            <div><label for="mc_bdMean">Bond mean %</label><input id="mc_bdMean" type="number" step="0.1"></div>
+            <div><label for="mc_bdSd">Bond volatility %</label><input id="mc_bdSd" type="number" step="0.5" min="0"></div>
+            <div><label for="mc_inMean">Inflation mean %</label><input id="mc_inMean" type="number" step="0.1" placeholder="baseline"></div>
+            <div><label for="mc_inSd">Inflation volatility %</label><input id="mc_inSd" type="number" step="0.1" min="0"></div>
+          </div>
+          <p class="text-xs text-slate-500">Annual returns are log-normal (Box-Muller normals, Cholesky-correlated: equity/bond +0.15, equity/inflation −0.10, bond/inflation −0.25). Leave inflation mean blank to follow the baseline inflation assumption.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="flex items-center gap-2 text-sm !text-slate-700"><input id="mc_guard" type="checkbox" class="!w-auto"> Dynamic spending guardrail</label>
+          <span class="text-xs text-slate-500">cut spending by</span><input id="mc_cut" type="number" min="0" max="50" step="1" value="10" class="!w-16"><span class="text-xs text-slate-500">% in the year after a negative portfolio return (Guyton-Klinger style; one-time expenses are never cut)</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="mcRun" type="button" class="btn btn-primary">Run Simulation</button>
+          <span id="mcStatus" class="text-xs text-slate-500" aria-live="polite"></span>
+        </div>
+        <p class="text-xs text-slate-500">The weighted return (equity % x equity + fixed income % x bonds) replaces the return assumptions on RRSP/RRIF, TFSA, non-registered (less its dividend yield) and the corporate account. Real estate, whole life and the baseline drawdown strategy keep your inputs. The deterministic baseline line uses your own per-account return assumptions, so the gap to the median shows history or your parametric means versus those assumptions.</p>
+      </section>
+
+      <section data-card="mcResults" data-title="Monte Carlo results" data-group="mc" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="font-semibold text-slate-800">Monte Carlo results: percentile fan chart</h2>
+          <span class="text-xs text-slate-500"><span class="unitNote"></span> · <label for="mc_metric">Show</label> <select id="mc_metric" class="!w-auto text-xs border rounded px-1 py-0.5"><option value="liq">Liquid portfolio</option><option value="nw">Combined net worth</option><option value="estate">Net after-tax estate</option></select></span>
+        </div>
+        <div id="mcKpis" class="grid grid-cols-2 md:grid-cols-5 gap-3"></div>
+        <div class="relative h-96"><canvas id="chMC" aria-label="Fan chart of Monte Carlo percentile outcomes by age against the deterministic baseline"></canvas></div>
+        <p id="mcNote" class="text-xs text-slate-500"></p>
+      </section>
+
+      <section data-card="mcLedger" data-title="Stress-test schedule" data-group="mc" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="font-semibold text-slate-800">Stress-test schedule: inspect a simulated path <span class="text-sm font-normal text-slate-500" id="mcLedNote"></span></h2>
+          <span class="text-xs text-slate-500"><label for="mc_pick">Path</label> <select id="mc_pick" class="!w-auto text-xs border rounded px-1 py-0.5"><option value="p10">10th percentile run (poor sequence)</option><option value="p50">Median (50th percentile) run</option></select></span>
+        </div>
+        <div class="overflow-auto max-h-[28rem] border rounded-lg"><table id="mcLedTbl" class="sched num w-full"><thead id="mcThead"></thead><tbody id="mcTbody"></tbody></table></div>
+        <p class="text-xs text-slate-500">The actual simulated path whose ending net after-tax estate is closest to the chosen percentile. Realized equity, bond and inflation rates are shown beside every year's taxes, RRIF withdrawals, corporate dividends and real estate, so you can see how the early sequence drives cash flow. Red rows: portfolio depleted and spending short.</p>
+      </section>
     </main>
   </div>
   <footer class="text-xs text-slate-500 mt-8">Assumptions and simplifications are listed in README.md. Federal brackets index with CPI; BC brackets are frozen 2027-2030 and index from 2031.
@@ -603,6 +666,7 @@ const DEFAULTS = {
   CPP_Mo: 1433, CPP_Start: 65, OAS_Mo: 742.31, OAS_Start: 65,
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
+  MC: null,      // Monte Carlo settings (see MC_DEFAULTS / mcClean); null = defaults, so older saved files load cleanly
   OneTime: [],   // one-time lump-sum expenses: [{on, by: "year"|"age", when, label, amt (nominal $ of that year), src: nr|tf|div|cda}]
 };
 const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom", "Bracket-Fill (OAS Cap)"];
@@ -716,7 +780,9 @@ function passWin(I) {
   const s = cv(I.Corp_PassStart), e = cv(I.Corp_PassEnd);
   return { s: s === null ? a0 : s, e: e === null ? Infinity : e, offs: (I.Corp_PassStart > 0 && I.Corp_PassStart < a0) || (I.Corp_PassEnd > 0 && I.Corp_PassEnd < a0) };
 }
-function runProjection(inp, S, noCompare) {
+// ov (optional, Monte Carlo): { inflationRates[t], portfolioReturns[t] (weighted return applied to RRSP / TFSA / non-reg / corporate), spendMult[t] }.
+// Without ov (or with flat inflation and no returns) every line below is the original deterministic path, bit for bit.
+function runProjection(inp, S, noCompare, ov) {
   const I = rollupHoldings(cleanInputs(inp));
   if (!S) S = Math.max(1, STRATEGIES.indexOf(I.Strategy) + 1);
   const PR = strategyParams(I, S), rank = PR.rank;
@@ -734,18 +800,30 @@ function runProjection(inp, S, noCompare) {
   const wlOn = I.WL_On > 0 && (I.WL_CSV > 0 || I.WL_DB > 0), wlCons = I.WL_Scale === "Conservative";
   const wlSched = wlOn ? WLE.buildWholeLifeEstateSchedule({ curAge: I.CurAge, startYear: I.StartYear, years: YEARS, base: I.WL_Base, edo: I.WL_EDO, edoStopAge: I.WL_EDOStop,
     offsetAge: I.WL_Offset, csv0: I.WL_CSV, db0: I.WL_DB, acb0: I.WL_ACB, gPay: I.WL_GPay, gPost: I.WL_GPost, dbSpread: WL_DB_SPREAD, haircut: wlCons ? 0.01 : 0 }) : null;
+  const ovI = ov && Array.isArray(ov.inflationRates) && ov.inflationRates.some(x => x !== I.Infl) ? ov.inflationRates : null;   // flat = original pow() path
+  const ovR = ov && Array.isArray(ov.portfolioReturns) ? ov.portfolioReturns : null, ovS = ov && Array.isArray(ov.spendMult) ? ov.spendMult : null;
+  const inflAt = i => ovI && Number.isFinite(ovI[i]) ? ovI[i] : I.Infl;
+  const fA = [], idxFA = [], idxBA = [], oasA = [], bYr = Math.max(TAX.TaxYear, TAX.BC_Pause_End);
+  if (ovI) for (let i = 0; i < YEARS; i++) {   // cumulative CPI factors when inflation varies by year
+    const year = I.StartYear + i, g = i ? 1 + inflAt(i - 1) : 1;
+    fA[i] = i ? fA[i - 1] * g : 1;
+    idxFA[i] = year <= TAX.TaxYear ? 1 : i ? idxFA[i - 1] * g : Math.pow(1 + I.Infl, year - TAX.TaxYear);
+    idxBA[i] = year <= bYr ? 1 : i ? idxBA[i - 1] * g : Math.pow(1 + I.Infl, year - bYr);
+    oasA[i] = year <= 2026 ? 95323 : year === 2027 ? 97801 : i && year - 1 >= 2027 ? oasA[i - 1] * g : 97801 * Math.pow(1 + I.Infl, year - 2027);
+  }
   let b = { rr: I.RRSP_Bal, tf: I.TFSA_Bal, nr: I.NR_MV, acb: I.NR_ACB, co: I.Corp_Bal, cda: I.Corp_CDA,
             pr: I.PR_Val, tx: I.Tx_Bal || 0, props, cprops, cw: I.CW_Bal || 0, cwAcb: I.CW_ACB || 0,
             cacb: acbOn ? +I.Corp_ACB : 0, rd: I.Corp_RDTOH || 0, rde: I.Corp_ERDTOH || 0, grip: I.Corp_GRIP || 0, aaii: I.Corp_AAII0 || 0, rroom: 0,
             wc: wlOn ? I.WL_CSV : 0, wd: wlOn ? I.WL_DB : 0, wa: wlOn ? I.WL_ACB : 0, wl: 0 };
   for (let i = 0; i < YEARS; i++) {
     const age = I.CurAge + i, year = I.StartYear + i;
-    const f = Math.pow(1 + I.Infl, i), fe = f * (1 + I.Infl);
+    const f = ovI ? fA[i] : Math.pow(1 + I.Infl, i), fe = f * (1 + inflAt(i));
     const df = I.DisplayMode === "Real" ? f : 1, de = I.DisplayMode === "Real" ? fe : 1;
-    const idxF = Math.pow(1 + I.Infl, Math.max(0, year - TAX.TaxYear));
-    const idxB = Math.pow(1 + I.Infl, Math.max(0, year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
+    const idxF = ovI ? idxFA[i] : Math.pow(1 + I.Infl, Math.max(0, year - TAX.TaxYear));
+    const idxB = ovI ? idxBA[i] : Math.pow(1 + I.Infl, Math.max(0, year - Math.max(TAX.TaxYear, TAX.BC_Pause_End)));
+    const pRet = ovR && Number.isFinite(ovR[i]) ? ovR[i] : null;      // this year's weighted portfolio return (null = account assumptions)
     const ret = age >= I.RetAge ? 1 : 0;
-    const spend = ret * I.Spend * f;
+    const spend = ret * I.Spend * f * (ovS && Number.isFinite(ovS[i]) ? ovS[i] : 1);
     const ot = { nr: 0, tf: 0, div: 0, cda: 0 }; let otTot = 0;   // one-time expenses falling in this year (nominal $)
     for (const x of otList) if ((x.by === "age" ? age : year) === Math.round(num(x.when))) { const k = x.src in ot ? x.src : "nr"; ot[k] += num(x.amt); otTot += num(x.amt); }
     const spendT = spend + otTot;
@@ -854,7 +932,7 @@ function runProjection(inp, S, noCompare) {
     const spInc = I.Spouse_Inc * f;
     const spFed0 = fedTax(spInc, 0, 0, 0, sAge, idxF), spBc0 = bcTax(spInc, 0, 0, 0, sAge, idxB);
     const baseO = cpp + oas + rent + saleCg + sal;
-    const oasThrY = oasThreshold(year, I.Infl), capOn = I.OAS_Guard > 0 && oas > 0, capNI = oasThrY - Math.max(0, I.OAS_Buf);
+    const oasThrY = ovI ? oasA[i] : oasThreshold(year, I.Infl), capOn = I.OAS_Guard > 0 && oas > 0, capNI = oasThrY - Math.max(0, I.OAS_Buf);
     const gdiv = I.Corp_Elig * (1 + TAX.GU_E) + (1 - I.Corp_Elig) * (1 + TAX.GU_N), nfac = { div: gdiv, rr: 1 - splitR, nr: gfrac * TAX.CG_Incl };
     const sdGross = sdE * (1 + TAX.GU_E) + sdN * (1 + TAX.GU_N);
 
@@ -914,11 +992,11 @@ function runProjection(inp, S, noCompare) {
     const tfIn = ret === 0 ? tfRoom : Math.min(surplus, tfRoom);
     const nrIn = surplus - (ret === 1 ? tfIn : 0);
     const e = {
-      rr: Math.max(0, (b.rr - R.rrif + (ret === 0 ? I.RRSP_Contrib : 0)) * (1 + I.RRSP_Ret)),
-      tf: Math.max(0, (b.tf - R.a.tf + tfIn) * (1 + I.TFSA_Ret)),
-      nr: Math.max(0, (nrA - R.a.nr + nrIn) * (1 + I.NR_Appr)),
+      rr: Math.max(0, (b.rr - R.rrif + (ret === 0 ? I.RRSP_Contrib : 0)) * (1 + (pRet ?? I.RRSP_Ret))),
+      tf: Math.max(0, (b.tf - R.a.tf + tfIn) * (1 + (pRet ?? I.TFSA_Ret))),
+      nr: Math.max(0, (nrA - R.a.nr + nrIn) * (1 + (pRet === null ? I.NR_Appr : pRet - I.NR_Yield))),
       acb: Math.max(0, acbA - (nrA > 0 ? R.a.nr * acbA / nrA : 0) + nrIn),
-      co: Math.max(0, (coA - corp + refund) * (1 + I.Corp_Ret) - pTax),
+      co: Math.max(0, (coA - corp + refund) * (1 + (pRet ?? I.Corp_Ret)) - pTax),
       cda: Math.max(0, cdaA - R.a.cda + pCda),
       rd: Math.max(0, rdN0 - refN), rde: Math.max(0, rdE0 - refE), grip: Math.max(0, gripA - sdE - (R.a.div + fd) * I.Corp_Elig), aaii,
       pr: (b.pr - downCash) * (1 + I.PR_Appr),
@@ -966,7 +1044,7 @@ function runProjection(inp, S, noCompare) {
     const term = { gross: tGross, rrif: etRr, persCg: etNr + etRe, corpCg: tCorpCg, tax: tTax, shareFmv, wlCsv: wlNetCsv, wlDb: wlNetDb,
       cda: wlOn ? Math.max(0, wlNetDb - e.wa) : 0, net: tGross - tTax, unplannedDiv: Math.max(0, corpRet - e.cda) * TAX.Windup_N };
     rows.push({
-      age, year, f, fe, df, de, ret, spend, cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
+      age, year, f, fe, df, de, ret, spend, pRet, infl: inflAt(i), cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
       nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
       fedTax: R.fed + R.sfed - spFed0, bcTax: R.bc + R.sbc - spBc0, claw: R.cl, tax: R.tax,
       eff: gti > 0 ? R.tax / gti : 0,
@@ -1015,6 +1093,144 @@ function summarize(rows, stdRows) {
 function runAll(inp) {
   const std = runProjection(inp, 1), melt = runProjection(inp, 2), cust = runProjection(inp, 3), bf = runProjection(inp, 4);
   return { rows: [std, melt, cust, bf], sums: [summarize(std, std), summarize(melt, std), summarize(cust, std), summarize(bf, std)] };
+}
+
+// ============================ MONTE CARLO (pure: no DOM, no globals mutated) ============================
+// Annual total returns in percent, local currency (CAD / USD FX ignored), rounded: [year, S&P/TSX TR, S&P 500 TR, Canadian universe bonds, Canadian CPI].
+// These are approximate figures compiled for planning, not a licensed data feed; swap in your own series here if you need exact history.
+const MC_HIST = [
+  [1970,-3.6,4.0,12.4,3.3],[1971,8.0,14.3,12.8,2.9],[1972,27.4,19.0,7.8,4.8],[1973,0.3,-14.7,3.9,7.6],[1974,-25.9,-26.5,2.5,10.9],
+  [1975,18.5,37.2,8.0,10.8],[1976,11.0,23.8,18.4,7.5],[1977,10.7,-7.2,9.0,8.0],[1978,29.7,6.6,4.1,8.9],[1979,44.8,18.4,-2.4,9.1],
+  [1980,30.1,32.4,-0.3,10.2],[1981,-10.2,-4.9,2.4,12.5],[1982,5.5,21.5,36.8,10.8],[1983,35.5,22.5,9.7,5.8],[1984,-2.4,6.3,14.1,4.3],
+  [1985,25.1,32.2,24.3,4.0],[1986,9.0,18.5,13.1,4.2],[1987,5.9,5.2,3.5,4.4],[1988,11.1,16.8,11.0,4.0],[1989,21.4,31.5,15.2,5.0],
+  [1990,-14.8,-3.1,8.1,4.8],[1991,12.0,30.5,24.3,5.6],[1992,-1.4,7.6,11.2,1.5],[1993,32.5,10.1,18.2,1.8],[1994,-0.2,1.3,-2.7,0.2],
+  [1995,14.5,37.6,19.5,2.1],[1996,28.4,23.0,12.4,1.6],[1997,15.0,33.4,9.8,1.6],[1998,-1.6,28.6,9.2,1.0],[1999,31.7,21.0,-1.2,1.7],
+  [2000,7.4,-9.1,10.2,2.7],[2001,-12.6,-11.9,8.1,2.5],[2002,-12.4,-22.1,8.7,2.2],[2003,26.7,28.7,6.7,2.8],[2004,14.5,10.9,7.2,1.9],
+  [2005,24.1,4.9,6.5,2.2],[2006,17.3,15.8,4.1,2.0],[2007,9.8,5.5,3.7,2.1],[2008,-33.0,-37.0,6.4,2.4],[2009,35.1,26.5,5.4,0.3],
+  [2010,17.6,15.1,6.7,1.8],[2011,-8.7,2.1,9.7,2.9],[2012,7.2,16.0,3.6,1.5],[2013,13.0,32.4,-1.2,0.9],[2014,10.6,13.7,8.8,1.9],
+  [2015,-8.3,1.4,3.5,1.1],[2016,21.1,12.0,1.7,1.4],[2017,9.1,21.8,2.5,1.6],[2018,-8.9,-4.4,1.4,2.3],[2019,22.9,31.5,6.9,1.9],
+  [2020,5.6,18.4,8.7,0.7],[2021,25.1,28.7,-2.5,3.4],[2022,-5.8,-18.1,-11.7,6.8],[2023,11.8,26.3,6.7,3.9],[2024,21.7,25.0,4.2,2.4],
+  [2025,28.0,17.9,3.5,2.0]];   // 2025 is an estimate
+const MC_SERIES = { eq: MC_HIST.map(h => (h[1] + h[2]) / 200), bd: MC_HIST.map(h => h[3] / 100), cpi: MC_HIST.map(h => h[4] / 100) };   // equity = 50% TSX / 50% S&P 500
+const MC_DEFAULTS = {
+  n: 1000, method: "bootstrap", block: 3, eq: 70, guard: 0, guardCut: 10, seed: 20260101,
+  eqMean: 7, eqSd: 16, bdMean: 3.5, bdSd: 6, inMean: "", inSd: 1.2,      // parametric inputs in %; inMean "" = follow the baseline inflation assumption
+  corrEB: 0.15, corrEI: -0.1, corrBI: -0.25,                            // equity-bond, equity-inflation, bond-inflation correlations
+  metric: "liq", pick: "p10",                                            // fan chart series and the stress-schedule run being inspected
+};
+function mcClean(o) {            // saved / imported settings -> a complete, valid settings object (older files without Monte Carlo get defaults)
+  const D = MC_DEFAULTS, s = Object.assign({}, D, o && typeof o === "object" ? o : {});
+  const nn = (v, d, lo, hi) => Math.min(hi, Math.max(lo, num(v, d)));
+  s.n = [250, 500, 1000, 2500].includes(+s.n) ? +s.n : D.n; s.method = s.method === "parametric" ? "parametric" : "bootstrap";
+  s.block = [1, 3, 5].includes(+s.block) ? +s.block : D.block; s.eq = nn(s.eq, D.eq, 0, 100); s.guard = s.guard ? 1 : 0; s.guardCut = nn(s.guardCut, D.guardCut, 0, 50);
+  s.seed = Math.floor(nn(s.seed, D.seed, 1, 4294967295));
+  s.eqMean = nn(s.eqMean, D.eqMean, -20, 30); s.eqSd = nn(s.eqSd, D.eqSd, 0, 60); s.bdMean = nn(s.bdMean, D.bdMean, -20, 30); s.bdSd = nn(s.bdSd, D.bdSd, 0, 40);
+  s.inMean = s.inMean === "" || s.inMean == null || !Number.isFinite(parseFloat(s.inMean)) ? "" : nn(s.inMean, 0, -5, 25); s.inSd = nn(s.inSd, D.inSd, 0, 15);
+  s.corrEB = nn(s.corrEB, D.corrEB, -0.9, 0.9); s.corrEI = nn(s.corrEI, D.corrEI, -0.9, 0.9); s.corrBI = nn(s.corrBI, D.corrBI, -0.9, 0.9);
+  s.metric = ["liq", "nw", "estate"].includes(s.metric) ? s.metric : D.metric; s.pick = s.pick === "p50" ? "p50" : "p10";
+  return s;
+}
+function mcRng(seed) {           // mulberry32: small, fast, seedable so a given seed always reproduces the same result
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function mcNormal(rng) { let u = 0; while (u === 0) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng()); }   // Box-Muller
+// One path of annual equity / bond / inflation rates (decimals), YEARS long.
+function mcGeneratePath(cfg, baseInfl, rng, years) {
+  const eq = new Array(years), bd = new Array(years), inf = new Array(years), n = MC_SERIES.eq.length;
+  if (cfg.method === "bootstrap") {              // contiguous blocks keep crash / inflation clustering; block = 1 is plain annual pairs
+    const B = Math.min(cfg.block, n);
+    for (let t = 0; t < years;) { const s = Math.floor(rng() * (n - B + 1)); for (let k = 0; k < B && t < years; k++, t++) { eq[t] = MC_SERIES.eq[s + k]; bd[t] = MC_SERIES.bd[s + k]; inf[t] = MC_SERIES.cpi[s + k]; } }
+    return { eq, bd, inf };
+  }
+  const m = [cfg.eqMean / 100, cfg.bdMean / 100, (cfg.inMean === "" ? baseInfl : cfg.inMean / 100)], sd = [cfg.eqSd / 100, cfg.bdSd / 100, cfg.inSd / 100];
+  const mu = [], sg = [];   // log-normal on the gross factor (1 + r) matched to the arithmetic mean and standard deviation
+  for (let k = 0; k < 3; k++) { const s2 = Math.log(1 + (sd[k] / (1 + m[k])) ** 2); sg[k] = Math.sqrt(s2); mu[k] = Math.log(1 + m[k]) - s2 / 2; }
+  const c12 = cfg.corrEB, c13 = cfg.corrEI, c23 = cfg.corrBI;   // Cholesky factor of the correlation matrix
+  const l22 = Math.sqrt(Math.max(1e-9, 1 - c12 * c12)), l32 = (c23 - c13 * c12) / l22, l33 = Math.sqrt(Math.max(1e-9, 1 - c13 * c13 - l32 * l32));
+  for (let t = 0; t < years; t++) {
+    const z1 = mcNormal(rng), z2 = mcNormal(rng), z3 = mcNormal(rng);
+    const x = [z1, c12 * z1 + l22 * z2, c13 * z1 + l32 * z2 + l33 * z3];
+    eq[t] = Math.exp(mu[0] + sg[0] * x[0]) - 1; bd[t] = Math.exp(mu[1] + sg[1] * x[1]) - 1; inf[t] = Math.exp(mu[2] + sg[2] * x[2]) - 1;
+  }
+  return { eq, bd, inf };
+}
+// The pure single-path projection. annualOverrides: { equityReturns[t], bondReturns[t], inflationRates[t] } (decimals) plus
+// { equityWeight (0..1, default 0.7), guardrail (bool), guardrailCut (default 0.10), strategy (1..4, default = baseState.Strategy) }.
+// Returns the same row objects as the baseline schedule. Returns are applied as the weighted portfolio return to RRSP / TFSA / non-registered
+// (appreciation = return - yield) and corporate accounts; real estate, whole life and the other pools keep their own assumptions.
+function runSingleSimulation(baseState, annualOverrides) {
+  const o = annualOverrides || {}, w = Math.min(1, Math.max(0, o.equityWeight ?? 0.7));
+  let port = null, sm = null;
+  if (Array.isArray(o.equityReturns) && Array.isArray(o.bondReturns)) {
+    port = []; for (let t = 0; t < YEARS; t++) port[t] = w * (o.equityReturns[t] ?? 0) + (1 - w) * (o.bondReturns[t] ?? 0);
+    if (o.guardrail) { const cut = o.guardrailCut ?? 0.10; sm = port.map((_, t) => t > 0 && port[t - 1] < 0 ? 1 - cut : 1); }   // spend 10% less the year after a down year
+  }
+  return runProjection(baseState, o.strategy || 0, true, { inflationRates: o.inflationRates, portfolioReturns: port, spendMult: sm });
+}
+const mcDeterministicOverrides = baseState => ({ inflationRates: new Array(YEARS).fill(num(baseState.Infl, DEFAULTS.Infl)) });   // flat assumptions: no return arrays, so each account keeps its own rate
+// Percentile by linear interpolation on an ascending-sorted array.
+const mcPct = (sorted, p) => { const x = (sorted.length - 1) * p, lo = Math.floor(x), hi = Math.ceil(x); return sorted[lo] + (sorted[hi] - sorted[lo]) * (x - lo); };
+// Incremental simulation set: step(k) runs k more paths (so a UI can stay responsive); result() aggregates.
+function mcCreate(baseState, cfgIn) {
+  const cfg = mcClean(cfgIn), N = cfg.n, Y = YEARS, rng = mcRng(cfg.seed), baseInfl = num(baseState.Infl, DEFAULTS.Infl);
+  const snap = JSON.parse(JSON.stringify(baseState));      // frozen copy: later edits cannot leak into a running set
+  const liq = new Float64Array(N * Y), nw = new Float64Array(N * Y), est = new Float64Array(N * Y);
+  const pe = new Float64Array(N * Y), pb = new Float64Array(N * Y), pi = new Float64Array(N * Y), dep = new Int16Array(N).fill(-1);
+  let done = 0;
+  const ovFor = i => ({ equityReturns: Array.from(pe.subarray(i * Y, i * Y + Y)), bondReturns: Array.from(pb.subarray(i * Y, i * Y + Y)), inflationRates: Array.from(pi.subarray(i * Y, i * Y + Y)),
+    equityWeight: cfg.eq / 100, guardrail: !!cfg.guard, guardrailCut: cfg.guardCut / 100 });
+  function step(k) {
+    const end = Math.min(N, done + k);
+    for (; done < end; done++) {
+      const p = mcGeneratePath(cfg, baseInfl, rng, Y);
+      for (let t = 0; t < Y; t++) { pe[done * Y + t] = p.eq[t]; pb[done * Y + t] = p.bd[t]; pi[done * Y + t] = p.inf[t]; }
+      const rows = runSingleSimulation(snap, { equityReturns: p.eq, bondReturns: p.bd, inflationRates: p.inf, equityWeight: cfg.eq / 100, guardrail: !!cfg.guard, guardrailCut: cfg.guardCut / 100 });
+      for (let t = 0; t < Y; t++) {
+        const r = rows[t], d = r.de, j = done * Y + t;
+        liq[j] = r.liq / d; nw[j] = r.nw / d; est[j] = r.estate / d;
+        if (dep[done] < 0 && (r.depleted || r.liq < 1)) dep[done] = r.age;
+      }
+    }
+    return done;
+  }
+  function result() {
+    const age0 = snap.CurAge ?? DEFAULTS.CurAge, M = { liq, nw, estate: est }, out = { cfg, n: done, years: Y, age0, ages: Array.from({ length: Y }, (_, t) => age0 + t), bands: {} };
+    for (const key of Object.keys(M)) {
+      const arr = M[key], b = { p10: [], p25: [], p50: [], p75: [], p90: [] };
+      const col = new Float64Array(done);
+      for (let t = 0; t < Y; t++) {
+        for (let i = 0; i < done; i++) col[i] = arr[i * Y + t];
+        const s = col.slice().sort();
+        b.p10.push(mcPct(s, 0.1)); b.p25.push(mcPct(s, 0.25)); b.p50.push(mcPct(s, 0.5)); b.p75.push(mcPct(s, 0.75)); b.p90.push(mcPct(s, 0.9));
+      }
+      out.bands[key] = b;
+    }
+    const idx = Array.from({ length: done }, (_, i) => i).sort((a, c) => est[a * Y + Y - 1] - est[c * Y + Y - 1]);   // paths ranked by ending net after-tax estate
+    const at = p => idx[Math.round((done - 1) * p)];
+    const failed = []; for (let i = 0; i < done; i++) if (dep[i] >= 0) failed.push(dep[i]);
+    failed.sort((a, c) => a - c);
+    const endOf = (arr, i) => arr[i * Y + Y - 1];
+    out.success = done ? 1 - failed.length / done : 0; out.failed = failed.length;
+    out.medianDepletion = failed.length ? failed[Math.floor((failed.length - 1) / 2)] : null;
+    out.runs = { p10: at(0.1), p50: at(0.5), p90: at(0.9) };
+    out.end = {};
+    for (const [k, i] of Object.entries(out.runs)) out.end[k] = { estate: endOf(est, i), nw: endOf(nw, i), liq: endOf(liq, i) };
+    const endBand = key => out.bands[key];
+    out.endPct = { p10: { estate: endBand("estate").p10[Y - 1], nw: endBand("nw").p10[Y - 1], liq: endBand("liq").p10[Y - 1] },
+      p50: { estate: endBand("estate").p50[Y - 1], nw: endBand("nw").p50[Y - 1], liq: endBand("liq").p50[Y - 1] },
+      p90: { estate: endBand("estate").p90[Y - 1], nw: endBand("nw").p90[Y - 1], liq: endBand("liq").p90[Y - 1] } };
+    out.pathRows = which => { const i = out.runs[which]; return { rows: runSingleSimulation(snap, ovFor(i)), ov: ovFor(i) }; };   // re-run one stored path for the full ledger
+    return out;
+  }
+  return { cfg, n: N, step, result, get done() { return done; } };
+}
+// Flat deterministic assumptions through runSingleSimulation must reproduce the baseline schedule exactly (every numeric field, every year).
+function mcVerifyDeterministic(baseState) {
+  const a = runProjection(baseState, 0, true), b = runSingleSimulation(baseState, mcDeterministicOverrides(baseState));
+  let fields = 0, worst = 0;
+  for (let i = 0; i < a.length; i++) for (const k in a[i]) if (typeof a[i][k] === "number") { fields++; worst = Math.max(worst, Math.abs(a[i][k] - b[i][k]) || (Number.isNaN(a[i][k]) !== Number.isNaN(b[i][k]) ? 1 : 0)); }
+  return { ok: a.length === b.length && worst === 0, rows: a.length, fields, worst };
 }
 // ============================= ENGINE-END =============================
 if (typeof module !== "undefined") module.exports = { runProjection, runAll, summarize, DEFAULTS, TAX };
@@ -1820,7 +2036,7 @@ $("zeroPass").addEventListener("click", () => {
 });
 $("resetAll").addEventListener("click", () => {
   if (!confirm("Clear everything saved in this browser for this calculator and reload the defaults?\n\nKept: your saved scenarios and your Google OAuth Client ID.\nCleared: property and account cards, one-time expenses, annual-report grid, schedule view, tab and card layout.\n\nSave to Drive first if you want a copy.")) return;
-  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY, MC_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
   location.reload();
 });
 // ---------- New client: blank-slate reset (keeps Google Client ID, tax tables, inflation / return assumptions, current year) ----------
@@ -1836,8 +2052,9 @@ function resetForNewClient() {
   state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = [];
   AR.w = {}; AR.l = {}; AR.excl = true; AR.year = ""; AR.on = false; AR.snap = null;
   try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
-    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY]) localStorage.removeItem(k);
+    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY, MC_KEY]) localStorage.removeItem(k);
   } catch { /* storage blocked */ }
+  state.MC = mcClean(null); mcClearResults();   // Monte Carlo back to defaults with no stale results
   saveHoldings(); saveAR(); saveOT();
   try { const t = $("scName"); if (t) t.value = ""; } catch { /* ignore */ }
   refreshScenarioList(); renderHoldings(); renderOTTable(); arRender(); pushStateToControls(); syncCards(); render();
@@ -1970,6 +2187,7 @@ function pushStateToControls() {
   $("sl_bf").value = num(state.BF_Ceil, DEFAULTS.BF_Ceil); $("bf_hold").checked = num(state.BF_Hold, 1) > 0;
   $("wl_On").checked = num(state.WL_On, 1) > 0; $("wl_Loan").checked = num(state.WL_Loan, 0) > 0; if (document.activeElement !== $("wl_Pol")) $("wl_Pol").value = state.WL_Pol ?? ""; $("wl_Scale").value = state.WL_Scale === "Conservative" ? "Conservative" : "Current";
   for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).value = state["Pri_" + k];
+  mcPushControls();
 }
 function readControls() {
   state.Spend = num($("sl_spend").value, DEFAULTS.Spend); state.Melt_Ceiling = num($("sl_melt").value, DEFAULTS.Melt_Ceiling);
@@ -2223,6 +2441,7 @@ function render() {
   publishSchedule();
 
   if (cmpOpen) renderCompare();
+  mcBaselineChanged();
   syncPops();
 }
 
@@ -3384,7 +3603,7 @@ $("colAll").addEventListener("click", () => cards.forEach(c => c.set(true)));
 const TAB_LABELS = { all: "All Sections (inputs + charts)", inputs: "All Inputs" };
 function setupTabs() {
   const bar = $("tabs");
-  const defs = [["inputs", TAB_LABELS.inputs], ["all", TAB_LABELS.all], ...cards.map(c => [c.id, c.title])];
+  const defs = [["inputs", TAB_LABELS.inputs], ["all", TAB_LABELS.all], ...cards.filter(c => c.group !== "mc").map(c => [c.id, c.title]), ["mc", "Monte Carlo"]];
   bar.innerHTML = defs.map(([id, label]) => `<button type="button" role="tab" class="tab" data-tab="${id}">${esc(label)}</button>`).join("");
   bar.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) selectTab(b.dataset.tab); });
   bar.addEventListener("keydown", e => {   // roving tabindex: arrows / Home / End move between visible tabs
@@ -3407,16 +3626,17 @@ function setupTabs() {
 }
 function applyTab() {
   const t = document.body.dataset.tab;
-  cards.forEach(c => c.el.classList.toggle("tab-hide", !(t === "all" || t === c.id || (t === "inputs" && c.group === "inputs"))));
+  cards.forEach(c => c.el.classList.toggle("tab-hide", !((t === "all" && c.group !== "mc") || t === c.id || (t === "inputs" && c.group === "inputs") || (t === "mc" && c.group === "mc"))));
   document.querySelectorAll("#tabs .tab").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   $("allTools").classList.toggle("hidden", t !== "all");
   document.querySelectorAll(".layout > #inputsCol, .layout > main").forEach(c => c.classList.toggle("tab-hide", ![...c.children].some(k => !k.classList.contains("tab-hide") && !(k.id === "cmpSection" && k.classList.contains("hidden")))));
 }
 function selectTab(t, userClick = true) {
   document.body.dataset.tab = t;
-  if (t !== "all") cards.forEach(c => { if ((t === c.id || (t === "inputs" && c.group === "inputs")) && c.isCollapsed()) c.set(false); });
+  if (t !== "all") cards.forEach(c => { if ((t === c.id || (t === "inputs" && c.group === "inputs") || (t === "mc" && c.group === "mc")) && c.isCollapsed()) c.set(false); });
   applyTab(); lsSet(TAB_KEY, t);
   if (t === "all" || t === "inputs" || t === "personal" || t === "corporate") refreshInputViews();      // never show stale balances after an import
+  if (t === "mc") mcEnter();
   if (userClick) window.scrollTo(0, 0);
   window.dispatchEvent(new Event("resize"));
   const on = document.querySelector("#tabs .tab.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -3501,6 +3721,107 @@ function openSchedule() {
 }
 $("popSched").addEventListener("click", e => { e.stopPropagation(); openSchedule(); });
 
+// ---------- Monte Carlo tab (UI only: the maths is the pure mcCreate / runSingleSimulation in the engine block) ----------
+const MC_KEY = "bcRetirementCalc.montecarlo.v1";
+state.MC = mcClean(lsGet(MC_KEY, null));   // saved settings (or defaults) before the first paint
+let mcRes = null, mcJob = 0, mcDirty = true, mcTimer = null, mcPaintedPick = "";
+const mcActive = () => document.body.dataset.tab === "mc";
+function mcSave() { lsSet(MC_KEY, state.MC); }
+function mcPushControls() {            // state.MC -> controls (also the load path for Drive files, scenarios and New Client)
+  const m = state.MC = mcClean(state.MC);   // null (older file / scenario without Monte Carlo) -> defaults
+  $("mc_n").value = String(m.n); $("mc_eq").value = m.eq; $("mc_fi").textContent = (100 - m.eq) + "%"; $("mc_seed").value = m.seed; $("mc_block").value = String(m.block);
+  document.querySelectorAll("#mcMethod button").forEach(b => b.classList.toggle("on", b.dataset.m === m.method));
+  $("mcBoot").classList.toggle("hidden", m.method !== "bootstrap"); $("mcPar").classList.toggle("hidden", m.method !== "parametric");
+  for (const k of ["eqMean", "eqSd", "bdMean", "bdSd", "inMean", "inSd"]) $("mc_" + k).value = m[k];
+  $("mc_guard").checked = !!m.guard; $("mc_cut").value = m.guardCut; $("mc_metric").value = m.metric; $("mc_pick").value = m.pick;
+  mcSave(); mcDirty = true; if (mcActive()) mcSchedule(); else mcClearResults(true);
+}
+function mcReadControls() {
+  const m = state.MC || mcClean(null), meth = document.querySelector("#mcMethod button.on");
+  state.MC = mcClean(Object.assign({}, m, { n: $("mc_n").value, eq: $("mc_eq").value, seed: $("mc_seed").value, block: $("mc_block").value, method: meth ? meth.dataset.m : m.method,
+    eqMean: $("mc_eqMean").value, eqSd: $("mc_eqSd").value, bdMean: $("mc_bdMean").value, bdSd: $("mc_bdSd").value, inMean: $("mc_inMean").value, inSd: $("mc_inSd").value,
+    guard: $("mc_guard").checked ? 1 : 0, guardCut: $("mc_cut").value, metric: $("mc_metric").value, pick: $("mc_pick").value }));
+  $("mc_fi").textContent = (100 - state.MC.eq) + "%"; mcSave();
+}
+function mcClearResults(keepNote) {
+  mcJob++; mcRes = null; mcDirty = true; clearTimeout(mcTimer);
+  $("mcKpis").innerHTML = ""; $("mcThead").innerHTML = ""; $("mcTbody").innerHTML = ""; $("mcLedNote").textContent = ""; $("mcNote").textContent = ""; $("mcStatus").textContent = ""; $("mcBusy").classList.add("hidden");
+  if (charts.chMC) { charts.chMC.data.labels = []; charts.chMC.data.datasets = []; charts.chMC.update("none"); }
+}
+function mcSchedule(delay = 250) { clearTimeout(mcTimer); mcTimer = setTimeout(mcRun, delay); }
+function mcEnter() { if (mcDirty || !mcRes) mcSchedule(30); }
+function mcBaselineChanged() { mcDirty = true; if (mcActive()) mcSchedule(300); }   // called at the end of render(): the baseline inputs changed
+function mcRun() {
+  clearTimeout(mcTimer);
+  const id = ++mcJob, set = mcCreate(state, state.MC), N = set.n, t0 = performance.now(), chunk = 100;
+  $("mcBusy").classList.remove("hidden"); $("mcRun").disabled = true;
+  const tick = () => {
+    if (id !== mcJob) return;          // a newer run replaced this one
+    const d = set.step(chunk);
+    $("mcBusyTxt").textContent = `Running ${d.toLocaleString("en-CA")} / ${N.toLocaleString("en-CA")}…`;
+    if (d < N) { setTimeout(tick, 0); return; }
+    mcRes = set.result(); mcRes.ms = performance.now() - t0; mcRes.check = mcVerifyDeterministic(state); mcDirty = false;
+    mcRes.base = runSingleSimulation(state, mcDeterministicOverrides(state));
+    $("mcBusy").classList.add("hidden"); $("mcRun").disabled = false;
+    mcPaint();
+  };
+  setTimeout(tick, 0);
+}
+const mcCls = p => p >= 0.85 ? ["text-emerald-700", "bg-emerald-50 border-emerald-300", "Strong"] : p >= 0.70 ? ["text-amber-600", "bg-amber-50 border-amber-300", "Watch"] : ["text-red-600", "bg-red-50 border-red-300", "At risk"];
+function mcPaint() {
+  const R = mcRes; if (!R) return;
+  const last$ = R.ages[R.years - 1], pc = R.success, cls = mcCls(pc), card = (l, v, sub, c = "text-slate-800", bg = "bg-slate-50 border-slate-200") =>
+    `<div class="${bg} border rounded-lg p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c}">${v}</div><div class="text-xs text-slate-500 num">${sub}</div></div>`;
+  const e = R.endPct, endCard = (k, label) => card(`${label} ending net worth (age ${last$})`, fmtK(e[k].estate), `Liquid ${fmtK(e[k].liq)} · combined ${fmtK(e[k].nw)}`, e[k].estate < 0 ? "text-red-600" : "text-slate-800");
+  $("mcKpis").innerHTML =
+    card("Probability of success", (pc * 100).toFixed(1) + "%", `${cls[2]} · ${R.n - R.failed} of ${R.n} paths keep liquid assets above $0 to age ${last$}`, cls[0], cls[1]) +
+    endCard("p10", "10th pct (downside)") + endCard("p50", "50th pct (median)") + endCard("p90", "90th pct (upside)") +
+    card("Median depletion age", R.medianDepletion ? String(R.medianDepletion) : "Never Depleted", R.failed ? `${R.failed} failed path${R.failed === 1 ? "" : "s"}` : "100% of paths succeed", R.medianDepletion ? "text-red-600" : "text-emerald-700");
+  const m = R.cfg.metric, B = R.bands[m], S = stratIdx(), bs = R.base, d = r => m === "liq" ? r.liq : m === "nw" ? r.nw : r.estate;
+  const band = css("--s1");
+  lineChart("chMC", R.ages, [
+    { label: "90th percentile (upside)", data: B.p90, borderColor: css("--s3"), borderDash: [6, 4], borderWidth: 2 },
+    { label: "75th percentile", data: B.p75, borderColor: band + "55", borderWidth: 1, fill: "+1", backgroundColor: band + "26" },
+    { label: "25th percentile", data: B.p25, borderColor: band + "55", borderWidth: 1 },
+    { label: "Median (50th)", data: B.p50, borderColor: band, borderWidth: 3.5 },
+    { label: "10th percentile (downside)", data: B.p10, borderColor: css("--s8"), borderWidth: 2.5 },
+    { label: "Deterministic baseline", data: bs.map(r => d(r) / r.de), borderColor: css("--s7"), borderDash: [2, 3], borderWidth: 2 },
+  ]);
+  const meth = R.cfg.method === "bootstrap" ? `historical bootstrap (${R.cfg.block}-year ${R.cfg.block === 1 ? "pairs" : "blocks"}, 1970–2025)` : "parametric log-normal";
+  $("mcNote").innerHTML = `${R.n.toLocaleString("en-CA")} paths · ${meth} · ${R.cfg.eq}% equity / ${100 - R.cfg.eq}% fixed income · ${R.cfg.guard ? `spending guardrail on (−${R.cfg.guardCut}% after a down year)` : "no spending guardrail"} · ${state.Strategy} strategy · seed ${R.cfg.seed} · computed in ${Math.round(R.ms)} ms.
+    <br><span class="${R.check.ok ? "text-emerald-700" : "text-red-600"}">${R.check.ok ? "✓" : "✗"} Engine check: flat deterministic assumptions through runSingleSimulation ${R.check.ok ? "reproduce the baseline schedule exactly" : "DIFFER from the baseline schedule"} (${R.check.rows} years, ${R.check.fields.toLocaleString("en-CA")} values).</span>`;
+  $("mcStatus").textContent = `Done in ${Math.round(R.ms)} ms · ${new Date().toLocaleTimeString()}`;
+  syncPops(); mcPaintLedger();
+}
+function mcPaintLedger() {
+  const R = mcRes; if (!R) return;
+  const which = R.cfg.pick, { rows, ov } = R.pathRows(which), d = (r, v) => v / r.df, db = (r, v) => v / r.de, P = "%";
+  const cols = [
+    ["Year", r => r.year, "i"], ["Age", r => r.age, "i"],
+    ["Equity return", (r, t) => ov.equityReturns[t], P], ["Bond return", (r, t) => ov.bondReturns[t], P], ["Portfolio return", r => r.pRet, P], ["Inflation", r => r.infl, P],
+    ["Spending need", r => d(r, r.spend)], ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)], ["OAS clawback", r => d(r, r.claw)],
+    ["RRSP/RRIF", r => d(r, r.rrif)], ["Corp div/CDA", r => d(r, r.corp)], ["Non-reg W", r => d(r, r.nrW)], ["TFSA W", r => d(r, r.tfW)], ["Net rental", r => d(r, r.rent)],
+    ["Surplus/(short)", r => d(r, r.surplus - r.short)], ["RE equity (all)", r => db(r, r.re + r.reC)], ["Liquid", r => db(r, r.liq)], ["Net worth", r => db(r, r.nw)], ["Net estate", r => db(r, r.estate)],
+  ];
+  $("mcThead").innerHTML = `<tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>`;
+  $("mcTbody").innerHTML = rows.map((r, t) => `<tr class="${r.depleted || r.liq < 1 ? "depleted" : ""}">` + cols.map(([name, fn, ty]) => {
+    const v = fn(r, t);
+    return `<td class="${ty === P ? (v < 0 ? "text-red-600 font-medium" : "") : getCellColorClass(v, TAX_COLS.has(name))}">${ty === "i" ? v : ty === P ? (v * 100).toFixed(1) + "%" : fmt$(v)}</td>`; }).join("") + "</tr>").join("");
+  const end = R.end[which];
+  $("mcLedNote").textContent = `(${which === "p10" ? "10th percentile" : "median"} run · ending net after-tax estate ${fmtK(end.estate)} · ${R.runs[which] + 1} of ${R.n})`;
+}
+function mcInit() {
+  $("mcMethod").addEventListener("click", e => { const b = e.target.closest("button[data-m]"); if (!b) return; document.querySelectorAll("#mcMethod button").forEach(x => x.classList.toggle("on", x === b)); mcReadControls(); mcPushControls(); });
+  for (const id of ["mc_n", "mc_eq", "mc_seed", "mc_block", "mc_eqMean", "mc_eqSd", "mc_bdMean", "mc_bdSd", "mc_inMean", "mc_inSd", "mc_guard", "mc_cut"]) {
+    $(id).addEventListener("input", () => { mcReadControls(); mcDirty = true; mcSchedule(); });
+    $(id).addEventListener("change", () => { mcReadControls(); mcPushControls(); });
+  }
+  $("mc_metric").addEventListener("change", () => { mcReadControls(); if (mcRes) { mcRes.cfg.metric = state.MC.metric; mcPaint(); } });
+  $("mc_pick").addEventListener("change", () => { mcReadControls(); if (mcRes) { mcRes.cfg.pick = state.MC.pick; mcPaintLedger(); } });
+  $("mcRun").addEventListener("click", () => { state.MC = mcClean(Object.assign({}, state.MC, { seed: 1 + Math.floor(Math.random() * 4294967294) })); mcPushControls(); mcRun(); });
+  mcPushControls();
+}
+
 // ---------- Wire up ----------
 for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).innerHTML = [1, 2, 3, 4, 5].map(n => `<option>${n}</option>`).join("");
 buildAdvanced();
@@ -3514,6 +3835,7 @@ $("sl_ret").addEventListener("input", () => { readControls(); applyReturnSlider(
 for (const id of ["bf_hold", "wl_On", "wl_Loan", "wl_Pol", "wl_Scale", "tg_real", "tg_split", "tg_defer", "pri_CDA", "pri_Div", "pri_NR", "pri_RRSP", "pri_TFSA"]) $(id).addEventListener("change", () => { readControls(); render(); });
 refreshScenarioList();
 renderOTTable();
+mcInit();
 setupCollapsible();
 setupTabs();
 render();
