@@ -21,6 +21,14 @@
   .num { font-variant-numeric: tabular-nums; }
   .fld input, .fld select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: #0000ff; background: #fffbe6; }
   .fld label { font-size: 12px; color: var(--text-secondary); }
+  /* import accounts table: long names wrap inside their own column; the entity/bucket selectors sit under the name, the figures never share space with them */
+  #impBody table.acct { table-layout: auto; min-width: 54rem; border-collapse: separate; border-spacing: 0; }
+  #impBody table.acct th, #impBody table.acct td { vertical-align: top; padding: 4px 10px; }
+  #impBody table.acct td.acc-cell { width: 22rem; min-width: 14rem; max-width: 22rem; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  #impBody table.acct td.acc-cell select { display: block; width: 100%; max-width: 100%; margin-top: 4px; }
+  #impBody table.acct td.sel-cell { min-width: 11rem; white-space: nowrap; }
+  #impBody table.acct td.sel-cell select { width: 100%; }
+  #impBody table.acct td.n, #impBody table.acct th.n { white-space: nowrap; text-align: right; min-width: 5.5rem; }
   /* statement review: .fld forces width:100%, so give the compact editors their own widths */
   #impBody [data-st] { width: auto; padding: 2px 4px; }
   #impBody input.w-16 { width: 4rem; } #impBody input.w-20 { width: 5rem; } #impBody input.w-24 { width: 6rem; } #impBody input.w-28 { width: 7rem; } #impBody input.w-32 { width: 8rem; } #impBody input.w-64 { width: 16rem; max-width: 100%; }
@@ -1443,20 +1451,33 @@ function wsParseAssets(lines, secCur, warnings, skip) {
       });
     }
   });
-  const rows = []; let i = 0, seg = 0;
+  const rows = [], skipped = []; let i = 0, seg = 0;
   while (i < toks.length) {
     if (toks[i].cc || !WS_NUM.test(toks[i].t)) { i++; continue; }
-    let j = i; const nums = [];
+    let j = i; let nums = [];
     while (j < toks.length && (toks[j].cc || WS_NUM.test(toks[j].t))) { if (!toks[j].cc) nums.push(toks[j]); j++; }
-    const segToks = toks.slice(seg, i).filter(x => !x.cc), cc = toks.slice(seg, j).find(x => x.cc);
+    let segToks = toks.slice(seg, i).filter(x => !x.cc);
     const cands = segToks.filter(x => WS_TICKER.test(x.t) && !WS_STOP.has(x.t));
+    // A wrapped row can split its numbers around a name line ("TRFIN 100,0000 100,0000 $5.00 / TRILLIUM FINANCIAL / $500.00 $450.00"):
+    // when a run is short, try to join it with the next run if only plain words lie between and the total is a full 5 or 6 columns.
+    if (nums.length >= 2 && nums.length < 5 && cands.length) {
+      let k2 = j; const gap = [];
+      while (k2 < toks.length && !toks[k2].cc && !WS_NUM.test(toks[k2].t) && gap.length < 8) { gap.push(toks[k2]); k2++; }
+      if (k2 < toks.length && gap.length && !gap.some(x => x.solo && WS_TICKER.test(x.t) && !WS_STOP.has(x.t))) {
+        let e = k2; const n2 = [];
+        while (e < toks.length && (toks[e].cc || WS_NUM.test(toks[e].t))) { if (!toks[e].cc) n2.push(toks[e]); e++; }
+        if ([5, 6].includes(nums.length + n2.length)) { nums = nums.concat(n2); segToks = segToks.concat(gap.filter(x => !x.cc)); j = e; }
+      }
+    }
+    const cc = toks.slice(seg, j).find(x => x.cc);
     // Ticker = the one-word column on the row's own number line, else the first one-word column of the record. Only when the pdf gave no column gaps
     // fall back to the first word of a line. Words inside a fund name (e.g. "BMO" in "BMO NASDAQ 100 ETF") are never picked while a ticker column exists.
     const solo = cands.filter(x => x.solo), tk = solo.find(x => x.li === nums[0].li) || solo[0] || cands.find(x => x.first) || cands[0];
     if (nums.length < 5) {                                 // holding rows carry 5 or 6 numbers; fewer is not a holding
       nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j;     // always restart the next record after this run, so a stray "A row (100)" fragment can't become its ticker
       if (nums.length < 2) continue;                       // a lone number (e.g. "(500)") is just text: no warning
-      warnings.push(`${tk ? tk.t : "A row"}: only ${nums.length} numeric column(s) found (${nums.map(n => n.t).join(" ")}), expected 5 or 6. The row was skipped: add it manually.`);
+      const vs = nums.map(n => wsQty(n.t)), g = wsGuessQPM(vs);     // offered in the review as a one-click "Quick add"
+      skipped.push({ ticker: tk ? tk.t : "", name: segToks.filter(x => x !== tk).map(x => x.t).join(" "), nums: nums.map(n => n.t), qty: g.qty, price: g.price, mv: g.mv, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
       continue;
     }
     if (!tk) { warnings.push(`Numbers with no ticker symbol before them (line ${nums[0].li + 1} of assets): ${nums.slice(0, 6).map(n => n.t).join(" ")}`); i = j; seg = j; continue; }
@@ -1475,7 +1496,16 @@ function wsParseAssets(lines, secCur, warnings, skip) {
     const tolr = Math.max(1, 0.02 * Math.abs(r.mv || 0));
     if (r.price !== null && r.qty !== null && r.mv !== null && r.mv !== 0 && Math.abs(r.qty * r.price - r.mv) > tolr && Math.abs(r.qty * r.price * 100 - r.mv) > tolr) warnings.push(`${r.ticker}: quantity × price (${(r.qty * r.price).toFixed(2)}) does not equal market value (${r.mv.toFixed(2)}): check the row`);
   }
+  rows.skipped = skipped;
   return rows;
+}
+function wsGuessQPM(v) {        // best (quantity, price, market value) among a short row's numbers: the triple where qty x price = value
+  const ok = x => x !== null && x !== undefined, n = v.length;
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) for (let c = 0; c < n; c++) {
+    if (a === b || b === c || a === c || !ok(v[a]) || !ok(v[b]) || !ok(v[c]) || !v[c]) continue;
+    if (Math.abs(v[a] * v[b] - v[c]) <= Math.max(1, 0.01 * Math.abs(v[c])) && a < c && b < c) return { qty: v[a], price: v[b], mv: v[c] };
+  }
+  return { qty: ok(v[0]) ? v[0] : null, price: n >= 3 && ok(v[1]) ? v[1] : null, mv: ok(v[n - 1]) ? v[n - 1] : null };
 }
 function parseWealthsimpleStatement(rawLines, fileName) {
   const lines = wsNormalize(rawLines), warnings = [];
@@ -1534,22 +1564,13 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   const hdrSkip = t => (number && t.includes(number)) || (owner && t.toUpperCase() === owner.toUpperCase()) || /^(account\s*(number|no|type)|statement (period|date)|\d{4}-\d{2}-\d{2}\s+to\s+\d{4}-\d{2}-\d{2})/i.test(t);
   const rows = wsParseAssets(sec.assets, "CAD", warnings, hdrSkip);
   if (!rows.length) warnings.push("No holdings could be read from the Portfolio Assets section: add rows manually or switch to summary totals.");
-  if (stated.cash !== null && (cashCad !== null || cashUsd !== null) && fx && Math.abs((cashCad || 0) + (cashUsd || 0) * fx - stated.cash) > 1)
-    warnings.push(`Closing cash balances (CAD ${(cashCad || 0).toFixed(2)} + USD ${(cashUsd || 0).toFixed(2)}) do not add up to the summary's Cash line (${stated.cash.toFixed(2)} CAD).`);
   if (cashCad === null && cashUsd === null) { if (stated.cash !== null) cashCad = stated.cash; else warnings.push("No cash balance found: cash set to 0."); }
   const lowType = type || "NONREG";
   if (!type) warnings.push("Account type not recognised in the header: assumed Non-Registered. Pick the right type.");
   if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
   const st = { file: fileName, name: (owner ? owner + " " : "") + (nameLine ? nameLine.replace(/\s+/g, " ").trim() : lowType === "CPORT" ? "Corporate investing account" : `${lowType} account`), number, type: lowType, guessed: !type,
     period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
-    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
-  const t = stmtTotals(st, 1.38), sec2 = (cur, rx) => st.rows.filter(r => r.cur === cur).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, 1.38), 0);
-  if (stated.cash !== null && Math.abs(t.cash - stated.cash) > 1 && !warnings.some(w => w.startsWith("Closing cash")))
-    warnings.push(`Parsed cash is ${t.cash.toFixed(2)} CAD eq. (CAD ${num(st.cashCad).toFixed(2)} + USD ${num(st.cashUsd).toFixed(2)} × ${st.fx || "default FX"}) but the statement's cash is ${stated.cash.toFixed(2)} CAD: check the cash boxes.`);
-  if (stated.cdn !== null && Math.abs(sec2("CAD") - stated.cdn) > 1) warnings.push(`Canadian holdings parsed to ${sec2("CAD").toFixed(2)} CAD but the statement's Canadian Equities and Alternatives is ${stated.cdn.toFixed(2)}: rows may be missing.`);
-  if (stated.us !== null && Math.abs(sec2("USD") - stated.us) > 1) warnings.push(`US holdings parsed to ${sec2("USD").toFixed(2)} CAD eq. but the statement's US Equities and Alternatives is ${stated.us.toFixed(2)}: rows may be missing.`);
-  if (stated.total !== null && Math.abs(t.total - stated.total) > 1)
-    warnings.push(`Holdings + cash = ${t.total.toFixed(2)} CAD but the statement's Total Portfolio Market Value is ${stated.total.toFixed(2)}: a holding may be missing or mis-read.`);
+    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
   return st;
 }
 const stmtRate = (st, cur, dfx) => cur === "USD" ? (st.fx || dfx) : 1;
@@ -2860,13 +2881,27 @@ const SRC_NOTE = {
 };
 const ST_TYPES = [["TFSA", "TFSA"], ["RRSP", "RRSP"], ["FHSA", "FHSA"], ["NONREG", "Non-Reg"], ["CPORT", "Corp"]];
 const stIn = (n, f, v, cls = "", extra = "") => `<input data-st="${esc(n)}" data-f="${f}" value="${esc(v ?? "")}" class="border rounded px-1 py-0.5 text-xs bg-white ${cls}" ${extra}>`;
+function stmtChecks(st, fx) {      // statement summary figures vs what was parsed, recomputed on every render (so adding a skipped row re-checks automatically)
+  const t = stmtTotals(st, fx), S = st.stated, out = [];
+  const sumCur = c => st.rows.filter(r => r.cur === c).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), cnt = c => st.rows.filter(r => r.cur === c).length;
+  const chk = (key, label, stated, parsed, parsedTxt) => {
+    if (stated === null || stated === undefined) return;
+    const d = +(parsed - stated).toFixed(2); if (Math.abs(d) <= 1 || st.dismissed[key] === String(d)) return;
+    out.push({ key, diff: String(d), msg: `${label}: the statement's Portfolio Summary says ${fmt$(stated)}; ${parsedTxt} ${fmt$(parsed)} (${d < 0 ? "parsed is " + fmt$(-d) + " lower: a row may be missing or skipped" : "parsed is " + fmt$(d) + " higher"}).` });
+  };
+  chk("cdn", "Canadian Equities and Alternatives (summary subtotal, CAD)", S.cdn, sumCur("CAD"), `the ${cnt("CAD")} parsed CAD holdings add up to`);
+  chk("us", "US Equities and Alternatives (summary subtotal, in CAD)", S.us, sumCur("USD"), `the ${cnt("USD")} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
+  chk("cash", "Cash (summary / combined closing cash balance, CAD)", S.cash, t.cash, `parsed CAD ${fmt$(num(st.cashCad))} + USD ${fmt$(num(st.cashUsd))} × ${st.fx || fx} come to`);
+  if (st.mode !== "summary") chk("total", "Total Portfolio Market Value (summary total, CAD)", S.total, t.total, "parsed cash + holdings add up to");
+  return out;
+}
+const skIn = (n, i, f, v, cls) => `<input data-st="${esc(n)}" data-q="${i}" data-qf="${f}" value="${esc(v ?? "")}" class="border rounded px-1 py-0.5 text-xs bg-white ${cls}" inputmode="${f === "ticker" ? "text" : "decimal"}" aria-label="${f}">`;
 function stmtReviewHtml(fx) {       // editable review cards for structured statement PDFs (Wealthsimple)
   const sts = imp.sources.filter(s => s.stmt);
   if (!sts.length) return "";
   return `<div class="space-y-3"><h3 class="font-semibold text-sm text-[#1f3864]">Statement review (editable)</h3>` + sts.map(src => {
     const st = src.stmt, n = src.name, t = stmtTotals(st, fx), eff = st.fx || fx, summ = st.mode === "summary";
-    const live = [...st.warnings];
-    if (!summ && st.stated.total !== null && Math.abs(t.total - st.stated.total) > 1) { const m = `Account value ${fmt$(t.total)} differs from the statement's ${fmt$(st.stated.total)} (difference ${fmt$(t.total - st.stated.total)}).`; if (!live.some(w => w.startsWith("Holdings + cash"))) live.push(m); }
+    const live = [...st.warnings], checks = stmtChecks(st, fx), nDis = Object.keys(st.dismissed || {}).length, sk = st.skipped || [];
     const rows = st.rows.map((r, i) => { const rt = num(r.mv) * stmtRate(st, r.cur, fx);
       return `<tr class="border-t"><td class="!text-left">${stIn(n, "ticker", r.ticker, "w-16", `data-r="${i}"`)}</td><td>${stIn(n, "qty", r.qty, "w-24 text-right", `data-r="${i}" inputmode="decimal"`)}</td>
         <td>${stIn(n, "price", r.price, "w-20 text-right", `data-r="${i}" inputmode="decimal"`)}</td>
@@ -2893,7 +2928,15 @@ function stmtReviewHtml(fx) {       // editable review cards for structured stat
       ${summ ? `<p class="text-xs text-slate-500">Summary mode: the holdings table is ignored and the account is imported as one balance.</p>` : ""}
       <div class="overflow-auto ${summ ? "opacity-50" : ""}"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Ticker</th><th>Qty</th><th>Price</th><th>Cur</th><th>Market value (native)</th><th>Market value (CAD)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
       <button type="button" class="btn" data-act="addrow" data-st="${esc(n)}">+ Add holding</button>
-      ${live.length ? `<ul class="text-xs text-amber-700 list-disc pl-4">${live.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : `<p class="text-xs text-green-800">All lines matched and the account reconciles to the statement.</p>`}</div>`;
+      ${live.length ? `<ul class="text-xs text-amber-700 list-disc pl-4">${live.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+      ${sk.length ? `<div class="border border-amber-300 bg-amber-50 rounded p-2 space-y-1"><div class="text-xs font-semibold text-amber-800">Skipped ${sk.length} row(s): fewer than 5 numeric columns could be read. Check the pre-filled values and add:</div>${sk.map((r, i) => `
+        <div class="flex flex-wrap items-center gap-1 text-xs"><span class="text-slate-500" title="numbers found on the statement">found ${esc(r.nums.join(" · "))}${r.name ? " · " + esc(r.name.slice(0, 40)) : ""}</span>
+          ${skIn(n, i, "ticker", r.ticker, "w-16")}${skIn(n, i, "qty", r.qty, "w-20 text-right")}${skIn(n, i, "price", r.price, "w-20 text-right")}
+          <select data-st="${esc(n)}" data-q="${i}" data-qf="cur" class="text-xs border rounded bg-white" aria-label="currency"><option ${r.cur === "CAD" ? "selected" : ""}>CAD</option><option ${r.cur === "USD" ? "selected" : ""}>USD</option></select>${skIn(n, i, "mv", r.mv, "w-24 text-right")}
+          <button type="button" class="btn !px-2" data-act="quickadd" data-st="${esc(n)}" data-r="${i}">Quick add</button><button type="button" class="btn !px-2" data-act="skipdel" data-st="${esc(n)}" data-r="${i}" aria-label="Ignore this row">Ignore</button></div>`).join("")}</div>` : ""}
+      ${checks.length || nDis ? `<div class="space-y-1"><div class="text-xs font-semibold text-slate-700">Statement summary vs parsed totals ${nDis ? `<button type="button" class="btn !px-2 ml-1" data-act="recheck" data-st="${esc(n)}">Re-check (show ${nDis} dismissed)</button>` : ""}</div>
+        ${checks.map(c => `<div class="text-xs text-amber-700 flex gap-2 items-start"><span>${esc(c.msg)}</span><button type="button" class="btn !px-2 !py-0 shrink-0" data-act="dismiss" data-st="${esc(n)}" data-key="${c.key}" data-diff="${esc(c.diff)}" aria-label="Dismiss">Dismiss</button></div>`).join("")}</div>` : ""}
+      ${!live.length && !checks.length && !sk.length ? `<p class="text-xs text-green-800">All lines matched and the account reconciles to the statement${nDis ? " (some checks dismissed)" : ""}.</p>` : ""}</div>`;
   }).join("") + `</div>`;
 }
 function stmtEdit(el) {
@@ -2906,13 +2949,17 @@ function stmtEdit(el) {
     else { r[f] = nv(v); if ((f === "qty" || f === "price") && r.qty !== null && r.price !== null) r.mv = +(r.qty * r.price).toFixed(2); }
   } else if (["cashCad", "cashUsd", "summaryTotal", "fx"].includes(f)) st[f] = f === "summaryTotal" || f === "fx" ? nv(v) : (nv(v) ?? 0);
   else if (f === "type") { st.type = v; st.guessed = false; if (v === "CPORT" && !st.corp) st.corp = guessCorp(`${st.file} ${st.name}`); }
-  else if (f === "corp") { st.corp = v; delete imp.corpOv["Wealthsimple|" + (st.number || st.file)]; }
+  else if (f === "corp") { st.corp = v; delete imp.corpOv["Wealthsimple|Wealthsimple|" + (st.number || st.file)]; }
   else st[f] = v;
   return true;
 }
 function stmtAct(i) {       // i = { act, st, r } read from the button
   const src = imp.sources.find(s => s.name === i.st); if (!src || !src.stmt) return;
   if (i.act === "delrow") src.stmt.rows.splice(+i.r, 1);
+  else if (i.act === "quickadd") { const q = src.stmt.skipped[+i.r]; if (q) { src.stmt.rows.push({ ticker: String(q.ticker || "").toUpperCase(), name: q.name || "", qty: q.qty, price: q.price, cur: q.cur === "USD" ? "USD" : "CAD", mv: num(q.mv), book: null }); src.stmt.skipped.splice(+i.r, 1); } }
+  else if (i.act === "skipdel") src.stmt.skipped.splice(+i.r, 1);
+  else if (i.act === "dismiss") src.stmt.dismissed[i.key] = i.diff;
+  else if (i.act === "recheck") src.stmt.dismissed = {};
   else if (i.act === "addrow") src.stmt.rows.push({ ticker: "", name: "", qty: null, price: null, cur: "CAD", mv: 0, book: null });
   else if (i.act === "delst") imp.sources = imp.sources.filter(s => s !== src);
   renderImport();
@@ -2928,11 +2975,11 @@ function renderImport() {
   const bySrc = new Map();
   sm.accounts.forEach(a => { if (!bySrc.has(a.source)) bySrc.set(a.source, []); bySrc.get(a.source).push(a); });
   const opt = (a) => `<select data-acc="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Bucket for ${esc(a.account)}">${BUCKET_OPTS.map(o => `<option value="${o}" ${o === a.bucket ? "selected" : ""}>${BUCKET_LABEL[o]}</option>`).join("")}</select>`;
-  const stmtIds = new Set(imp.sources.filter(x => x.stmt).map(x => "Wealthsimple|" + (x.stmt.number || x.stmt.file)));
-  const accRows = [...bySrc.entries()].map(([s, list]) => `<tr class="bg-slate-100"><td colspan="7" class="!text-left font-semibold">${esc(s)}${SRC_NOTE[s] ? ` <span class="font-normal text-slate-500">${esc(SRC_NOTE[s])}</span>` : ""}</td></tr>` +
-    list.map(a => `<tr class="border-t"><td class="!text-left">${esc(a.account)}${["CPORT", "CBANK"].includes(a.bucket) ? (stmtIds.has(a.id) ? ` <span class="text-slate-500">· ${esc(corpName(a.corp))}</span>` : ` <select data-corp="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Corporation for ${esc(a.account)}">${CORP_ENTITIES.map(([v, l]) => `<option value="${v}" ${v === (a.corp || "hold") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`) : ""}${a.guessed ? ' <span class="text-amber-700" title="Bucket guessed: please check">⚠</span>' : ""}</td><td class="!text-left">${opt(a)}</td>
-      <td>${a.holdings}</td><td>${fmt$(a.cash_cad)}</td><td>${fmt$(a.mv_cad)}</td><td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.acb_cad) : "-"}</td>
-      <td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.mv_cad - a.acb_cad) : "-"}</td></tr>`).join("")).join("");
+  const stmtIds = new Set(imp.sources.filter(x => x.stmt).map(x => "Wealthsimple|Wealthsimple|" + (x.stmt.number || x.stmt.file)));
+  const accRows = [...bySrc.entries()].map(([s, list]) => `<tr class="bg-slate-100"><td colspan="7" class="!text-left font-semibold" style="white-space:normal">${esc(s)}${SRC_NOTE[s] ? ` <span class="font-normal text-slate-500">${esc(SRC_NOTE[s])}</span>` : ""}</td></tr>` +
+    list.map(a => `<tr class="border-t"><td class="!text-left acc-cell"><span class="acc-name">${esc(a.account)}</span>${["CPORT", "CBANK"].includes(a.bucket) ? (stmtIds.has(a.id) ? ` <span class="block text-slate-500 text-xs">${esc(corpName(a.corp))}</span>` : ` <select data-corp="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Corporation for ${esc(a.account)}">${CORP_ENTITIES.map(([v, l]) => `<option value="${v}" ${v === (a.corp || "hold") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`) : ""}${a.guessed ? ' <span class="text-amber-700" title="Bucket guessed: please check">⚠</span>' : ""}</td><td class="!text-left sel-cell">${opt(a)}</td>
+      <td class="n">${a.holdings}</td><td class="n">${fmt$(a.cash_cad)}</td><td class="n">${fmt$(a.mv_cad)}</td><td class="n">${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.acb_cad) : "-"}</td>
+      <td class="n">${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.mv_cad - a.acb_cad) : "-"}</td></tr>`).join("")).join("");
   const by = {}; sm.accounts.forEach(a => { const b = by[a.bucket] ||= { mv: 0, cash: 0, acb: 0 }; b.mv += a.mv_cad; b.cash += a.cash_cad; b.acb += a.acb_cad; });
   const bucketRows = BUCKET_OPTS.filter(b => by[b]).map(b => {
     const r = by[b], reg = ACB_BUCKETS.includes(b), gain = Math.max(0, r.mv - r.acb);
@@ -2948,7 +2995,7 @@ function renderImport() {
       <button id="impSamples" class="btn">Load Sample Multi-Brokerage CSVs</button><button id="impMore" class="btn">Add files…</button><button id="impClear" class="btn">Clear all</button></div>
     <p class="text-xs text-slate-500">${log.map(esc).join("<br>") || "No files loaded. Drop CSVs on the importer or load the sample files."}</p>
     ${stmtReviewHtml(fx)}
-    ${sm.accounts.length ? `<div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Bucket</th><th>Lines</th><th>Cash (CAD)</th><th>Market value (CAD)</th><th>ACB (CAD)</th><th>Unrealized</th></tr></thead><tbody>${accRows}</tbody></table></div>
+    ${sm.accounts.length ? `<div class="overflow-auto"><table class="mini num w-full acct"><thead><tr class="text-slate-500"><th class="!text-left">Account</th><th class="!text-left">Bucket</th><th class="n">Lines</th><th class="n">Cash (CAD)</th><th class="n">Market value (CAD)</th><th class="n">ACB (CAD)</th><th class="n">Unrealized</th></tr></thead><tbody>${accRows}</tbody></table></div>
     <div class="overflow-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Bucket</th><th>Market value</th><th>of which cash</th><th>ACB</th><th>Unrealized gain</th><th>Taxable at ${pct(TAX.CG_Incl, 0)} inclusion</th></tr></thead><tbody>${bucketRows}</tbody></table></div>
     <details><summary class="text-sm font-semibold cursor-pointer">Holdings detail (${fr.rows.length} lines)</summary><div class="overflow-auto max-h-64 mt-2"><table class="mini num w-full"><thead><tr class="text-slate-500"><th>Account</th><th>Symbol</th><th>Description</th><th>Qty</th><th>Cur</th><th>Value (native)</th><th>Value (CAD)</th><th>ACB (CAD)</th></tr></thead><tbody>${holdRows}</tbody></table></div></details>` : ""}
     <p class="text-sm"><b>Will set:</b> ${live.map(([k, v]) => `${k} <b>${fmt$(v)}</b>`).join(" · ") || "no balance inputs"}${nProp ? ` · <b>${nProp}</b> property row(s)` : ""}${nAcct ? ` · <b>${nAcct}</b> bank / alt account row(s)` : ""}</p>
@@ -3180,7 +3227,7 @@ $("fileIn").addEventListener("change", e => { handleFiles([...e.target.files]); 
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
 drop.addEventListener("drop", e => handleFiles([...e.dataTransfer.files]));
 $("btnSamples").addEventListener("click", loadSamples);
-const impInfo = el => { const b = el && el.closest ? el.closest("button") : null; return b ? { id: b.id, act: b.dataset.act, st: b.dataset.st, r: b.dataset.r } : null; };
+const impInfo = el => { const b = el && el.closest ? el.closest("button") : null; return b ? { id: b.id, act: b.dataset.act, st: b.dataset.st, r: b.dataset.r, key: b.dataset.key, diff: b.dataset.diff } : null; };
 let impTimer = null;      // a field edit commits during a Tab/click focus change: re-render after it, so the newly focused field is kept
 const impRenderSoon = () => { clearTimeout(impTimer); impTimer = setTimeout(() => { impTimer = null; renderImport(); }, 0); };
 const impFlush = () => { if (impTimer !== null) { clearTimeout(impTimer); impTimer = null; renderImport(); } };
@@ -3209,7 +3256,11 @@ $("impModal").addEventListener("click", e => {
   const i = impInfo(e.target); if (i) impDo(i);
 });
 $("impModal").addEventListener("change", e => {
-  if (e.target.dataset.st) { if (stmtEdit(e.target)) impRenderSoon(); }
+  if (e.target.dataset.q !== undefined) {            // skipped-row helper: only store, no re-render (a pending click on Quick add must survive)
+    const src = imp.sources.find(x => x.name === e.target.dataset.st), q = src && src.stmt && src.stmt.skipped[+e.target.dataset.q], f = e.target.dataset.qf;
+    if (q) q[f] = f === "ticker" ? e.target.value.toUpperCase().trim() : f === "cur" ? e.target.value : (Number.isFinite(parseFloat(e.target.value)) ? parseFloat(e.target.value) : null);
+  }
+  else if (e.target.dataset.st) { if (stmtEdit(e.target)) impRenderSoon(); }
   else if (e.target.dataset.corp) { imp.corpOv[e.target.dataset.corp] = e.target.value; renderImport(); }
   else if (e.target.dataset.acc) { imp.overrides[e.target.dataset.acc] = e.target.value; renderImport(); }
   else if (e.target.id === "impFx") { $("fx").value = num(e.target.value, 1.38) || 1.38; renderImport(); }
