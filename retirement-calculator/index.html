@@ -228,6 +228,7 @@
           <div><label for="c_Corp_CDA">Existing CDA balance ($)</label><input id="c_Corp_CDA" data-k="Corp_CDA" type="number" step="1000" ></div><div><label for="c_Corp_RDTOH">Existing RDTOH balance ($)</label><input id="c_Corp_RDTOH" data-k="Corp_RDTOH" type="number" step="1000" ></div>
           <div style="grid-column:1/-1"><div><label for="c_Corp_Draw">Target corp. dividend draw ($/yr, today's $)</label><input id="c_Corp_Draw" data-k="Corp_Draw" type="number" step="1000" ></div></div>
         </div>
+        <div id="corpImpTbl"></div>
         <p class="text-xs text-slate-500">The draw is paid as taxable dividends (eligible / non-eligible split under All inputs) and taxed personally with the BC and federal dividend tax credits. It comes before your priority order. RDTOH refunds 38.33% of taxable dividends paid.</p>
         <details id="arCard" class="border-t pt-2" open>
           <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Annual Report Baseline (Corporate / Holdco)</summary>
@@ -1019,6 +1020,10 @@ const IBKR_ACCOUNT_MAP = {   // ClientAccountID or AccountAlias -> RRSP | TFSA |
   // "U1234567": "Non-Registered",
 };
 // Import buckets: personal vs corporate. PBANK / CBANK become rows in the Bank & Alt lists, PPROP / CPROP rows in the Real Estate lists.
+// Corporate accounts belong to one of the two corporations modelled in the app (Operating Corp = column "w" of the annual-report baseline, Holdco = column "l").
+const CORP_ENTITIES = [["hold", "Lexan Holdings Inc."], ["op", "Dr. Wayne A. Dong Inc."]];
+const corpName = k => (CORP_ENTITIES.find(([v]) => v === k) || CORP_ENTITIES[0])[1];
+const guessCorp = t => /\bdong\b|\bwayne\b|operating|medical|professional/i.test(t || "") ? "op" : "hold";     // editable before applying
 const BUCKET_LABEL = { RRSP: "Personal RRSP/RRIF", TFSA: "Personal TFSA", NONREG: "Personal Non-Reg", PBANK: "Personal Bank / Alt", PPROP: "Personal Real Estate",
   CPORT: "Corporate Portfolio", CBANK: "Corporate Bank / Alt", CPROP: "Corporate Real Estate", HOME: "Home (principal residence)", MORTGAGE: "Mortgage / debt", IGNORE: "Ignored" };
 const NOT_BROKERAGE = ["HOME", "MORTGAGE", "IGNORE", "PPROP", "CPROP", "PBANK", "CBANK"];   // never a brokerage account type
@@ -1104,7 +1109,7 @@ const stemKey = s => s.toLowerCase().replace(/\(\d+\)|\bcopy\b|\d{4}[-_]?\d{2}[-
 const stemOf = n => n.replace(/\.[^.]+$/, "");
 function mk(src, broker, key, label, bucket, guessed, o = {}) {
   return Object.assign({ file: src.name, broker, key, account: label, bucket, guessed: !!guessed, symbol: "", desc: "", qty: null, cash: false,
-    cur: "CAD", mv: 0, acb: null, acbCur: null, rental: false }, o, { acbCur: o.acbCur || o.cur || "CAD" });
+    cur: "CAD", mv: 0, acb: null, acbCur: null, rental: false, corp: "" }, o, { acbCur: o.acbCur || o.cur || "CAD" });
 }
 const accId = h => h.broker + "|" + h.key.join("|");
 
@@ -1309,7 +1314,7 @@ function importSources(sources, map = IBKR_ACCOUNT_MAP, tags = {}, ignore = []) 
     warnings.push("Quicken and brokerage files are both loaded: if Quicken tracks the same accounts they are counted twice. Set those Quicken rows to IGNORE.");
   return { holdings: kept, report, warnings };
 }
-function buildFrame(holdings, fx, overrides = {}) {
+function buildFrame(holdings, fx, overrides = {}, corpOv = {}) {
   const rows = [], warnings = [];
   for (const h of holdings) {
     const rate = { CAD: 1, USD: h.fx || fx }[h.cur];
@@ -1318,7 +1323,7 @@ function buildFrame(holdings, fx, overrides = {}) {
     let acb, assumed = false;
     if (h.acb !== null) acb = h.acb * ar; else { acb = mv; assumed = !h.cash; }
     const id = accId(h), ov = overrides[id];
-    rows.push({ id, source: h.broker, account: h.account, bucket: ov || h.bucket, guessed: ov ? false : h.guessed, symbol: h.symbol, description: h.desc, quantity: h.qty,
+    rows.push({ id, corp: corpOv[id] || h.corp || "", source: h.broker, account: h.account, bucket: ov || h.bucket, guessed: ov ? false : h.guessed, symbol: h.symbol, description: h.desc, quantity: h.qty,
       currency: h.cur, mv_native: h.mv, cash: h.cash, rental: h.rental, mv_cad: +mv.toFixed(2), acb_cad: +acb.toFixed(2), acb_assumed: assumed });
   }
   return { rows, warnings };
@@ -1326,7 +1331,7 @@ function buildFrame(holdings, fx, overrides = {}) {
 function summarizeImport(rows) {
   const accMap = new Map();
   for (const r of rows) {
-    const a = accMap.get(r.id) || { id: r.id, source: r.source, account: r.account, bucket: r.bucket, holdings: 0, cash_cad: 0, mv_cad: 0, acb_cad: 0, assumed: false, guessed: false, rental: false };
+    const a = accMap.get(r.id) || { id: r.id, corp: r.corp, source: r.source, account: r.account, bucket: r.bucket, holdings: 0, cash_cad: 0, mv_cad: 0, acb_cad: 0, assumed: false, guessed: false, rental: false };
     a.holdings++; a.mv_cad += r.mv_cad; a.acb_cad += r.acb_cad; if (r.cash) a.cash_cad += r.mv_cad;
     a.assumed ||= r.acb_assumed; a.guessed ||= r.guessed; a.rental ||= r.rental; accMap.set(r.id, a);
   }
@@ -1361,7 +1366,9 @@ function summarizeImport(rows) {
   if (pprops.length + cprops.length) notes.push("Imported properties have no rental cash flow or sale age: set those in the Real Estate lists.");
   if (paccts.length + caccts.length) notes.push("Imported account rows use default returns (cash 3%, alt/equities 6%, whole life 4%): adjust in the lists. Corporate returns are after corporate tax.");
   if (accounts.some(a => a.bucket === "CPORT")) notes.push("Corporate Portfolio ACB was set from the import, so unrealized corporate gains now credit the CDA at death.");
-  return { accounts, totals: t, notes: [...new Set(notes)], pprops, cprops, paccts, caccts };
+  const corpImp = accounts.filter(a => a.bucket === "CPORT" || a.bucket === "CBANK").map(a => ({ corp: a.corp || "hold", name: a.account, bucket: a.bucket, mv: +a.mv_cad.toFixed(2), cash: +a.cash_cad.toFixed(2), acb: +a.acb_cad.toFixed(2) }));
+  caccts.forEach(r => { const a = accounts.find(x => x.account === r.name && x.bucket === "CBANK"); if (a) r.corp = a.corp || "hold"; });
+  return { accounts, totals: t, notes: [...new Set(notes)], pprops, cprops, paccts, caccts, corpImp };
 }
 // ---- Wealthsimple PDF monthly statement: structured heuristic parser (account metadata, summary/cash tables, holdings) ----
 // Input: text lines from pdf.js (columns separated by 3+ spaces). Output: an editable statement object, or null if it is not a Wealthsimple-style statement.
@@ -1395,7 +1402,7 @@ const accTypeOf = text => {
   if (/\btfsa\b|tax[- ]free savings|\bceli\b/.test(t)) return "TFSA";
   if (/\bfhsa\b|first home savings/.test(t)) return "FHSA";
   if (/\brrsp\b|\brrif\b|\blira\b|registered retirement|\bspousal\b/.test(t)) return "RRSP";
-  if (/\bcorporate (investment )?account\b|\bholdco\b|\bbusiness account\b|\bcorporation account\b/.test(t)) return "CPORT";
+  if (/\bcorporate (investing|investment)\b|\bcorporate (investment )?account\b|\bholdco\b|\bbusiness account\b|\bcorporation account\b/.test(t)) return "CPORT";
   if (/non[- ]?registered|personal account|joint account|\bmargin\b|individual account|\bcash account\b/.test(t)) return "NONREG";
   return null;
 };
@@ -1476,7 +1483,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   for (const ln of lines) { const h = WS_HEADS.find(([, rx]) => rx.test(ln.trim())); if (h) { cur = h[0]; if (cur !== "other") { sec[cur].push(ln); continue; } } sec[cur].push(ln); }
   const head = sec.head.slice(0, 60).join("\n");
   // ---- header metadata
-  const type = accTypeOf(head) || accTypeOf(text.slice(0, 1500));
+  const type = accTypeOf(head) || accTypeOf(text.slice(0, 1500)) || (/\bcorporate\b/i.test(fileName) ? "CPORT" : null);
   const noAcct = /\b[A-Z]{2}\d{2,3}[A-Z0-9]{3,10}\b/;
   const mNo = head.match(/account\s*(?:number|no\.?|#)?\s*[:\-]?\s*([A-Z]{2}\d{2,3}[A-Z0-9]{3,10})\b/i) || head.match(noAcct) || text.match(noAcct);
   const number = mNo ? (mNo[1] || mNo[0]).toUpperCase() : "";
@@ -1509,7 +1516,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
   const st = { file: fileName, name: nameLine ? nameLine.replace(/\s+/g, " ").trim() : `${lowType} account`, number, type: lowType, guessed: !type,
     period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
-    stated, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
+    corp: lowType === "CPORT" ? guessCorp(`${fileName} ${nameLine || ""} ${head}`) : "", stated, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, mv: r.mv, book: r.book })), warnings };
   const t = stmtTotals(st, 1.38);
   if (stated.total !== null && Math.abs(t.total - stated.total) > 1)
     warnings.push(`Holdings + cash = ${t.total.toFixed(2)} CAD but the statement's Total Portfolio Market Value is ${stated.total.toFixed(2)}: a holding may be missing or mis-read.`);
@@ -1523,7 +1530,7 @@ function stmtTotals(st, dfx) {
 const ST_BUCKET = { TFSA: "TFSA", RRSP: "RRSP", FHSA: "TFSA", NONREG: "NONREG", CPORT: "CPORT" };
 function stmtHoldings(st) {                 // editable statement -> importer holdings (native currency kept, FX of the statement)
   const src = { name: st.file }, b = ST_BUCKET[st.type] || "NONREG", label = (st.name || st.type) + (st.number ? " " + mask(st.number) : ""), key = ["Wealthsimple", st.number || st.file], fx = st.fx || undefined;   // undefined: the importer's USD to CAD input applies
-  const mkh = o => mk(src, "Wealthsimple", key, label, b, st.guessed, Object.assign({ fx }, o));
+  const mkh = o => mk(src, "Wealthsimple", key, label, b, st.guessed, Object.assign({ fx, corp: b === "CPORT" ? (st.corp || "hold") : "" }, o));
   if (st.mode === "summary") return num(st.summaryTotal) ? [mkh({ symbol: "TOTAL", desc: "Statement total (summary)", cur: "CAD", mv: num(st.summaryTotal) })] : [];
   const out = [];
   if (num(st.cashCad)) out.push(mkh({ symbol: "CASH CAD", desc: "Closing cash balance", cash: true, cur: "CAD", mv: num(st.cashCad), qty: num(st.cashCad), acb: num(st.cashCad) }));
@@ -1762,7 +1769,7 @@ const CLIENT_ZERO = ["Spend", "RRSP_Bal", "RRSP_Contrib", "TFSA_Bal", "TFSA_Room
 function resetForNewClient() {
   for (const k of CLIENT_ZERO) state[k] = 0;
   state.WL_Pol = ""; state.Corp_ACB = "";
-  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.OneTime = [];
+  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = [];
   AR.w = {}; AR.l = {}; AR.excl = true; AR.year = ""; AR.on = false; AR.snap = null;
   try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
     for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY]) localStorage.removeItem(k);
@@ -2259,7 +2266,7 @@ const LISTS = [   // key = state array; types only apply to account lists
   { key: "CProps", pfx: "cp", kind: "prop" },
 ];
 const ROW_RET = { cash: 0.03, alt: 0.06, wlcsv: 0.04, ccash: 0.03, ceq: 0.06, cwl: 0.04 };
-function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts })); } catch { /* storage blocked */ } }
+function saveHoldings() { try { localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: state.Props, Accts: state.Accts, CProps: state.CProps, CAccts: state.CAccts, CorpImp: state.CorpImp || [] })); } catch { /* storage blocked */ } }
 const cleanProp = p => Object.assign({}, p, { name: String(p.name ?? ""), val: num(p.val), acb: Number.isFinite(parseFloat(p.acb)) ? parseFloat(p.acb) : "", mort: num(p.mort), heloc: num(p.heloc), hRate: Number.isFinite(parseFloat(p.hRate)) ? parseFloat(p.hRate) : "", appr: p.appr !== "" && p.appr != null && Number.isFinite(parseFloat(p.appr)) ? parseFloat(p.appr) : "", hUse: p.hUse === "inv" ? "inv" : "personal", pre: propPre(p), net: num(p.net), saleAge: num(p.saleAge) });
 const cleanAcct = a => Object.assign({}, a, { name: String(a.name ?? ""), type: String(a.type || "cash"), bal: num(a.bal), acb: Number.isFinite(parseFloat(a.acb)) ? parseFloat(a.acb) : "", ret: num(a.ret, ROW_RET[a.type] ?? 0.03) });
 function cleanState(o) {          // numeric scalars from saved scenarios / storage: anything non-finite falls back to its default
@@ -2284,12 +2291,24 @@ function migrateHoldings(o) {     // one shape for saved rows, scenario snapshot
   if (!migrated) { h.Props.concat(h.CProps).forEach(p => { if (+p.saleAge === 75) p.saleAge = 0; }); try { localStorage.setItem(MIG, "1"); if (saved) localStorage.setItem(HOLD_KEY, JSON.stringify({ Props: h.Props, Accts: h.Accts, CProps: h.CProps, CAccts: h.CAccts })); } catch { /* storage blocked */ } }
   h.Props.forEach(p => { if (p.seed) p.saleAge = 0; });            // an untouched example row never carries a sale (older saves seeded age 75)
   Object.assign(state, h);
+  state.CorpImp = Array.isArray(saved && saved.CorpImp) ? saved.CorpImp : [];
   cleanState(state);                                              // Corp_ACB blank = corporate unrealized gains not modelled
 })();
 const numAttr = v => (v === "" || v === null || v === undefined ? "" : +v);
 const box = (label, f, v, extra = "") => `<div><label>${label}</label><input data-f="${f}" type="number" step="1000" value="${numAttr(v)}" ${extra}></div>`;
 const rowHead = (name, ph) => `<div class="flex gap-1"><input data-f="name" type="text" value="${esc(name || "")}" placeholder="${ph}" aria-label="${ph}" class="!text-left"><button type="button" data-del class="btn !px-2 !py-0" aria-label="Delete ${esc(name || "row")}">×</button></div>`;
 const propSum = r => `Value <b>${fmt$(num(r.val))}</b> · Mortgage <b>${fmt$(num(r.mort))}</b> · HELOC <b>${fmt$(num(r.heloc))}</b> · Net equity <b>${fmt$(num(r.val) - num(r.mort) - num(r.heloc))}</b>${r.acb !== "" && num(r.val) > num(r.acb) ? ` · Unrealized gain <b>${fmt$(num(r.val) - num(r.acb))}</b> (${propPre(r) ? "exempt, 0% tax" : "50% taxable"})` : ""}`;   // drawn balance only, never the credit limit
+function renderCorpImp() {      // imported corporate accounts, grouped by corporation (the totals already feed the market value / ACB fields above)
+  const L = Array.isArray(state.CorpImp) ? state.CorpImp : [], el = $("corpImpTbl"); if (!el) return;
+  if (!L.length) { el.innerHTML = ""; return; }
+  const tot = k => L.reduce((t, x) => t + num(x[k]), 0);
+  el.innerHTML = `<div class="border rounded-lg p-2 space-y-1"><div class="font-semibold text-sm text-slate-800">Imported corporate accounts</div>
+    <table class="mini num w-full"><thead><tr class="text-slate-500"><th class="!text-left">Corporation</th><th class="!text-left">Account</th><th>Market value</th><th>of which cash</th><th>ACB</th></tr></thead><tbody>${
+    CORP_ENTITIES.map(([k, l]) => L.filter(x => x.corp === k).map(x => `<tr class="border-t"><td class="!text-left">${esc(l)}</td><td class="!text-left">${esc(x.name)}</td><td>${fmt$(x.mv)}</td><td>${fmt$(x.cash)}</td><td>${fmt$(x.acb)}</td></tr>`).join("")).join("")}
+    <tr class="border-t font-semibold"><td class="!text-left" colspan="2">Total imported</td><td>${fmt$(tot("mv"))}</td><td>${fmt$(tot("cash"))}</td><td>${fmt$(tot("acb"))}</td></tr></tbody></table>
+    <p class="text-xs text-slate-500">Imported brokerage totals feed Corp. portfolio market value and ACB above; edit those fields to override. Re-applying a statement replaces this table.</p></div>`;
+}
+function refreshInputViews() { syncCards(); renderHoldings(); }
 function renderHoldings() {
   for (const L of LISTS) {
     $(L.pfx + "List").innerHTML = state[L.key].map((r, i) => L.kind === "prop"
@@ -2308,6 +2327,7 @@ function renderHoldings() {
     ).join("") || `<p class="text-xs text-slate-500">None yet. Use the + Add button.</p>`;
   }
   holdingTotals();
+  renderCorpImp();
 }
 // Starting net worth, split the way the engine sees it (rows folded into their buckets). Whole life CSV counts as "other".
 function startingNW(st) {
@@ -2676,7 +2696,7 @@ renderHoldings();
 // ---------- Statement import (multi-brokerage CSV + PDF fallback; 100% in-browser) ----------
 const DEMO_FILES = [["wealthsimple_holdings_2026-11-30.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,34.00,CAD,150000.00,170000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,100.00,CAD,30000.00,40000.00,CAD\n"], ["wealthsimple_holdings_2026-12-08.csv", "Account Name,Account Type,Account Number,Symbol,Name,Security Type,Quantity,Market Price,Market Price Currency,Book Value (CAD),Book Value Currency (CAD),Market Value,Market Value Currency\nMy RRSP,RRSP,11111111,XEQT,iShares Core Equity ETF,Exchange Traded Fund,5000,35.00,CAD,150000.00,CAD,175000.00,CAD\nMy RRSP,RRSP,11111111,CAD,Cash,Cash,5000,1.00,CAD,5000.00,CAD,5000.00,CAD\nMy TFSA,TFSA,22222222,VFV,Vanguard S&P 500 ETF,Exchange Traded Fund,400,115.00,CAD,30000.00,CAD,46000.00,CAD\nMy TFSA,TFSA,22222222,CAD,Cash,Cash,2000,1.00,CAD,2000.00,CAD,2000.00,CAD\nJoint,Non-registered,33333333,AAPL,Apple Inc.,Equity,100,230.00,USD,20000.00,CAD,23000.00,USD\nJoint,Non-registered,33333333,XIU,iShares S&P/TSX 60,Exchange Traded Fund,500,40.00,CAD,15000.00,CAD,20000.00,CAD\nSavings,Cash,44444444,CAD,Cash,Cash,12000,1.00,CAD,12000.00,CAD,12000.00,CAD\nFamily Holdings,Corporate,55555555,ZAG,BMO Aggregate Bond,Exchange Traded Fund,4000,14.00,CAD,60000.00,CAD,56000.00,CAD\n"], ["td_rrsp_holdings.csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_rrsp_holdings (1).csv", "TD Direct Investing - Holdings\nAccount: 12345678\nAs of: 2026-12-08\n\nSymbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nTD.TO,TORONTO-DOMINION BANK,1.5E+03,80.00,95000.00,120000.00,CAD\nVTI,VANGUARD TOTAL MARKET ETF,2.5E+02,300.00,60000.00,75000.00,USD\nCASH,CASH BALANCE,,,3500.00,3500.00,CAD\n,Total,,,,,\n"], ["td_tfsa_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nXBB.TO,ISHARES CORE CAD BOND,1.0E+03,28.00,27000.00,28000.00,CAD\nCASH,CASH BALANCE,,,1200.00,1200.00,CAD\n"], ["td_corp_holdings.csv", "Symbol,Description,Quantity,Price,Book Cost,Market Value,Currency\nENB.TO,ENBRIDGE INC,2.0E+03,60.00,90000.00,120000.00,CAD\nCASH,CASH BALANCE,,,10000.00,10000.00,CAD\n"], ["td_activity_2026-11.csv", "Trade Date,Settle Date,Description,Symbol,Action,Quantity,Price,Commission,Net Amount,Security Type,Currency\n2026-11-02,2026-11-04,TORONTO-DOMINION BANK,TD.TO,Buy,100,80.00,9.99,-8009.99,Equity,CAD\n"], ["ibkr_flex_2026-12-08.csv", "\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"Symbol\",\"Description\",\"AssetClass\",\"Position\",\"MarkPrice\",\"PositionValue\",\"CostBasisMoney\",\"LevelOfDetail\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"SUMMARY\"\n\"U1111111\",\"Taxable\",\"USD\",\"SPY\",\"SPDR S&P 500 ETF\",\"STK\",\"100\",\"600\",\"60000\",\"45000\",\"LOT\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"XIU\",\"iShares S&P/TSX 60\",\"STK\",\"1000\",\"40\",\"40000\",\"30000\",\"SUMMARY\"\n\"ClientAccountID\",\"AccountAlias\",\"CurrencyPrimary\",\"EndingCash\"\n\"U1111111\",\"Taxable\",\"USD\",\"5000.50\"\n\"U1111111\",\"Taxable\",\"BASE_SUMMARY\",\"6900.69\"\n\"U2222222\",\"HoldCo\",\"CAD\",\"2500\"\n"], ["quicken_net_worth.csv", "Net Worth Report\nAs of 12/08/2026\nAccount,Balance\nCash and Bank Accounts,\n  Credit Union HISA (TFSA),\"9,000.00\"\nReal Estate,\n  Principal Residence,\"1,600,000.00\"\n  Rental Condo (rental property),\"850,000.00\"\nLiabilities,\n  Home Mortgage,\"-300,000.00\"\n  Rental Mortgage,\"-250,000.00\"\nTotal,\"1,909,000.00\"\n"]];
 const DEMO_MAP = { U1111111: "Non-Registered", HoldCo: "Corporate" };
-const imp = { sources: [], map: Object.assign({}, IBKR_ACCOUNT_MAP), overrides: {}, cur: null };
+const imp = { sources: [], map: Object.assign({}, IBKR_ACCOUNT_MAP), overrides: {}, corpOv: {}, cur: null };
 // ---------- PDF text extraction (pdf.js, with OCR fallback) and number normalisation ----------
 // Used by both the brokerage-statement PDF fallback and the corporate annual-report importer.
 const PDFJS_VER = "3.11.174";
@@ -2827,6 +2847,7 @@ function stmtReviewHtml(fx) {       // editable review cards for structured stat
       <div class="flex flex-wrap items-end gap-3 text-xs">
         <label class="grid">Account name${stIn(n, "name", st.name, "w-64")}</label><label class="grid">Account number${stIn(n, "number", st.number, "w-32")}</label>
         <label class="grid">Account type<select data-st="${esc(n)}" data-f="type" class="text-xs border rounded bg-white py-0.5">${ST_TYPES.map(([v, l]) => `<option value="${v}" ${v === st.type ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${st.type === "CPORT" ? `<label class="grid">Corporation<select data-st="${esc(n)}" data-f="corp" class="text-xs border rounded bg-white py-0.5">${CORP_ENTITIES.map(([v, l]) => `<option value="${v}" ${v === (st.corp || "hold") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
         <label class="grid">Statement date${stIn(n, "date", st.date || "", "w-28", 'placeholder="YYYY-MM-DD"')}</label>
         <label class="grid">USD→CAD used${stIn(n, "fx", st.fx ?? "", "w-20 text-right", `inputmode="decimal" placeholder="${fx}"`)}</label>
         <label class="grid">Import as<select data-st="${esc(n)}" data-f="mode" class="text-xs border rounded bg-white py-0.5"><option value="items" ${summ ? "" : "selected"}>Itemized holdings + cash</option><option value="summary" ${summ ? "selected" : ""}>Summary total only</option></select></label>
@@ -2854,7 +2875,8 @@ function stmtEdit(el) {
     else if (f === "cur") r.cur = v;
     else { r[f] = nv(v); if ((f === "qty" || f === "price") && r.qty !== null && r.price !== null) r.mv = +(r.qty * r.price).toFixed(2); }
   } else if (["cashCad", "cashUsd", "summaryTotal", "fx"].includes(f)) st[f] = f === "summaryTotal" || f === "fx" ? nv(v) : (nv(v) ?? 0);
-  else if (f === "type") { st.type = v; st.guessed = false; }
+  else if (f === "type") { st.type = v; st.guessed = false; if (v === "CPORT" && !st.corp) st.corp = guessCorp(`${st.file} ${st.name}`); }
+  else if (f === "corp") { st.corp = v; delete imp.corpOv["Wealthsimple|" + (st.number || st.file)]; }
   else st[f] = v;
   return true;
 }
@@ -2871,13 +2893,14 @@ function openImport(errs = []) {
 function renderImport() {
   const fx = num($("fx").value, 1.38) || 1.38, ae = document.activeElement, aeVal = ae && ae.tagName === "INPUT" ? [ae.value, ae.selectionStart, ae.selectionEnd] : null;
   const focusSel = ae && ae.dataset && ae.dataset.st && $("impBody").contains(ae) ? `[data-st="${CSS.escape(ae.dataset.st)}"][data-f="${ae.dataset.f}"]` + (ae.dataset.r !== undefined ? `[data-r="${ae.dataset.r}"]` : ":not([data-r])") : null;   // Tab from one edited field to the next must not lose the caret
-  const res = importSources(imp.sources, imp.map), fr = buildFrame(res.holdings, fx, imp.overrides), sm = summarizeImport(fr.rows);
+  const res = importSources(imp.sources, imp.map), fr = buildFrame(res.holdings, fx, imp.overrides, imp.corpOv), sm = summarizeImport(fr.rows);
   imp.cur = { sm, fr, res };
   const bySrc = new Map();
   sm.accounts.forEach(a => { if (!bySrc.has(a.source)) bySrc.set(a.source, []); bySrc.get(a.source).push(a); });
   const opt = (a) => `<select data-acc="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Bucket for ${esc(a.account)}">${BUCKET_OPTS.map(o => `<option value="${o}" ${o === a.bucket ? "selected" : ""}>${BUCKET_LABEL[o]}</option>`).join("")}</select>`;
+  const stmtIds = new Set(imp.sources.filter(x => x.stmt).map(x => "Wealthsimple|" + (x.stmt.number || x.stmt.file)));
   const accRows = [...bySrc.entries()].map(([s, list]) => `<tr class="bg-slate-100"><td colspan="7" class="!text-left font-semibold">${esc(s)}${SRC_NOTE[s] ? ` <span class="font-normal text-slate-500">${esc(SRC_NOTE[s])}</span>` : ""}</td></tr>` +
-    list.map(a => `<tr class="border-t"><td class="!text-left">${esc(a.account)}${a.guessed ? ' <span class="text-amber-700" title="Bucket guessed: please check">⚠</span>' : ""}</td><td class="!text-left">${opt(a)}</td>
+    list.map(a => `<tr class="border-t"><td class="!text-left">${esc(a.account)}${["CPORT", "CBANK"].includes(a.bucket) ? (stmtIds.has(a.id) ? ` <span class="text-slate-500">· ${esc(corpName(a.corp))}</span>` : ` <select data-corp="${esc(a.id)}" class="text-xs border rounded bg-white" aria-label="Corporation for ${esc(a.account)}">${CORP_ENTITIES.map(([v, l]) => `<option value="${v}" ${v === (a.corp || "hold") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`) : ""}${a.guessed ? ' <span class="text-amber-700" title="Bucket guessed: please check">⚠</span>' : ""}</td><td class="!text-left">${opt(a)}</td>
       <td>${a.holdings}</td><td>${fmt$(a.cash_cad)}</td><td>${fmt$(a.mv_cad)}</td><td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.acb_cad) : "-"}</td>
       <td>${ACB_BUCKETS.includes(a.bucket) ? fmt$(a.mv_cad - a.acb_cad) : "-"}</td></tr>`).join("")).join("");
   const by = {}; sm.accounts.forEach(a => { const b = by[a.bucket] ||= { mv: 0, cash: 0, acb: 0 }; b.mv += a.mv_cad; b.cash += a.cash_cad; b.acb += a.acb_cad; });
@@ -2912,8 +2935,10 @@ function applyImport() {
   // re-import replaces earlier imported rows; rows you typed are kept
   const swap = (key, rows, dropSeed) => { if (rows.length) state[key] = state[key].filter(p => !p.imp && !(dropSeed && p.seed)).concat(rows); };
   swap("Props", sm.pprops, true); swap("CProps", sm.cprops); swap("Accts", sm.paccts); swap("CAccts", sm.caccts);
-  if (sm.pprops.length + sm.cprops.length + sm.paccts.length + sm.caccts.length) { saveHoldings(); renderHoldings(); }
+  if (sm.corpImp.length) state.CorpImp = sm.corpImp.map(x => Object.assign({ date: new Date().toISOString().slice(0, 10) }, x));   // per-corporation breakdown of what was imported
+  saveHoldings();
   $("impModal").classList.add("hidden");
+  refreshInputViews();      // every field / table the Personal and Corporate inputs show, straight from state
   render();
   const nwNow = startingNW(state).pers;
   $("importOut").innerHTML = `<p class="text-green-800">Applied (Total Personal Net Worth now <b>${fmt$(nwNow)}</b>): ${Object.entries(sm.totals).filter(([k]) => k in DEFAULTS || k === "Corp_ACB").map(([k, v]) => `${k} ${fmt$(v)}`).join(" · ")}${sm.pprops.length + sm.cprops.length ? ` · ${sm.pprops.length + sm.cprops.length} property row(s)` : ""}${sm.paccts.length + sm.caccts.length ? ` · ${sm.paccts.length + sm.caccts.length} account row(s)` : ""}. <button id="impReopen" class="underline text-[#1f3864]">Review</button></p>`;
@@ -3136,7 +3161,7 @@ function impDo(i) {
   else if (i.id === "impApply") applyImport();
   else if (i.id === "impSamples") loadSamples();
   else if (i.id === "impMore") $("fileIn").click();
-  else if (i.id === "impClear") { imp.sources = []; imp.overrides = {}; imp.map = Object.assign({}, IBKR_ACCOUNT_MAP); renderImport(); }
+  else if (i.id === "impClear") { imp.sources = []; imp.overrides = {}; imp.corpOv = {}; imp.map = Object.assign({}, IBKR_ACCOUNT_MAP); renderImport(); }
 }
 // Editing a field commits on blur and re-renders the review; that would swallow the click on a button pressed right after typing
 // (the button is replaced between mousedown and mouseup). So a mouse press on a button while a field is focused commits the edit first and runs the action itself.
@@ -3155,6 +3180,7 @@ $("impModal").addEventListener("click", e => {
 });
 $("impModal").addEventListener("change", e => {
   if (e.target.dataset.st) { if (stmtEdit(e.target)) impRenderSoon(); }
+  else if (e.target.dataset.corp) { imp.corpOv[e.target.dataset.corp] = e.target.value; renderImport(); }
   else if (e.target.dataset.acc) { imp.overrides[e.target.dataset.acc] = e.target.value; renderImport(); }
   else if (e.target.id === "impFx") { $("fx").value = num(e.target.value, 1.38) || 1.38; renderImport(); }
 });
@@ -3291,6 +3317,7 @@ function selectTab(t, userClick = true) {
   document.body.dataset.tab = t;
   if (t !== "all") cards.forEach(c => { if ((t === c.id || (t === "inputs" && c.group === "inputs")) && c.isCollapsed()) c.set(false); });
   applyTab(); lsSet(TAB_KEY, t);
+  if (t === "all" || t === "inputs" || t === "personal" || t === "corporate") refreshInputViews();      // never show stale balances after an import
   if (userClick) window.scrollTo(0, 0);
   window.dispatchEvent(new Event("resize"));
   const on = document.querySelector("#tabs .tab.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
