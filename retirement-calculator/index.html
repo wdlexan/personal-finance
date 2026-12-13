@@ -89,6 +89,7 @@
       <button id="gdLoad" type="button" class="btn text-xs">Load from Drive</button>
       <span class="mx-1 border-l border-slate-300"></span>
       <button id="zeroPass" type="button" class="btn text-xs" title="Set every corporate passive-income input to 0 and clear the saved annual-report grid">Zero Passive Income Inputs</button>
+      <button id="newClient" type="button" class="btn text-xs" title="Wipe every client-specific number, card and saved state to start a blank client (keeps your Google Client ID)">New Client (Clear All)</button>
       <button id="resetAll" type="button" class="btn text-xs" title="Clear saved state in this browser (keeps scenarios and your Google Client ID) and reload the defaults">Reset Defaults / Clear Saved State</button>
       <button id="gdSetBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Google Drive Settings</button>
     </div>
@@ -1468,6 +1469,30 @@ $("resetAll").addEventListener("click", () => {
   for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
   location.reload();
 });
+// ---------- New client: blank-slate reset (keeps Google Client ID, tax tables, inflation / return assumptions, current year) ----------
+const CLIENT_ZERO = ["Spend", "RRSP_Bal", "RRSP_Contrib", "TFSA_Bal", "TFSA_Room", "NR_MV", "NR_ACB", "Corp_Bal", "Corp_CDA", "Corp_Cap",
+  "Rent_Val", "Rent_ACB", "Rent_Mort", "Rent_Principal", "Rent_Net", "Rent_SaleAge", "PR_Val", "PR_DownAge",
+  "Corp_Rev", "Corp_Over", "Corp_Sal", "Corp_RevStop", "Corp_Post", "Sp_Div", "Sp_DivType", "Sp_Age", "Sp_Excl", "Sp_Rel", "Sp_Hrs", "Sp_Sh10", "Sp_NotPC", "Sp_RR",
+  "Corp_PassOn", "Corp_PInt", "Corp_PCG", "Corp_PDiv", "Corp_OTCG", "Corp_OTCGYear", "Corp_Fut", "Corp_FutStart", "Corp_FutEnd", "Corp_SalStart", "Corp_SalEnd",
+  "Corp_ConnDiv", "Corp_ConnStart", "Corp_ConnEnd", "Corp_PassAmt", "Corp_PassStart", "Corp_PassEnd", "Corp_AAII0", "Corp_GRIP", "Corp_ERDTOH", "Corp_RDTOH", "Corp_Draw",
+  "WL_On", "WL_CSV", "WL_DB", "WL_ACB", "WL_Base", "WL_EDO", "WL_Loan", "Corp_ShareACB", "Tx_Bal", "CPP_Mo", "OAS_Mo", "Spouse_Inc"];
+function resetForNewClient() {
+  for (const k of CLIENT_ZERO) state[k] = 0;
+  state.WL_Pol = ""; state.Corp_ACB = "";
+  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.OneTime = [];
+  AR.w = {}; AR.l = {}; AR.excl = true; AR.year = "";
+  try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
+    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY]) localStorage.removeItem(k);
+  } catch { /* storage blocked */ }
+  saveHoldings(); saveAR(); saveOT();
+  try { const t = $("scName"); if (t) t.value = ""; } catch { /* ignore */ }
+  refreshScenarioList(); renderHoldings(); renderOTTable(); arRender(); pushStateToControls(); syncCards(); render();
+  gdToast("Cleared all fields — ready for a new client"); clearTimeout(gdToastTimer); gdToastTimer = setTimeout(() => $("gdToast").classList.add("hidden"), 4000);
+}
+$("newClient").addEventListener("click", () => {
+  if (!confirm("Clear all client inputs, properties, and saved data to start a new client? (Your Google Drive Client ID will be kept.)")) return;
+  resetForNewClient();
+});
 // ---------- Corporate passive-income audit: double-count warning + AAII breakdown vs. the SBD grind ----------
 function passAudit(rows) {
   const w = $("passWarn"), box = $("aaiiTbl"); if (!w || !box) return;
@@ -1767,7 +1792,7 @@ function render() {
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
-    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => d(r, r.sbdLim)],
+    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => r.sbdLim],
     ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["Connected dividend received (not AAII)", r => d(r, r.connDiv)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
     ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
