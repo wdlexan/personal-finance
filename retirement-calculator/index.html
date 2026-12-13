@@ -37,6 +37,8 @@
   table.sched tbody tr[data-y].open td:first-child::before { content: "\25BE  "; }
   table.sched tr.insp td { background: #f8fafc !important; white-space: normal; text-align: left; font-size: 12px; }
   table.sched .colx { background: transparent; border: 0; color: #cbd5e1; font-weight: 700; cursor: pointer; padding: 0 2px; margin-left: 2px; line-height: 1; } table.sched .colx:hover { color: #fff; }
+  input.bl, select.bl { background: #eaf2ff !important; box-shadow: inset 3px 0 0 #2f5597; }
+  #arApply[aria-checked="true"] { background: #166534; border-color: #166534; color: #fff; }
   .csvOnly, .gh { display: none; }   /* csvOnly: in the CSV download only; gh: column group collapsed */
   table.sched thead tr.grp th { height: 24px; box-sizing: border-box; padding-top: 2px; padding-bottom: 2px; line-height: 18px; font-size: 11px; background: #2f5597; border-left: 1px solid #1f3864; }
   table.sched thead tr.grp th.core { background: #1f3864; border-left: 0; }
@@ -240,7 +242,8 @@
               <div><label for="c_Corp_OTCG">One-time capital gain to test ($)</label><input id="c_Corp_OTCG" data-k="Corp_OTCG" type="number" step="1000"></div>
               <div><label for="c_Corp_OTCGYear">...realized in year (0 = none)</label><input id="c_Corp_OTCGYear" data-k="Corp_OTCGYear" type="number" step="1"></div>
             </div>
-            <div class="flex flex-wrap gap-2"><button id="arApply" type="button" class="btn btn-primary text-xs">Apply recurring baseline to inputs</button><button id="arGain" type="button" class="btn text-xs">Use report capital gain as the one-time test gain</button></div>
+            <div class="flex flex-wrap gap-2"><button id="arApply" type="button" role="switch" aria-checked="false" class="btn text-xs font-semibold" title="ON saves your current inputs, then fills the baseline-driven inputs from the report. OFF restores your saved inputs.">Recurring Baseline: OFF</button><button id="arGain" type="button" class="btn text-xs">Use report capital gain as the one-time test gain</button></div>
+            <div id="arStatus" class="text-xs" aria-live="polite"></div>
             <div id="arOut" class="text-xs num"></div>
             <p class="text-xs text-slate-500">Apply fills Active revenue, Deductible overhead, Owner salary, Spouse dividend, the passive yields (as % of the corporate portfolio), opening AAII and the CDA / RDTOH / ERDTOH / GRIP pools from the two reports combined, and turns the explicit passive tax model on (the Corporate return then reads as pre-tax). Non-recurring revenue is stripped before extrapolating; with the exclusion on, realized gains are left out of the recurring yield and the opening AAII. Each year the engine then regrows the streams, recalculates the prior-year AAII, the $50,000 to $150,000 SBD grind, 11% / 27% active tax (9% + 2% / 15% + 12%), passive tax (50.67%; Part IV 38.33%) and the 38.33% RDTOH refunds on dividends paid. The one-time gain is taxed only in its chosen year.</p>
           </div>
@@ -1481,7 +1484,7 @@ function resetForNewClient() {
   for (const k of CLIENT_ZERO) state[k] = 0;
   state.WL_Pol = ""; state.Corp_ACB = "";
   state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.OneTime = [];
-  AR.w = {}; AR.l = {}; AR.excl = true; AR.year = "";
+  AR.w = {}; AR.l = {}; AR.excl = true; AR.year = ""; AR.on = false; AR.snap = null;
   try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
     for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY]) localStorage.removeItem(k);
   } catch { /* storage blocked */ }
@@ -1608,6 +1611,7 @@ $("gdPickClose").addEventListener("click", () => $("gdPick").classList.add("hidd
 // ---------- Levers <-> state ----------
 const stratIdx = () => STRATEGIES.indexOf(state.Strategy) + 1;
 function pushStateToControls() {
+  if (typeof arAdopt === "function") arAdopt();
   $("sl_spend").value = num(state.Spend, DEFAULTS.Spend); $("sl_melt").value = num(state.Melt_Ceiling, DEFAULTS.Melt_Ceiling);
   $("sl_ret").value = (num(state.RRSP_Ret) * 100).toFixed(1); $("sl_infl").value = (num(state.Infl) * 100).toFixed(1);
   $("sl_cpp").value = num(state.CPP_Start, 65); $("sl_oas").value = num(state.OAS_Start, 65);
@@ -2127,7 +2131,7 @@ const AR_FIELDS = [["reO", "Retained earnings, opening"], ["reC", "Retained earn
   ["cda", "CDA balance"], ["rd", "RDTOH, non-eligible (NERDTOH)"], ["erd", "ERDTOH"], ["grip", "GRIP"]];
 const AR = (() => { try { return JSON.parse(localStorage.getItem(AR_KEY)) || {}; } catch { return {}; } })();
 AR.w = AR.w || {}; AR.l = AR.l || {}; state.AR = AR;
-function saveAR() { try { localStorage.setItem(AR_KEY, JSON.stringify({ w: AR.w, l: AR.l, excl: AR.excl, year: AR.year })); } catch { /* storage blocked */ } }
+function saveAR() { try { localStorage.setItem(AR_KEY, JSON.stringify({ w: AR.w, l: AR.l, excl: AR.excl, year: AR.year, on: AR.on === true, snap: AR.snap || null })); } catch { /* storage blocked */ } }
 function arRender() {
   $("arRows").innerHTML = AR_FIELDS.map(([k, lab]) => `<tr class="border-t"><td>${lab}</td>` + ["w", "l"].map(e => `<td><input data-ar="${e}.${k}" type="number" step="1000" value="${AR[e][k] ?? ""}" class="w-24 border border-slate-300 rounded px-1 text-right" style="color:#0000ff;background:#fffbe6"></td>`).join("") + "</tr>").join("");
   $("ar_excl").checked = AR.excl !== false; $("ar_year").value = AR.year ?? "";
@@ -2154,7 +2158,10 @@ function arSummary() {
     <tr><td>Change in retained earnings (closing &minus; opening)</td><td>${fmt$(dRE)}</td></tr>
     ${c.cg ? `<tr class="text-slate-500"><td>Realized capital gain ${c.ex ? "excluded from recurring figures" : "kept in recurring yield"}</td><td>${fmt$(c.cg)}</td></tr>` : ""}</tbody></table>`;
 }
-function arApply() {
+// Inputs the recurring baseline drives; their values are snapshotted when the baseline goes ON and restored when it goes OFF.
+const BASE_KEYS = ["Corp_Rev", "Corp_Over", "Corp_Sal", "Sp_Div", "Corp_PInt", "Corp_PDiv", "Corp_PCG", "Corp_PassOn", "Corp_AAII0", "Corp_CDA", "Corp_RDTOH", "Corp_ERDTOH", "Corp_GRIP"];
+const arAny = () => AR_FIELDS.some(([k]) => arHas(k));
+function arApplyState() {
   const c = arCalc(), set = (k, v, has = true) => { if (has) state[k] = v; };
   set("Corp_Rev", c.rev, arHas("rev")); set("Corp_Over", c.over, arHas("over")); set("Corp_Sal", c.sal, arHas("sal")); set("Sp_Div", c.spd, arHas("spd"));
   if (c.bal > 0 && (arHas("int") || arHas("pdv") || arHas("cg"))) {
@@ -2162,24 +2169,39 @@ function arApply() {
   }
   if (arHas("int") || arHas("pdv") || arHas("cg")) state.Corp_AAII0 = c.aaiiRec;
   set("Corp_CDA", arSum("cda"), arHas("cda")); set("Corp_RDTOH", arSum("rd"), arHas("rd")); set("Corp_ERDTOH", arSum("erd"), arHas("erd")); set("Corp_GRIP", arSum("grip"), arHas("grip"));
-  syncCards(); arPaint(); render();
 }
-$("arRows").addEventListener("input", e => { const d = e.target.dataset.ar; if (!d) return; const [en, k] = d.split("."); AR[en][k] = e.target.value === "" ? "" : num(e.target.value); saveAR(); arApply(); arSummary(); });   // grid -> Corporate Inputs, immediately
-$("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveAR(); arApply(); arSummary(); });
+function arApply() { arApplyState(); syncCards(); arPaint(); render(); }   // recalculates the whole projection, schedule and charts
+function arTurnOn() {
+  if (!arAny()) { arStatus("Enter report figures in the grid above (or import an accountant report) before turning the baseline ON.", true); return; }
+  if (AR.on !== true) { AR.snap = {}; BASE_KEYS.forEach(k => { AR.snap[k] = state[k]; }); AR.on = true; }   // keep the manual values to come back to
+  saveAR(); arApply(); arStatus();
+}
+function arTurnOff(restore) {
+  if (restore && AR.snap) BASE_KEYS.forEach(k => { if (k in AR.snap) state[k] = AR.snap[k]; });
+  AR.on = false; AR.snap = null; saveAR(); syncCards(); render(); arStatus(restore ? "Baseline OFF: your earlier manual inputs were restored." : "Baseline OFF: you edited a baseline-driven input, so your custom values stay in place.");
+}
+let arMsg = null;   // the latest transition message stays visible for a few seconds, through the recalculation that follows it
+function arStatus(msg, warn) {
+  if (msg) arMsg = { msg, warn, t: Date.now() }; else if (arMsg && Date.now() - arMsg.t > 8000) arMsg = null;
+  msg = arMsg && arMsg.msg; warn = arMsg && arMsg.warn;
+  const on = AR.on === true, b = $("arApply"); b.setAttribute("aria-checked", String(on)); b.textContent = on ? "Recurring Baseline: ON" : "Recurring Baseline: OFF";
+  document.querySelectorAll("[data-k]").forEach(el => { const m = on && BASE_KEYS.includes(el.dataset.k); el.classList.toggle("bl", m); if (m) el.title = "Driven by the recurring baseline (editing it turns the baseline OFF)"; else if (el.title.startsWith("Driven by")) el.removeAttribute("title"); });
+  $("arStatus").innerHTML = msg ? `<span class="${warn ? "text-red-600" : "text-slate-600"}">${esc(msg)}</span>` : on ? `<span class="text-emerald-800">Baseline ON: ${BASE_KEYS.filter(k => AR.snap && state[k] !== AR.snap[k]).length} inputs are driven by the report grid (shaded blue). Turn OFF to restore your earlier inputs.</span>` : "";
+}
+function arAdopt() {   // after a scenario / Drive load replaced state: take the loaded baseline settings (ON/OFF, snapshot, grid) as the live ones
+  if (state.AR && state.AR !== AR) { for (const k of Object.keys(AR)) delete AR[k]; Object.assign(AR, JSON.parse(JSON.stringify(state.AR))); AR.w = AR.w || {}; AR.l = AR.l || {}; }
+  state.AR = AR; saveAR(); arRender(); arSummary(); arStatus();
+}
+$("arRows").addEventListener("input", e => { const d = e.target.dataset.ar; if (!d) return; const [en, k] = d.split("."); AR[en][k] = e.target.value === "" ? "" : num(e.target.value); saveAR(); if (AR.on === true) arApply(); arSummary(); });   // grid -> Corporate Inputs, immediately while the baseline is ON
+$("ar_excl").addEventListener("change", e => { AR.excl = e.target.checked; saveAR(); if (AR.on === true) arApply(); arSummary(); });
 $("ar_year").addEventListener("input", e => { AR.year = e.target.value === "" ? "" : num(e.target.value); saveAR(); });
-$("arApply").addEventListener("click", arApply);
+$("arApply").addEventListener("click", () => { if (AR.on === true) arTurnOff(true); else arTurnOn(); });
 $("arGain").addEventListener("click", () => { state.Corp_OTCG = arSum("cg"); if (!num(state.Corp_OTCGYear)) state.Corp_OTCGYear = num(state.StartYear) + 1; syncCards(); render(); });
-// Corporate Inputs -> grid: an edited combined input is written back into the grid (the Operating Corp column absorbs the difference to the Holdco column).
-const STATE_TO_AR = { Corp_Rev: "rev", Corp_Over: "over", Corp_Sal: "sal", Sp_Div: "spd", Corp_CDA: "cda", Corp_RDTOH: "rd", Corp_ERDTOH: "erd", Corp_GRIP: "grip", Corp_PInt: "int", Corp_PDiv: "pdv" };
+// A manual edit of a baseline-driven input while the baseline is ON switches it OFF and keeps the edit. Corp_Bal only rescales the passive yields, so the baseline stays ON.
 function arFromState(sk) {
-  if (sk === "Corp_Bal") { if (arHas("int") || arHas("pdv") || arHas("cg")) arApply(); return; }   // the passive yields are % of this balance
-  const k = STATE_TO_AR[sk]; if (!k) return;
-  const bal = num(state.Corp_Bal), v = sk === "Corp_PInt" || sk === "Corp_PDiv" ? num(state[sk]) * bal : num(state[sk]);
-  if ((sk === "Corp_PInt" || sk === "Corp_PDiv") && !(bal > 0)) return;
-  const target = k === "rev" ? v + arV("w", "nonrec") + arV("l", "nonrec") : v;   // the grid holds gross revenue; the input holds revenue net of non-recurring
-  const rest = +(target - arV("l", k)).toFixed(2);
-  if (rest >= 0) AR.w[k] = rest; else { AR.w[k] = 0; AR.l[k] = Math.max(0, +target.toFixed(2)); }   // Operating Corp column takes the difference; if that would go negative, Holdco takes the whole figure
-  saveAR(); arPaint(); arSummary();
+  if (AR.on !== true) return;
+  if (sk === "Corp_Bal") { arApply(); return; }
+  if (BASE_KEYS.includes(sk)) { AR.on = false; AR.snap = null; saveAR(); arStatus("Baseline switched OFF: your edit is kept as a custom value."); }
 }
 function arPaint() { document.querySelectorAll("#arRows [data-ar]").forEach(el => { if (document.activeElement === el) return; const [en, k] = el.dataset.ar.split("."); el.value = AR[en][k] ?? ""; }); $("ar_year").value = AR.year ?? ""; $("ar_excl").checked = AR.excl !== false; }
 arRender(); arSummary();
@@ -2197,6 +2219,7 @@ document.querySelectorAll("[data-split]").forEach(el => el.addEventListener("inp
 }));
 function syncCards() {
   if ($("v_PassAmt")) syncPass();
+  if (typeof arStatus === "function" && $("arApply")) arStatus();
   document.querySelectorAll("[data-k]").forEach(el => { if (document.activeElement !== el) el.value = state[el.dataset.k] === "" || state[el.dataset.k] == null ? "" : el.hasAttribute("data-pct") ? +(num(state[el.dataset.k]) * 100).toFixed(4) : state[el.dataset.k]; });
   holdingTotals();
 }
@@ -2555,7 +2578,7 @@ function applyCorpReview() {
   }
   if (year >= 1990 && year <= 2100) AR.year = year;
   if (!num(state.Corp_OTCGYear) && num(state.Corp_OTCG) > 0) state.Corp_OTCGYear = num(state.StartYear) + 1;
-  saveAR(); arRender(); arApply(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
+  saveAR(); arRender(); arTurnOn(); arSummary();   // grid and Corporate Inputs now show the same figures; arApply also turns the explicit passive tax model on when passive income is present
   const entName = en === "w" ? "Operating Corp" : "Holdco";
   closePdfModal();
   $("corpImpOut").innerHTML = `<div class="mt-2 text-emerald-800 bg-emerald-50 border border-emerald-300 rounded p-2"><b>Applied to the corporate baseline</b> (column: ${entName}${entity ? "" : "; corporation not detected, so Operating Corp was used, change it in the grid if needed"}${AR.year ? `, fiscal year ${AR.year}` : ""}):<ul class="list-disc ml-4">${applied.map(a => `<li>${esc(a)}</li>`).join("") || "<li>Nothing (no figures were entered or every line was marked One-Time).</li>"}</ul>${num(state.Corp_PassOn) > 0 ? "Explicit passive tax model is <b>On</b>: passive income now drives AAII, the SBD grind, RDTOH and corporate tax. " : ""}The Annual Report Baseline grid and Corporate Inputs are in sync.${num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG) > num(state.Corp_Ret) ? ` <span class="text-red-600">Warning: the passive yields (${((num(state.Corp_PInt) + num(state.Corp_PDiv) + num(state.Corp_PCG)) * 100).toFixed(1)}% of the balance) exceed the corporate return (${(num(state.Corp_Ret) * 100).toFixed(1)}%). Check that the portfolio balance is the full year-end figure.</span>` : ""}</div>`;
@@ -2850,6 +2873,7 @@ $("popSched").addEventListener("click", e => { e.stopPropagation(); openSchedule
 // ---------- Wire up ----------
 for (const k of ["CDA", "Div", "NR", "RRSP", "TFSA"]) $("pri_" + k).innerHTML = [1, 2, 3, 4, 5].map(n => `<option>${n}</option>`).join("");
 buildAdvanced();
+if (AR.on === true) arApplyState();   // baseline was ON when the page was last used: re-drive the inputs (the snapshot of manual values is kept)
 pushStateToControls();
 document.querySelectorAll("#stratSeg button").forEach(b => b.addEventListener("click", () => { state.Strategy = STRATEGIES[+b.dataset.s - 1]; render(); }));
 document.querySelectorAll("[data-melt]").forEach(b => b.addEventListener("click", () => { $("sl_melt").value = b.dataset.melt; readControls(); render(); }));
