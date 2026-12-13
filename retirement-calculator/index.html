@@ -87,9 +87,11 @@
       <button id="gdSave" type="button" class="btn text-xs">Save to Drive</button>
       <select id="gdFmt" class="!w-auto text-xs" aria-label="Drive save format"><option value="json">JSON snapshot</option><option value="sheet">Google Sheet (schedule)</option><option value="both">JSON + Google Sheet</option></select>
       <button id="gdLoad" type="button" class="btn text-xs">Load from Drive</button>
-      <details id="gdSet" class="relative"><summary class="btn text-xs cursor-pointer select-none">Google Drive Settings</summary>
-        <div class="absolute z-30 mt-1 w-[22rem] max-w-[90vw] bg-white border border-slate-300 rounded-lg shadow-lg p-3 space-y-2 text-xs text-slate-700">
-          <label for="gdClient" class="font-semibold">OAuth Client ID</label>
+      <button id="gdSetBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Google Drive Settings</button>
+    </div>
+    <div id="gdSet" class="fixed inset-0 z-50 hidden bg-black/40" role="dialog" aria-modal="true" aria-labelledby="gdSetTitle"><div class="flex justify-center pt-16 px-2"><div class="bg-white rounded-xl shadow-xl w-[30rem] max-w-full max-h-[85vh] overflow-auto p-4 space-y-2 text-xs text-slate-700">
+      <div class="flex items-center justify-between"><h2 id="gdSetTitle" class="font-semibold text-slate-800 text-sm">Google Drive Settings</h2><button id="gdSetClose" type="button" class="btn text-xs">Close</button></div>
+      <label for="gdClient" class="font-semibold">Google OAuth Client ID</label>
           <input id="gdClient" type="text" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com" class="!text-left">
           <div class="flex gap-2"><button id="gdClientSave" type="button" class="btn text-xs">Save Client ID</button><button id="gdClientClear" type="button" class="btn text-xs">Clear</button></div>
           <ol class="list-decimal pl-4 space-y-0.5">
@@ -101,8 +103,8 @@
             <li>Paste the Client ID above. It stays in this browser (localStorage); the access token is kept in memory only.</li>
           </ol>
           <p class="text-slate-500">Saved plans contain your balances. Files go to your own Drive only; nothing is sent to any other server.</p>
-        </div></details>
-    </div>
+      <div id="gdSetMsg" class="text-emerald-700" aria-live="polite"></div>
+    </div></div></div>
     <div id="gdToast" class="fixed bottom-4 right-4 z-40 max-w-sm hidden bg-slate-800 text-white text-sm rounded-lg shadow-lg px-3 py-2" role="status" aria-live="polite"></div>
     <div id="gdPick" class="fixed inset-0 z-40 hidden bg-black/30"><div class="flex justify-center pt-24"><div class="bg-white rounded-xl shadow-xl w-[28rem] max-w-[92vw] p-4 space-y-2">
       <div class="flex items-center justify-between"><h2 class="font-semibold text-slate-800">Load a plan from Google Drive</h2><button id="gdPickClose" type="button" class="btn text-xs">Close</button></div>
@@ -1476,12 +1478,21 @@ function gdToast(html, sticky) {
 }
 (function loadGis() { const sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true; sc.defer = true; document.head.appendChild(sc); })();
 $("gdClient").value = gdId();
-$("gdClientSave").addEventListener("click", () => { try { localStorage.setItem(GD_CLIENT_KEY, $("gdClient").value.trim()); } catch { /* blocked */ } gdTok = null; gdClient = null; gdToast("Client ID saved in this browser."); });
-$("gdClientClear").addEventListener("click", () => { try { localStorage.removeItem(GD_CLIENT_KEY); } catch { /* blocked */ } $("gdClient").value = ""; gdTok = null; gdClient = null; gdToast("Client ID cleared."); });
+function gdOpenSettings(msg) {
+  $("gdToast").classList.add("hidden"); $("gdPick").classList.add("hidden");
+  $("gdClient").value = gdId(); $("gdSetMsg").textContent = msg || ""; $("gdSet").classList.remove("hidden");
+  setTimeout(() => $("gdClient").focus(), 0);
+}
+$("gdSetBtn").addEventListener("click", () => gdOpenSettings());
+$("gdSetClose").addEventListener("click", () => $("gdSet").classList.add("hidden"));
+$("gdSet").addEventListener("click", e => { if (e.target === $("gdSet") || e.target.parentNode === $("gdSet")) $("gdSet").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("gdSet").classList.add("hidden"); });
+$("gdClientSave").addEventListener("click", () => { try { localStorage.setItem(GD_CLIENT_KEY, $("gdClient").value.trim()); } catch { /* blocked */ } gdTok = null; gdClient = null; $("gdSetMsg").textContent = $("gdClient").value.trim() ? "Client ID saved in this browser." : "Nothing to save: the field is empty."; });
+$("gdClientClear").addEventListener("click", () => { try { localStorage.removeItem(GD_CLIENT_KEY); } catch { /* blocked */ } $("gdClient").value = ""; gdTok = null; gdClient = null; $("gdSetMsg").textContent = "Client ID cleared."; });
 function gdToken() {     // resolves an access token, prompting Google sign-in in a popup only when needed
   return new Promise((resolve, reject) => {
     const id = gdId();
-    if (!id) { $("gdSet").open = true; return reject(new Error("Paste your Google OAuth Client ID in Google Drive Settings first.")); }
+    if (!id) { const e = new Error("Paste your Google OAuth Client ID in Google Drive Settings first."); e.needId = true; return reject(e); }
     if (gdTok && Date.now() < gdExp - 60000) return resolve(gdTok);
     if (!(window.google && google.accounts && google.accounts.oauth2)) return reject(new Error("Google sign-in script has not loaded (offline or blocked). Try again in a moment."));
     if (!gdClient || gdClientFor !== id) {
@@ -1522,7 +1533,7 @@ $("gdSave").addEventListener("click", async () => {
     if (fmt !== "sheet") { const f = await gdUpload(`retirement-plan-${stamp}.json`, "application/json", "application/json; charset=UTF-8", JSON.stringify(gdSnapshot()), tok); links.push(["JSON plan", f.id]); }
     if (fmt !== "json") { const f = await gdUpload(`retirement-schedule-${stamp}`, "application/vnd.google-apps.spreadsheet", "text/csv; charset=UTF-8", schedCsv(), tok); links.push(["Google Sheet", f.id]); }
     gdToast("Saved: " + links.map(([l, id]) => `<a class="underline text-sky-300" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(id)}/view">${l}</a>`).join(" · "));
-  } catch (err) { gdToast("Drive save failed: " + esc(err.message)); }
+  } catch (err) { if (err.needId) gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); else gdToast("Drive save failed: " + esc(err.message)); }
 });
 function gdRestore(snap) {
   const inp = JSON.parse(JSON.stringify(snap.inputs)), keepOT = state.OneTime;
@@ -1540,7 +1551,7 @@ $("gdLoad").addEventListener("click", async () => {
       ? `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate" title="${esc(f.name)}"><b>${esc(f.name)}</b><br><span class="text-xs text-slate-500">${esc(new Date(f.modifiedTime).toLocaleString())}</span></span><button type="button" class="btn text-xs" data-gdid="${esc(f.id)}">Restore</button></li>`
       : `<li class="flex items-center gap-2 px-3 py-2"><span class="flex-1 truncate text-slate-500" title="${esc(f.name)}">${esc(f.name)}<br><span class="text-xs">${esc(f.mimeType.includes("spreadsheet") ? "Google Sheet (open only)" : f.mimeType)}</span></span><a class="btn text-xs" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view">Open</a></li>`).join("")
       : `<li class="px-3 py-2 text-xs text-slate-500">No files created by this app yet.</li>`;
-  } catch (err) { list.innerHTML = `<li class="px-3 py-2 text-xs text-red-700">${esc(err.message)}</li>`; }
+  } catch (err) { if (err.needId) return gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); list.innerHTML = `<li class="px-3 py-2 text-xs text-red-700">${esc(err.message)}</li>`; }
 });
 $("gdList").addEventListener("click", async e => {
   const id = e.target.dataset && e.target.dataset.gdid; if (!id) return;
@@ -1548,7 +1559,7 @@ $("gdList").addEventListener("click", async e => {
     const tok = await gdToken(), snap = await (await gdFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {}, tok)).json();
     if (!snap || snap.app !== "bc-retirement-calculator" || !snap.inputs) throw new Error("That file is not a saved calculator plan.");
     gdRestore(snap); $("gdPick").classList.add("hidden"); gdToast("Plan restored from Drive.");
-  } catch (err) { gdToast("Drive load failed: " + esc(err.message)); }
+  } catch (err) { if (err.needId) gdOpenSettings("Paste your Google OAuth Client ID below, click Save Client ID, then try again."); else gdToast("Drive load failed: " + esc(err.message)); }
 });
 $("gdPickClose").addEventListener("click", () => $("gdPick").classList.add("hidden"));
 // ---------- Levers <-> state ----------
