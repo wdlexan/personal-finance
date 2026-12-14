@@ -529,6 +529,14 @@
         <div id="otCmp" class="border-t pt-3"></div>
       </section>
 
+      <section data-card="giving" data-title="Charitable Giving &amp; Legacy" class="bg-white rounded-xl shadow-sm p-5 space-y-3">
+        <h2 class="font-semibold text-slate-800">Charitable Giving &amp; Legacy</h2>
+            <p class="text-xs text-slate-500">Model recurring gifts, one-time gifts (a Donor-Advised Fund spike) and bequests at death, personally or through the corporation. Amounts are fair market value; annual gifts and bequests are in today's dollars (indexed), one-time gifts are that year's dollars. <b>Personal:</b> federal + BC credit of 19.60% on the first $200, 45.80% above, 53.50% on the part matched by income over $258,482 federal / $265,545 BC (indexed), limited to 75% of net income a year (100% on the final return) with a 5-year carryforward; public securities in kind realize no capital gain. <b>Corporate:</b> the FMV is deducted from corporate income (general-rate income first, then small-business, then passive; limited to 75% of corporate net income, 5-year carryforward); in-kind public securities carry no taxable gain and 100% of the gain (FMV less ACB) is added to the CDA. Credits are non-refundable and the spouse's return is not used. A deduction does not reduce RDTOH additions. In-kind personal gifts come out of the non-registered account (ACB reduced by the ACB entered); a bequest is valued in the terminal return.</p>
+            <div class="overflow-x-auto"><table class="mini w-full" id="giftTable"></table></div>
+            <div class="flex flex-wrap gap-2"><button id="giftAdd" type="button" class="btn text-xs">+ Add gift / bequest</button></div>
+            <div id="giftOut" class="border-t pt-3"></div>
+      </section>
+
       <section data-card="chBalCard" data-title="Portfolio chart" class="bg-white rounded-xl shadow-sm p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-1 mb-2">
           <h2 class="font-semibold text-slate-800">Liquid portfolio, net worth and net after-tax estate</h2>
@@ -751,6 +759,7 @@ const DEFAULTS = {
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
   MC: null,      // Monte Carlo settings (see MC_DEFAULTS / mcClean); null = defaults, so older saved files load cleanly
   PassEvents: [],   // one-year corporate passive-income events: [{label, year, type: "cg"|"int"|"div", amt (nominal $ of that year)}]; each hits ONLY its own calendar year
+  Gifts: [],   // charitable giving: [{on, mode: annual|once|death, src: pc|pk|cc|ck (death: dp|dc), amt (FMV), acb, year, end}]
   OneTime: [],   // one-time lump-sum expenses: [{on, by: "year"|"age", when, label, amt (nominal $ of that year), src: nr|tf|div|cda}]
 };
 const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom", "Bracket-Fill (OAS Cap)"];
@@ -801,6 +810,14 @@ function rrifFactor(age) {
 // Corporate draws: tax-free CDA dividends come out before taxable dividends (which are the ones that trigger RDTOH refunds).
 const cdaFirst = (rk, on) => on && rk.cda > rk.div ? Object.assign({}, rk, { cda: rk.div - 0.01 }) : rk;
 // OAS recovery threshold: $95,323 for 2026 and $97,801 for 2027 (published), then indexed by the inflation assumption.
+// Charitable donation credit (2026): federal 14% / 29% / 33% and BC 5.6% / 16.8% / 20.5% (combined 19.60% on the first $200, 45.80% above, 53.50% on the part matched by income over the top thresholds).
+const DON_CAP = 0.75, DON_FIRST = 200;
+function donCredit(C, ti, idxF, idxB) {
+  const lo = Math.min(C, DON_FIRST), hi = C - lo;
+  const tf = Math.min(hi, Math.max(0, ti - TAX.Fed_Thr[4] * idxF)), tb = Math.min(hi, Math.max(0, ti - TAX.BC_Thr[6] * idxB));
+  return { fed: TAX.Fed_Rate[0] * lo + 0.29 * (hi - tf) + FED_TOP * tf, bc: TAX.BC_Rate[0] * lo + 0.168 * (hi - tb) + BC_TOP * tb };
+}
+const poolUse = (pool, use) => { let r = use; return pool.map(q => { const t = Math.min(q[1], r); r -= t; return [q[0], q[1] - t]; }).filter(q => q[1] > 0.5); };   // oldest donation first
 function oasThreshold(year, infl) { return year <= 2026 ? 95323 : year === 2027 ? 97801 : 97801 * Math.pow(1 + infl, year - 2027); }
 function strategyParams(I, S) {
   const melt = S === 2, defer = melt && I.Melt_Defer === "Yes";
@@ -881,6 +898,7 @@ function runProjection(inp, S, noCompare, ov) {
   const acbOn = hasCorpAcb(I);
   const peList = (Array.isArray(I.PassEvents) ? I.PassEvents : []).map(x => x && ({ year: Math.round(+x.year), type: x.type === "cg" || x.type === "div" ? x.type : "int", amt: +x.amt })).filter(x => x && Number.isFinite(x.year) && Number.isFinite(x.amt) && x.amt > 0);
   const otList = (Array.isArray(I.OneTime) ? I.OneTime : []).filter(x => x && x.on !== false && num(x.amt) > 0);
+  const giftList = (Array.isArray(I.Gifts) ? I.Gifts : []).filter(x => x && x.on !== false && num(x.amt) > 0).map(x => ({ mode: x.mode === "once" || x.mode === "death" ? x.mode : "annual", src: String(x.src || "pc"), amt: num(x.amt), acbSet: x.acb !== "" && x.acb != null && isFinite(+x.acb), acb: Math.max(0, num(x.acb)), year: Math.round(num(x.year, I.StartYear)), end: Math.round(num(x.end, 0)) }));
   const otDivRate = I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N;   // top BC + federal tax on the dividend that funds a corporate-funded expense
   const wlOn = I.WL_On > 0 && (I.WL_CSV > 0 || I.WL_DB > 0), wlCons = I.WL_Scale === "Conservative";
   const wlSched = wlOn ? WLE.buildWholeLifeEstateSchedule({ curAge: I.CurAge, startYear: I.StartYear, years: YEARS, base: I.WL_Base, edo: I.WL_EDO, edoStopAge: I.WL_EDOStop,
@@ -912,6 +930,14 @@ function runProjection(inp, S, noCompare, ov) {
     const ot = { nr: 0, tf: 0, div: 0, cda: 0 }; let otTot = 0;   // one-time expenses falling in this year (nominal $)
     for (const x of otList) if ((x.by === "age" ? age : year) === Math.round(num(x.when))) { const k = x.src in ot ? x.src : "nr"; ot[k] += num(x.amt); otTot += num(x.amt); }
     const spendT = spend + otTot;
+    // charitable gifts falling in this year (annual gifts are in today's $ and indexed; one-time gifts are that year's $)
+    let gPC = 0, gPK = 0, gPKa = 0, gCC = 0, gCK = 0, gCKa = 0;
+    for (const x of giftList) {
+      if (x.mode === "death") continue;
+      if (!(x.mode === "once" ? year === x.year : year >= x.year && (x.end <= 0 || year <= x.end))) continue;
+      const sc = x.mode === "once" ? 1 : f, A = x.amt * sc, K = Math.min(x.acb * sc, A);
+      if (x.src === "pc") gPC += A; else if (x.src === "pk") { gPK += A; gPKa += K; } else if (x.src === "cc") gCC += A; else if (x.src === "ck") { gCK += A; gCKa += K; }
+    }
     const cpp = age >= PR.cppS ? I.CPP_Mo * 12 * (1 + (PR.cppS - 65) * 12 * (PR.cppS < 65 ? TAX.CPP_Early : TAX.CPP_Late)) * f : 0;
     const oas = age >= PR.oasS ? I.OAS_Mo * 12 * (1 + Math.max(0, PR.oasS - 65) * 12 * TAX.OAS_Late) * (age >= 75 ? 1 + TAX.OAS_Boost75 : 1) * f : 0;
     // real estate events: each property can have its own planned sale age
@@ -944,7 +970,7 @@ function runProjection(inp, S, noCompare, ov) {
     });
     const cShield = Math.min(cIntD, crent);   // deductible HELOC interest shelters corporate rent at the passive rate
     cRd += (crent - cShield) * TAX.RDTOH_Add;
-    const spendX = spendT + pInt;           // HELOC interest is a cash cost; personal interest is paid from personal cash flow
+    const spendX = spendT + pInt + gPC;           // HELOC interest is a cash cost; personal interest is paid from personal cash flow
     const wlPrem = wlOn ? wlSched[i].prem : 0;                          // premium paid from the corporate portfolio (nominal, level)
     const cIn = crent * (1 - TAX.Corp_Pass) - cInt + cShield * TAX.Corp_Pass - cprin + cSaleNet - wlPrem;           // net cash into the corporation this year
     // ---- corporate active income: revenue - overhead - owner salary - employer CPP, taxed at 11% up to the remaining SBD limit and 27% above ----
@@ -977,7 +1003,16 @@ function runProjection(inp, S, noCompare, ov) {
     const aaii = cPassInc;   // AAII = 100% interest/foreign/rent + 50% of realized gains + Canadian dividends (feeds NEXT year's SBD grind)   // feeds NEXT year's SBD grind (explicit and rental passive income)
     const actNet = cRev - cOver - sal - payCpp - aTax;                  // cash retained in (or drawn from) the corporation by the active business
     const connDiv = (I.Corp_ConnDiv > 0 && age >= I.Corp_ConnStart && (I.Corp_ConnEnd <= 0 || age <= I.Corp_ConnEnd) ? 1 : 0) * I.Corp_ConnDiv * (I.Corp_ConnCPI > 0 ? f : 1);   // s.112 deduction: no tax, not AAII (Schedule 7 excludes connected-corporation dividends)
-    const coA = Math.max(0, b.co + cIn + actNet + connDiv), cdaA = b.cda + cCda, rdA = b.rd + cRd;
+    // corporate donations: FMV leaves the corporation; the deduction (75% of corporate net income, 5-year carryforward) uses general-rate active income first, then small-business income, then passive income.
+    // In-kind public securities: no taxable gain, and 100% of the gain (FMV - ACB) is added to the CDA. RDTOH additions are not reduced by the deduction.
+    const cNI = aTI + pInc + (crent - cShield) + TAX.CG_Incl * pCg + cGtax / TAX.Corp_Pass;
+    const gCavail = Math.max(0, b.co + cIn + actNet + connDiv), gCdel = Math.min(gCC + gCK, gCavail), gCsc = gCC + gCK > 0 ? gCdel / (gCC + gCK) : 0;
+    const gCKx = gCK * gCsc, gCKgain = Math.max(0, gCKx - gCKa * gCsc);
+    const dpCPool = (b.dpC || []).filter(q => q[0] + 5 >= year).concat(gCdel > 0 ? [[year, gCdel]] : []);
+    const cClaim = Math.min(dpCPool.reduce((t, q) => t + q[1], 0), DON_CAP * cNI);
+    const dG = Math.min(cClaim, aGen), dS = Math.min(cClaim - dG, aSm), dP = Math.min(cClaim - dG - dS, Math.max(0, cNI - aTI));
+    const cSave = dG * TAX.GenR + dS * TAX.SBR + dP * TAX.Corp_Pass, dpC2 = poolUse(dpCPool, dG + dS + dP);
+    const coA = Math.max(0, b.co + cIn + actNet + connDiv - gCdel + cSave), cdaA = b.cda + cCda + gCKgain, rdA = b.rd + cRd;
     const downCash = (I.PR_DownAge > 0 && age === I.PR_DownAge) ? b.pr * I.PR_DownPct : 0;
     // RRIF status, splitting, meltdown
     const conv = age >= PR.convAge ? 1 : 0;
@@ -1006,7 +1041,9 @@ function runProjection(inp, S, noCompare, ov) {
     const meltTgt = meltOn * Math.min(b.rr, Math.max(0, (I.Melt_Ceiling * idxF - meltBase) / (1 - splitR)));
     const rrBase = Math.max(rrifMin, meltTgt) + fillRR;
     // guaranteed cash & buckets
-    const nrA = b.nr + saleCash + downCash, acbA = b.acb + saleCash + downCash;
+    const nrA0 = b.nr + saleCash + downCash, gPKx = Math.min(gPK, nrA0), gPKax = gPK > 0 ? gPKa * gPKx / gPK : 0;   // in-kind public securities leave the non-registered account at FMV: no capital gain is realized
+    const nrA = nrA0 - gPKx, acbA = Math.max(0, b.acb + saleCash + downCash - gPKax);
+    const gPers = gPC + gPKx, dpPool = (b.dpP || []).filter(q => q[0] + 5 >= year).concat(gPers > 0 ? [[year, gPers]] : []), dpTot = dpPool.reduce((t, q) => t + q[1], 0);
     const G = cpp + oas + rent - prin + rrBase + nrDiv + fd + sal - payCpp + sd;   // + owner salary less the employee CPP, + the spouse dividend (household cash)
     const avCda = Math.min(cdaA, coA);
     const av = { nr: nrA, cda: avCda, div: I.Corp_Cap > 0 ? Math.max(0, Math.min(coA - avCda - fd - sd, I.Corp_Cap * f - fd)) : Math.max(0, coA - avCda - fd - sd),
@@ -1050,11 +1087,13 @@ function runProjection(inp, S, noCompare, ov) {
       const NI = Math.max(0, O + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N) - pDed);   // pDed: deductible (investment-use) HELOC interest
       const cl = Math.min(oas, TAX.OAS_Rate * Math.max(0, NI - oasThrY));   // 15% x (net income - threshold), never more than the OAS received
       const TI = NI - cl;
-      const fed = fedTax(TI, E, N, P, age, idxF), bc = bcTax(TI, E, N, P, age, idxB);
+      const fedR = fedTax(TI, E, N, P, age, idxF), bcR = bcTax(TI, E, N, P, age, idxB);
+      const claim = Math.min(dpTot, DON_CAP * NI), dc = claim > 0 ? donCredit(claim, TI, idxF, idxB) : { fed: 0, bc: 0 };   // donation credit: 75% of net income, non-refundable
+      const fed = Math.max(0, fedR - dc.fed), bc = Math.max(0, bcR - dc.bc), dcr = fedR - fed + bcR - bc;
       const sTI = spInc + spl + (tosi ? 0 : sdGross);   // spouse: other income + split pension + grossed-up dividend (federal and BC dividend tax credits in fedTax / bcTax)
       const sfed = fedTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxF) + tT.fed, sbc = bcTax(sTI, tosi ? 0 : sdE, tosi ? 0 : sdN, spl, sAge, idxB) + tT.bc;
       const tax = fed + bc + cl + (sfed - spFed0) + (sbc - spBc0);
-      return { W, a, rrif, spl, NI, cl, shifted, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
+      return { W, a, rrif, spl, NI, cl, shifted, claim, dcr, fed, bc, sfed, sbc, tax, g: G + Fcash + W - tax - spendX };
     };
     // Secant solve for W (identical step rule to the spreadsheet's Solve #1-#8 columns)
     const clamp = w => Math.min(avTot, Math.max(0, w));
@@ -1066,6 +1105,7 @@ function runProjection(inp, S, noCompare, ov) {
       ev.push(evalW(clamp(w)));
     }
     const R = ev[N_EVAL - 1];
+    const dpP2 = poolUse(dpPool, R.claim);
     const corp = R.a.cda + R.a.div + fd + sd;
     // RDTOH refund: 38.33% of taxable dividends paid. Eligible dividends recover ERDTOH first, then NERDTOH; non-eligible dividends recover NERDTOH only.
     const dE = (R.a.div + fd) * I.Corp_Elig + sdE, dN = (R.a.div + fd) * (1 - I.Corp_Elig) + sdN;
@@ -1092,7 +1132,7 @@ function runProjection(inp, S, noCompare, ov) {
       mo: pe.reduce((t, p) => t + p.mo + p.hl, 0),   // mortgage + HELOC drawn
       tx: b.tx * (1 + I.Tx_Ret), props: pe,
       cprops: ce, cw: b.cw * (1 + (I.CW_Ret || 0)), cwAcb: b.cwAcb,
-      wc: 0, wd: 0, wa: 0, wl: 0,
+      wc: 0, wd: 0, wa: 0, wl: 0, dpP: dpP2, dpC: dpC2,
     };
     if (wlOn) {   // CSV / DB compound at the dividend-scale rate; ACB = prior ACB + premiums paid - NCPI (floored at $0)
       const w = wlSched[i];
@@ -1113,13 +1153,29 @@ function runProjection(inp, S, noCompare, ov) {
     const eqC = Math.max(0, e.co + e.cw + Math.max(0, e.wd - e.wl) + reC - cgTax), rdT = e.rd + e.rde + cgG * TAX.CG_Incl * TAX.RDTOH_Add;
     const refT = Math.min(rdT, TAX.RDTOH_Refund * Math.max(0, eqC - Math.min(cdaT, eqC))), eqD = eqC + refT;
     const etCoDiv = Math.max(0, eqD - Math.min(cdaT, eqD)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N);
-    const etCo = etCoDiv + cgTax;
+    const etCo0 = etCoDiv + cgTax;
     const etRe = pe.reduce((t, p) => t + (p.rp > 0 && !p.pre ? Math.max(0, p.rp - p.acb) * TAX.Estate_CG : 0), 0);   // deemed disposition at death; exempt for a PRE property
-    const et = etRr + etNr + etCo + etRe;
+    const et0 = etRr + etNr + etCo0 + etRe;
+    // charitable bequests at death: a personal bequest earns the donation credit on the terminal return (limit 100% of net income, unclaimed lifetime gifts included);
+    // a corporate bequest leaves the corporation's equity and is deducted against the wind-up gains tax; in-kind securities carry no gain and credit 100% of the gain to the CDA
+    let bqP = 0, bqPk = 0, bqPa = 0, bqC = 0, bqCg = 0;
+    for (const x of giftList) if (x.mode === "death") {
+      const A = x.amt * f, K = x.acbSet ? Math.min(x.acb * f, A) : A;
+      if (x.src === "dc") { bqC += A; bqCg += x.acbSet ? A - K : 0; } else { bqP += A; if (x.acbSet) { bqPk += A; bqPa += K; } }
+    }
+    const bPd = Math.min(bqP, e.rr + e.tf + e.nr), nrB = Math.min(bqPk, e.nr, bPd), kB = bqPk > 0 ? bqPa * nrB / bqPk : 0;
+    const etNr2 = Math.max(0, e.nr - nrB - Math.max(0, e.acb - kB)) * TAX.Estate_CG;
+    const tNI = R.NI + e.rr + (etNr2 + etRe) / TAX.Top_Rate, clT = Math.min(dpP2.reduce((t, q) => t + q[1], 0) + bPd, tNI), dcT = clT > 0 ? donCredit(clT, tNI, idxF, idxB) : { fed: 0, bc: 0 };
+    const creditT = Math.min(dcT.fed + dcT.bc, etRr + etNr2 + etRe);
+    const bCd = Math.min(bqC, eqC), gainK = bqC > 0 ? bqCg * bCd / bqC : 0;
+    const cSaveT = Math.min(cgTax, Math.min(dpC2.reduce((t, q) => t + q[1], 0) + bCd, DON_CAP * (cNI + cgG * TAX.CG_Incl)) * TAX.Corp_Pass);
+    const eqC2 = Math.max(0, eqC - bCd + cSaveT), cdaT2 = cdaT + gainK, refT2 = Math.min(rdT, TAX.RDTOH_Refund * Math.max(0, eqC2 - Math.min(cdaT2, eqC2))), eqD2 = eqC2 + refT2;
+    const etCo = Math.max(0, eqD2 - Math.min(cdaT2, eqD2)) * (I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N) + cgTax - cSaveT;
+    const et = etRr + etNr2 + etCo + etRe - creditT, gDelD = bPd + bCd;
     // tax-burden bases. Personal: taxable income of the household that the personal tax is levied on (gti + the spouse's dividend gross-up).
     // Total burden: personal tax + corporate tax net of RDTOH refunds, over personal taxable income excluding dividends paid out of the corporation
     // (their pre-tax income is counted once, inside the corporation) + the corporation's own taxable income earned this year (active + passive).
-    const corpTaxAll = crent * TAX.Corp_Pass + cGtax + aTax + pTax;
+    const corpTaxAll = crent * TAX.Corp_Pass + cGtax + aTax + pTax - cSave;
     const persBase = gti + sdGross, corpDivGross = dE * (1 + TAX.GU_E) + dN * (1 + TAX.GU_N), corpBase = aTI + cPassInc;
     const totBase = Math.max(0, persBase - corpDivGross) + corpBase;
     // Second-death waterfall with post-mortem planning (pipeline / s. 164(6)): the corporate shares are valued with the policy at CSV (ITA 70(5.3)),
@@ -1130,7 +1186,7 @@ function runProjection(inp, S, noCompare, ov) {
     const tGross = e.rr + e.tf + e.nr + e.tx + (e.pr + e.rp - e.mo) + corpRet + wlNetDb;
     const tTax = etRr + etNr + etRe + tCorpCg;
     const term = { gross: tGross, rrif: etRr, persCg: etNr + etRe, corpCg: tCorpCg, tax: tTax, shareFmv, wlCsv: wlNetCsv, wlDb: wlNetDb,
-      cda: wlOn ? Math.max(0, wlNetDb - e.wa) : 0, net: tGross - tTax, unplannedDiv: Math.max(0, corpRet - e.cda) * TAX.Windup_N };
+      cda: wlOn ? Math.max(0, wlNetDb - e.wa) : 0, gift: gDelD, giftSave: et0 - et, net: tGross - tTax - gDelD + (et0 - et), unplannedDiv: Math.max(0, corpRet - e.cda) * TAX.Windup_N };
     rows.push({
       age, year, f, fe, df, de, ret, spend, pRet, infl: inflAt(i), cpp, oas, rent, nrDiv, corp, cdaUsed: R.a.cda, rrif: R.rrif, rrBase, meltTgt,
       nrW: R.a.nr, tfW: R.a.tf, tfIn, gti, split: R.spl,
@@ -1140,7 +1196,7 @@ function runProjection(inp, S, noCompare, ov) {
       persBase, corpBase, corpDivGross, corpTaxNet: corpTaxAll - refund, cPassInc, cdaDraw: R.a.cda, cdaBal: e.cda, rdtohBal: e.rd + e.rde,
       effP: persBase > 0 ? R.tax / persBase : 0, effT: totBase > 0 ? (R.tax + corpTaxAll - refund) / totBase : 0,
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
-      gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
+      gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc) - gDelD, gLife: gPers + gCdel, gCda: gCKgain, gDeathCda: gainK, gLifeSave: R.dcr + cSave, gCorpSave: cSave, gDeath: gDelD, gDeathSave: et0 - et, depleted: short > 1,
       cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, evTot: evOrd + evCg + evDiv, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt, connDiv,
       pm: { co: b.co, pOn, pIntR: I.Corp_PInt, pDivR: I.Corp_PDiv, pCgR: I.Corp_PCG, portOrd: pOn * b.co * I.Corp_PInt, portDiv: pOn * b.co * I.Corp_PDiv, portCg: pOn * b.co * I.Corp_PCG,
@@ -2288,7 +2344,7 @@ $("zeroPass").addEventListener("click", () => {
 });
 $("resetAll").addEventListener("click", () => {
   if (!confirm("Clear everything saved in this browser for this calculator and reload the defaults?\n\nKept: your saved scenarios and your Google OAuth Client ID.\nCleared: property and account cards, one-time expenses, annual-report grid, schedule view, tab and card layout.\n\nSave to Drive first if you want a copy.")) return;
-  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY, MC_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, GIFT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY, MC_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
   location.reload();
 });
 // ---------- New client: blank-slate reset (keeps Google Client ID, tax tables, inflation / return assumptions, current year) ----------
@@ -2301,13 +2357,13 @@ const CLIENT_ZERO = ["Spend", "RRSP_Bal", "RRSP_Contrib", "TFSA_Bal", "TFSA_Room
 function resetForNewClient() {
   for (const k of CLIENT_ZERO) state[k] = 0;
   state.WL_Pol = ""; state.Corp_ACB = "";
-  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = []; state.PassEvents = [];
+  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = []; state.PassEvents = []; state.Gifts = [];
   AR.w = {}; AR.l = {}; AR.excl = true; AR.year = ""; AR.on = false; AR.snap = null;
   try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
-    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, SCHED_KEY, MC_KEY]) localStorage.removeItem(k);
+    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, GIFT_KEY, SCHED_KEY, MC_KEY]) localStorage.removeItem(k);
   } catch { /* storage blocked */ }
   state.MC = mcClean(null); mcClearResults();   // Monte Carlo back to defaults with no stale results
-  saveHoldings(); saveAR(); saveOT(); renderPETable();
+  saveHoldings(); saveAR(); saveOT(); renderPETable(); setGifts([]);
   try { const t = $("scName"); if (t) t.value = ""; } catch { /* ignore */ }
   refreshScenarioList(); renderHoldings(); renderOTTable(); arRender(); pushStateToControls(); syncCards(); render();
   gdToast("Cleared all fields — ready for a new client"); clearTimeout(gdToastTimer); gdToastTimer = setTimeout(() => $("gdToast").classList.add("hidden"), 4000);
@@ -2403,7 +2459,7 @@ $("gdSave").addEventListener("click", async () => {
 function gdRestore(snap) {
   const inp = JSON.parse(JSON.stringify(snap.inputs)), keepOT = state.OneTime;
   Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents); setGifts(inp.Gifts);
   cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
 }
 $("gdLoad").addEventListener("click", async () => {
@@ -2547,14 +2603,17 @@ function render() {
     ["Total spending shortfall", fmtK(sm.shortfall), sm.shortfall > 1 ? "text-red-600 font-medium" : ""],
   ];
   const T = lastRow.term, de = lastRow.de, k$ = v => fmt$(v / de);
+  const gsE = giftSummary(rows, S, state.DisplayMode);
   const estateCard = `<div>
     <div class="text-xs text-slate-500">Final Estate / Net Worth at second death (age ${lastRow.age}), with post-mortem planning</div>
     <table class="w-full text-sm num mt-1"><tbody>
       <tr><td>1. Gross Estate Value (incl. WL Death Benefit ${k$(T.wlDb)})</td><td class="text-right font-semibold">${k$(T.gross)}</td></tr>
       <tr><td>2. Less: Terminal Deemed Disposition Tax <span class="text-xs text-slate-500">(RRIF ${k$(T.rrif)} · personal / real estate gains ${k$(T.persCg)} · corporate share gains ${k$(T.corpCg)})</span></td><td class="text-right font-medium text-red-600">-${k$(T.tax)}</td></tr>
       <tr><td>3. Memo: Tax-Free Corporate Extraction via WL CDA (0% dividend tax) <span class="text-xs text-slate-500">(death benefit less ACB ${k$(lastRow.wlAcb)}; saves ${k$(T.cda * TAX.Windup_N)} of ~48.89% dividend tax)</span></td><td class="text-right font-semibold text-emerald-700">${k$(T.cda)}</td></tr>
+      ${T.gift > 0.5 ? `<tr><td>3a. Less: Charitable Bequest Delivered <span class="text-xs text-slate-500">(tax saved by the bequest: ${k$(T.giftSave)})</span></td><td class="text-right font-semibold text-emerald-700">-${k$(T.gift)}</td></tr>` : ""}
       <tr class="border-t"><td class="font-semibold">4. Net After-Tax Estate to Heirs</td><td class="text-right font-bold ${T.net < 0 ? "text-red-600" : "text-[#1f3864]"}">${k$(T.net)}</td></tr>
     </tbody></table>
+    ${gsE ? `<p class="text-xs text-slate-700 mt-1">Charitable giving: <b>${fmt$(gsE.delivered)}</b> delivered in total; net after-tax cost to the family / estate <b>${fmt$(gsE.cost)}</b> (see Charitable Giving &amp; Legacy).</p>` : ""}
     <p class="text-xs text-slate-600 mt-1">Without post-mortem planning, extracting the remaining corporate retained earnings as taxable dividends adds about <span class="text-red-600 font-medium">${k$(T.unplannedDiv)}</span> (~48.89% on ${k$(Math.max(0, lastRow.corpRet - lastRow.end.cda))}), the double-tax exposure. The Net estate line elsewhere uses that unplanned wind-up method.</p>
     <p class="text-xs text-slate-500 mt-1">Under ITA s. 70(5.3) only the policy's cash surrender value (${k$(T.wlCsv)}), not the death benefit, is included in the corporate share value on the terminal return. A post-mortem pipeline / ITA s. 164(6) loss carryback with a CPA is needed within the Graduated Rate Estate window (first 3 taxation years) to avoid double taxation.</p></div>`;
   const wlCmp = `<div>
@@ -2571,7 +2630,7 @@ function render() {
   $("kpiNW").innerHTML = combined; $("kpiEstate").innerHTML = estateCard; $("kpiWL").innerHTML = wlCmp;
   $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
 
-  renderOneTime(rows, sm, S); renderClientSummary(rows, sm);
+  renderOneTime(rows, sm, S); renderGiving(rows, S); renderClientSummary(rows, sm);
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
     { label: "Liquid portfolio", data: rows.map(r => db(r, r.liq)), borderColor: css("--s1"), backgroundColor: css("--s1") + "22", fill: true },
@@ -2725,7 +2784,7 @@ $("scList").addEventListener("click", e => {
     const inp = JSON.parse(JSON.stringify(list[+e.target.dataset.load].inputs));
     const keepOT = state.OneTime;
     Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-    state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);                       // older snapshots: single rental inputs, "corp" rows
+    state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents); setGifts(inp.Gifts);                       // older snapshots: single rental inputs, "corp" rows
     cleanState(state);
     saveHoldings(); renderHoldings(); pushStateToControls(); render();
   }
@@ -2812,7 +2871,7 @@ function scnGet(id, list) { return id === "current" ? { id: "current", name: "Cu
 function scnApply(inp) {   // same path as the legacy "Load": replaces live inputs with the snapshot
   const keepOT = state.OneTime;
   Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents); setGifts(inp.Gifts);
   cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
 }
 function renderScn() {
@@ -3941,6 +4000,78 @@ $("peTable").addEventListener("input", e => {
 $("peTable").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; state.PassEvents.splice(+b.dataset.del, 1); savePE(); renderPETable(); render(); });
 $("peAdd").addEventListener("click", () => { state.PassEvents.push({ label: "", year: num(state.StartYear, 2026) + 1, type: "cg", amt: 0 }); savePE(); renderPETable(); render(); });
 renderPETable();
+// ---------- Charitable giving & legacy: own localStorage key, part of scenario snapshots / exports, wiped by New Client ----------
+const GIFT_KEY = "bcRetirementCalc.gifts.v1";
+const GIFT_SRC = [["pc", "Personal — Cash"], ["pk", "Personal — Public Securities In-Kind"], ["cc", "Corporate — Cash"], ["ck", "Corporate — Public Securities In-Kind"], ["dp", "Estate Bequest at Death — Personal"], ["dc", "Estate Bequest at Death — Corporate"]];
+const GIFT_MODE = [["annual", "Recurring annual"], ["once", "One-time year"], ["death", "At death"]];
+const giftClean = L => (Array.isArray(L) ? L : []).filter(x => x && typeof x === "object").map(x => {
+  let src = GIFT_SRC.some(t => t[0] === x.src) ? x.src : "pc", mode = x.mode === "once" || x.mode === "death" ? x.mode : "annual";
+  if (src[0] === "d") mode = "death"; else if (mode === "death") src = "dp";
+  return { on: x.on !== false, mode, src, label: String(x.label ?? ""), amt: Math.max(0, num(x.amt, 0)), acb: x.acb === "" || x.acb == null || !isFinite(+x.acb) ? "" : Math.max(0, +x.acb), year: Math.round(num(x.year, num(state.StartYear, 2026))), end: Math.round(num(x.end, 0)) || "" };
+});
+state.Gifts = giftClean(lsGet(GIFT_KEY, []));
+const saveGifts = () => lsSet(GIFT_KEY, state.Gifts);
+function setGifts(L) { state.Gifts = giftClean(JSON.parse(JSON.stringify(L || []))); saveGifts(); renderGiftTable(); }   // snapshots without the field simply have none
+function renderGiftTable() {
+  const L = state.Gifts;
+  $("giftTable").innerHTML = L.length ? `<thead><tr class="text-slate-500"><th>On</th><th>Timing</th><th>Source / method</th><th>Label</th><th>Amount / FMV ($)</th><th>ACB ($, in kind)</th><th>Year / start</th><th>End year</th><th></th></tr></thead><tbody class="fld">` +
+    L.map((x, i) => { const kind = x.src === "pk" || x.src === "ck", dth = x.mode === "death", noAcb = !(kind || dth);
+      return `<tr class="border-t" data-i="${i}">
+      <td><input type="checkbox" data-f="on" ${x.on ? "checked" : ""} aria-label="Enable gift ${i + 1}" class="!w-auto accent-[#1f3864]"></td>
+      <td><select data-f="mode" aria-label="Timing">${GIFT_MODE.map(([v, l]) => `<option value="${v}" ${x.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td><select data-f="src" aria-label="Source / method">${GIFT_SRC.filter(([v]) => dth ? v[0] === "d" : v[0] !== "d").map(([v, l]) => `<option value="${v}" ${x.src === v ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td><input type="text" data-f="label" value="${esc(x.label)}" placeholder="e.g. DAF contribution" class="!text-left min-w-[8rem]"></td>
+      <td><input type="number" min="0" step="1000" data-f="amt" value="${x.amt}" class="min-w-[6rem]"></td>
+      <td><input type="number" min="0" step="1000" data-f="acb" value="${x.acb}" ${noAcb ? "disabled" : ""} placeholder="${dth ? "blank = cash" : ""}" class="min-w-[6rem]"></td>
+      <td><input type="number" step="1" data-f="year" value="${dth ? "" : x.year}" ${dth ? "disabled placeholder=\"at death\"" : ""} class="min-w-[4.5rem]"></td>
+      <td><input type="number" step="1" data-f="end" value="${x.mode === "annual" ? x.end : ""}" ${x.mode === "annual" ? "" : "disabled"} placeholder="${x.mode === "annual" ? "to horizon" : ""}" class="min-w-[4.5rem]"></td>
+      <td><button type="button" class="btn !px-2" data-del="${i}" aria-label="Remove gift ${i + 1}">×</button></td></tr>`; }).join("") + "</tbody>" : "";
+}
+$("giftTable").addEventListener("input", e => {
+  const tr = e.target.closest("tr[data-i]"), f = e.target.dataset.f; if (!tr || !f) return;
+  const x = state.Gifts[+tr.dataset.i]; if (!x) return;
+  if (f === "on") x.on = e.target.checked;
+  else if (f === "label") x.label = e.target.value;
+  else if (f === "amt") x.amt = Math.max(0, num(e.target.value));
+  else if (f === "acb") x.acb = e.target.value === "" ? "" : Math.max(0, num(e.target.value));
+  else if (f === "year") x.year = Math.round(num(e.target.value, num(state.StartYear, 2026)));
+  else if (f === "end") x.end = e.target.value === "" ? "" : Math.round(num(e.target.value));
+  else { x[f] = e.target.value; Object.assign(x, giftClean([x])[0]); renderGiftTable(); }   // timing / source change: re-couple the two and enable / disable the ACB and year fields
+  saveGifts(); render();
+});
+$("giftTable").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; state.Gifts.splice(+b.dataset.del, 1); saveGifts(); renderGiftTable(); render(); });
+$("giftAdd").addEventListener("click", () => { state.Gifts.push({ on: true, mode: "once", src: "pc", label: "", amt: 0, acb: "", year: num(state.StartYear, 2026) + 1, end: "" }); saveGifts(); renderGiftTable(); render(); });
+renderGiftTable();
+// Totals shown in the section, the Client Summary and the estate card. Delivered = FMV of every gift and bequest; cost = fall in the net after-tax estate against the same plan with no giving.
+function giftSummary(rows, S, mode) {
+  if (!(state.Gifts || []).some(x => x && x.on !== false && num(x.amt) > 0) || !rows.length) return null;
+  const last = rows[rows.length - 1], sum = fn => rows.reduce((t, r) => t + fn(r), 0), f$ = (r, v) => v / r.df, b$ = (r, v) => v / r.de;
+  const base = runProjection(Object.assign({}, state, { Gifts: [], DisplayMode: mode }), S), bl = base[base.length - 1];
+  const life = sum(r => f$(r, r.gLife)), death = b$(last, last.gDeath), saveLife = sum(r => f$(r, r.gLifeSave)), saveDeath = b$(last, last.gDeathSave);
+  const corpSave = sum(r => f$(r, r.gCorpSave || 0));
+  return { life, death, delivered: life + death, saveLife, saveDeath, corpSave, saved: saveLife + saveDeath, cda: sum(r => f$(r, r.gCda)) + b$(last, last.gDeathCda),
+    cost: b$(bl, bl.estate) - b$(last, last.estate), age: last.age, estate: b$(last, last.estate), baseEstate: b$(bl, bl.estate) };
+}
+function renderGiving(rows, S) {
+  const el = $("giftOut"); if (!el) return;
+  const g = giftSummary(rows, S, state.DisplayMode);
+  if (!g) { el.innerHTML = `<p class="text-sm text-slate-600">No active gifts or bequests: the projection is the baseline.</p>`; return; }
+  const dm = state.DisplayMode === "Real" ? "today's" : "nominal";
+  el.innerHTML = `<h3 class="font-semibold text-sm text-slate-800 mb-2">Gift Delivered vs. Cost to the Family / Estate <span class="text-xs font-normal text-slate-500">(${esc(STRATEGIES[S - 1])} strategy, ${dm} dollars)</span></h3>
+    <table class="mini num w-full"><tbody>
+      <tr><td>Lifetime gifts delivered (cash and in-kind FMV, personal + corporate)</td><td>${fmt$(g.life)}</td></tr>
+      <tr><td>Bequest at death delivered</td><td>${fmt$(g.death)}</td></tr>
+      <tr class="border-t"><td class="font-semibold">Total Charitable Gift Delivered</td><td class="font-semibold text-emerald-700">${fmt$(g.delivered)}</td></tr>
+      <tr><td>Tax saved during life: personal donation credits + corporate deductions</td><td>${fmt$(g.saveLife)}</td></tr>
+      <tr><td>Tax saved on the terminal return and corporate wind-up</td><td>${fmt$(g.saveDeath)}</td></tr>
+      <tr><td>Gift less tax savings (cost at the time of giving)</td><td>${fmt$(g.delivered - g.saved)}</td></tr>
+      ${g.cda > 0.5 ? `<tr><td>Capital gain eliminated and credited to the CDA (in-kind corporate gifts)</td><td>${fmt$(g.cda)}</td></tr>` : ""}
+      <tr><td>Net after-tax estate at age ${g.age}: no giving</td><td>${fmt$(g.baseEstate)}</td></tr>
+      <tr><td>Net after-tax estate at age ${g.age}: with giving</td><td>${fmt$(g.estate)}</td></tr>
+      <tr class="border-t"><td class="font-semibold">Net After-Tax Cost to Family / Estate</td><td class="font-semibold text-red-600">${fmt$(g.cost)}</td></tr>
+    </tbody></table>
+    <p class="text-xs text-slate-500 mt-1">The cost is the fall in the net after-tax estate against the same plan with no giving, so it includes the growth the donated money would have earned. Both runs use the same strategy and inputs.</p>`;
+}
 function renderOTTable() {
   const L = state.OneTime;
   $("otTable").innerHTML = `<thead><tr class="text-slate-500"><th>On</th><th>By</th><th>When</th><th>Label</th><th>Amount ($)</th><th>Funding source</th><th></th></tr></thead><tbody class="fld">` +
@@ -3985,6 +4116,11 @@ function renderClientSummary(rows, sm) {
     card("Cumulative OAS Clawback", fmt$(claw), claw > 0.5 ? "OAS recovery tax over the projection" : "No OAS recovery tax", claw > 0.5 ? "text-red-600" : "text-emerald-700"),
     card(`Net After-Tax Estate (Age ${maxAge})`, fmt$(b$(last, last.estate)), "After deemed-disposition tax on RRSP/RRIF, capital gains and corporate wind-up", "text-[#1f3864]"),
   ].join("");
+  const gs = giftSummary(rows, stratIdx(), csMode);
+  const giv = gs ? `<div class="grid sm:grid-cols-3 gap-3">${[
+    card("Total Charitable Gift Delivered", fmt$(gs.delivered), `Lifetime gifts ${fmt$(gs.life)} + bequest at death ${fmt$(gs.death)} (${dm})`, "text-emerald-700"),
+    card("Net After-Tax Cost to Family / Estate", fmt$(gs.cost), `Reduction in the net after-tax estate at age ${maxAge} versus no giving; gift less tax savings at the time: ${fmt$(gs.delivered - gs.saved)}`, "text-[#1f3864]"),
+    card("Tax Savings from Giving", fmt$(gs.saved), `Donation credits ${fmt$(gs.saveLife - gs.corpSave)} + corporate deductions ${fmt$(gs.corpSave)} + terminal-return savings ${fmt$(gs.saveDeath)}${gs.cda > 0.5 ? `; ${fmt$(gs.cda)} added to the CDA` : ""}`, "text-emerald-700")].join("")}</div>` : "";
   const eff$ = pct(eff), vs = `${eff * 100 < 20 ? "well below" : eff * 100 < 40 ? "below" : "close to"} the top BC marginal bracket (${"53.5%"})`;
   const lev = [
     card("Tax-Free CDA Extracted", fmt$(cda), "Capital dividends received at 0% personal tax", "text-emerald-700"),
@@ -3994,7 +4130,7 @@ function renderClientSummary(rows, sm) {
   const at = a => rows.find(r => r.age === a), ra = ret.length ? ret[0].age : state.RetAge;
   const ms = [["Retirement Start Age", at(ra)], ["Age 72 (RRIF Conversion)", at(72)], ["Age 85", at(85)], [`Age ${maxAge} (Estate)`, last]];
   const body = ms.map(([l, r]) => r ? `<tr class="border-t"><td>${l}${l.startsWith("Retire") ? ` (${r.age})` : ""}</td><td>${fmt$(net(r))}</td><td>${fmt$(f$(r, r.tax))}${r.claw > 0.5 ? ` <span class="text-xs text-slate-500">(incl. ${fmt$(f$(r, r.claw))} OAS clawback)</span>` : ""}</td><td>${fmt$(b$(r, r.liq))}</td><td>${fmt$(b$(r, r.corpRet))} <span class="text-xs text-slate-500">(CDA ${fmt$(b$(r, r.cdaBal))} · RDTOH ${fmt$(b$(r, r.rdtohBal))})</span></td></tr>` : `<tr class="border-t text-slate-400"><td>${l}</td><td colspan="4">outside the projection</td></tr>`).join("");
-  $("csBody").innerHTML = `<div class="grid grid-cols-2 lg:grid-cols-5 gap-3">${top}</div><div class="grid sm:grid-cols-3 gap-3">${lev}</div>
+  $("csBody").innerHTML = `<div class="grid grid-cols-2 lg:grid-cols-5 gap-3">${top}</div><div class="grid sm:grid-cols-3 gap-3">${lev}</div>${giv}
     <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th class="text-left">Milestone</th><th>Net After-Tax Spendable Cash</th><th>Annual Tax + OAS Clawback</th><th>Liquid Portfolio</th><th>Corporate Balance</th></tr></thead><tbody>${body}</tbody></table></div>
     <p class="text-xs text-slate-500">${esc(state.Strategy)} strategy. Annual figures in ${dm}; balances are end of year. Illustrative projection, not tax advice.</p>`;
   renderClientCharts(rows, { dm, f$, b$, net, corpNet, tot, ra, maxAge, lifeTax, gross, eff });
