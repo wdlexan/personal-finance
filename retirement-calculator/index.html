@@ -470,7 +470,7 @@
     <main class="space-y-6">
       <section data-card="client" data-title="Client Summary" id="clientSummary" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-[#1f3864]">
         <h2 class="font-semibold text-slate-800 flex flex-wrap items-center gap-2">Client Summary (Presentation View)
-          <span class="ml-auto flex gap-2 no-print"><button id="csPresent" type="button" class="btn text-xs" data-nocollapse aria-pressed="false">Presentation Mode / Hide Detailed Tables</button><button id="csPrint" type="button" class="btn text-xs" data-nocollapse>Print / Export Client Summary</button></span></h2>
+          <span class="ml-auto no-print" style="display:flex;flex-wrap:wrap;gap:8px;max-width:100%"><button id="csPresent" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse aria-pressed="false">Presentation Mode / Hide Detailed Tables</button><button id="csPrint" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse>Print / Export Summary</button></span></h2>
         <div id="csBody" class="space-y-4"></div>
       </section>
       <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
@@ -3927,7 +3927,7 @@ function renderOTTable() {
 }
 
 // ---------- Client Summary (presentation view): five outcome KPIs, three tax levers, four anchor-age milestones ----------
-const CS_KEY = "bcRetirementCalc.presentMode.v1";
+const CS_KEY = "bcRetirementCalc.presentMode.v2";   // v2: starts OFF for everyone (v1 could hold a stale ON from testing)
 function setPresent(on, persist = true) { document.body.classList.toggle("present", on); $("csPresent").setAttribute("aria-pressed", String(on)); $("csPresent").textContent = on ? "Show Detailed Tables" : "Presentation Mode / Hide Detailed Tables"; if (persist) lsSet(CS_KEY, on); }
 $("csPresent").addEventListener("click", () => setPresent(!document.body.classList.contains("present")));
 $("csPrint").addEventListener("click", () => { document.body.classList.add("print-summary"); const done = () => { document.body.classList.remove("print-summary"); window.removeEventListener("afterprint", done); }; window.addEventListener("afterprint", done); window.print(); });
