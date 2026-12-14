@@ -1650,6 +1650,32 @@ function wsNormalize(lines) {
   }
   return out;
 }
+// Footnotes, disclosures, page numbers and repeated column headers are removed from the line list BEFORE sectioning, so they can never be glued onto a holding or a cash line
+// and never reach the summary / cash / assets scans. A footnote that wraps keeps being dropped while the following lines carry no dollar amount and no real row shape.
+const WS_NOTE = /^\(?\s*\*?\s*(mutual funds?\b.*\b(net asset value|nav)\b|market (value|price) for (futures|options|securities|mutual|fixed)|(general )?terms (and|&) conditions|general terms\b|important (information|notice)s?\b|disclosures?\b|this statement (is|has been|contains)|the information (contained|in) this|please (review|retain|contact|notify)|(book cost|book value|market value) (is|are|may|represents|shown|reflects)|prices? (is|are) (obtained|provided|based)|securities (are|held)|for (more )?information (about|on|regarding))/i,
+  WS_NOTE_ANY = /\bis based on the net asset value\b|\(NAV\)\s+(as of|of the|per unit)|\bmarket value for futures\b/i,
+  WS_PAGENO = /^(page\s+)?\d{1,3}\s*(\/|of)\s*\d{1,3}$|^page\s+\d{1,3}$/i, WS_COLHEAD = /\b(quantity|market price|market value|book (cost|value)|segregated|% of market value|description)\b/i;
+function wsStripNotes(lines, dropped) {
+  const out = [], seenHead = new Set(); let foot = 0;
+  const DOL = /\$\s*-?\d[\d,]*\.\d{2}/;
+  for (const ln of lines) {
+    const t = ln.trim(), why = r => { if (dropped) dropped.push({ line: ln, why: r }); };
+    if (WS_PAGENO.test(t)) { why("page number"); foot = 0; continue; }
+    if (!/\d/.test(t) && WS_COLHEAD.test(t) && t.split(/\s{3,}/).length >= 2) {             // column-header row: keep the first, drop every repeat from later pages
+      const k = t.toLowerCase().replace(/\s+/g, " "); if (seenHead.has(k)) { why("repeated column header"); continue; } seenHead.add(k);
+    }
+    const isHead = WS_HEADS.some(([, rx]) => rx.test(t));                                      // "Disclosures", "Statement notes" ...: section headings stay, they end the assets table
+    if (!isHead && (WS_NOTE.test(t) || WS_NOTE_ANY.test(t))) { why("footnote / disclosure"); foot = 12; continue; }
+    if (foot > 0) {
+      const toks = t.split(/\s+/), nNum = toks.filter(x => WS_NUM.test(x)).length, c0 = t.split(/\s{3,}/)[0].trim();
+      const newRow = !t || DOL.test(t) || nNum >= 3 || WS_HEADS.some(([, rx]) => rx.test(t)) || wsSubhead(t) || (WS_TICKER.test(c0) && !WS_STOP.has(c0));
+      if (!newRow) { why("footnote continuation"); foot--; continue; }
+      foot = 0;
+    }
+    out.push(ln);
+  }
+  return out;
+}
 function wsQty(s) {          // "100,0000" -> 100 (decimal comma / typo); "1,234" -> 1234; "1.234,5678" -> 1234.5678; "1,234.5678" -> 1234.5678; "-4,0000" -> -4 (short / option positions)
   s = String(s).replace(/[$\s]/g, "");
   const neg = /^-|^\(.*\)$/.test(s); s = s.replace(/^-|[()]/g, "");
@@ -1659,7 +1685,7 @@ function wsQty(s) {          // "100,0000" -> 100 (decimal comma / typo); "1,234
 }
 const WS_NUM = /^\(?-?\$?-?(?:\d[\d,]*(?:\.\d+)?|\d{1,3}(?:\.\d{3})+,\d+)\)?$/, WS_TICKER = /^(?:[A-Z]{1,5}(?:[.\-][A-Z]{1,3}){0,2}|[A-Z]{2,5}\d{2,5}[A-Z]?)$/;   // exchange tickers plus fund / GIC codes like TDB8150
 const WS_STOP = new Set(["STOCK", "STK", "SERIES", "PREFERRED", "PFD", "VOTING", "SUB", "SHS", "ORD", "ORDINARY", "DEBENTURE", "DEBENTURES", "INC", "CORP", "LTD", "ETF", "CL", "CLASS", "COM", "THE", "OF", "AND", "CO", "PLC", "ADR", "NEW", "LP", "TRUST", "FUND", "UNITS", "UNIT", "BANK", "COMMON", "SHARES", "CAD", "USD", "CASH", "TOTAL", "NA", "INDEX", "EQUITY", "CORE", "SHARES", "UNHEDGED", "HEDGED"]);
-const WS_HEADS = [["summary", /^portfolio summary\b/i], ["cash", /^portfolio cash\b/i], ["assets", /^portfolio assets\b/i], ["lending", /^stock lending( (collateral|program|summary|activity|details?))?\s*$/i],
+const WS_HEADS = [["summary", /^portfolio summary\b/i], ["cash", /^(portfolio cash|cash (balances?|summary)|account balances?)\b/i], ["assets", /^portfolio assets\b/i], ["lending", /^stock lending( (collateral|program|summary|activity|details?))?\s*$/i],
   ["other", /^((cad|usd)\s+activity|activity\s*[-\u2013\u2014:]\s*current period|leverage disclosure|statement notes|endnotes?|account activity|activity|transactions?|trade confirmations?|dividends?( and interest)?|income|fees( and charges)?|important information|disclosures?|notes?)\b/i]];
 const moneyIn = line => (String(line).match(MONEY) || []).map(m => parseNum(m)).filter(v => v !== null);
 const accTypeOf = text => {
@@ -1696,7 +1722,7 @@ function wsStripFootnotes(lines, skip, dropped) {
     if (actCont) { drop("transaction row (wrapped tail)"); if (/\)/.test(t)) actCont = false; continue; }                  // wrapped "(executed at ... )" tail
     if (WS_ACTIVITY.test(t)) { drop("transaction / activity row"); if (/\(executed at/i.test(t) && !/\)/.test(t.slice(t.search(/\(executed at/i)))) actCont = true; continue; }   // transaction rows are never holdings
     if (skip && nNum < 5 && skip(t)) { drop("repeated page header"); continue; }                          // page header repeated on every page (owner, account number, period)
-    if (WS_FOOT.test(t) || /\b(\*\s*book cost|\*\s*market (price|value)|participated in the stock lending|endnotes?)\b/i.test(t)) { drop("footnote / disclosure"); foot = true; continue; }
+    if (WS_FOOT.test(t) || WS_NOTE.test(t) || WS_NOTE_ANY.test(t) || /\b(\*\s*book cost|\*\s*market (price|value)|participated in the stock lending|endnotes?)\b/i.test(t)) { drop("footnote / disclosure"); foot = true; continue; }
     if (foot) {
       const heading = /^(canadian|u\.?s\.?|usd|cad)\b.*\b(equities|alternatives)\b/i.test(t), c0 = t.split(/\s{3,}/)[0].trim(), soloTicker = WS_TICKER.test(c0) && !WS_STOP.has(c0);   // first column is a lone ticker: a new row starts
       if (!(heading || soloTicker || nNum >= 5 || wsSubhead(t))) { drop("footnote continuation"); continue; }
@@ -1817,7 +1843,7 @@ function wsGuessQPM(v) {        // best (quantity, price, market value) among a 
   return { qty: ok(v[0]) ? v[0] : null, price: n >= 3 && ok(v[1]) ? v[1] : null, mv: ok(v[n - 1]) ? v[n - 1] : null, exact: false };
 }
 function parseWealthsimpleStatement(rawLines, fileName) {
-  const lines = wsNormalize(rawLines), warnings = [];
+  const footDropped = [], lines = wsStripNotes(wsNormalize(rawLines), footDropped), warnings = [];
   const text = lines.join("\n");
   if (!/portfolio assets/i.test(text) || !/portfolio summary|portfolio cash|closing cash balance/i.test(text)) return null;
   // ---- split into sections; stock-lending tables are discarded
@@ -1870,8 +1896,12 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   const cashSrc = [], cashSkip = [];
   const setCash = (cc, v, add, line, how) => { if (cc === "USD") cashUsd = add ? (cashUsd || 0) + v : v; else cashCad = add ? (cashCad || 0) + v : v; cashSrc.push({ cur: cc === "USD" ? "USD" : "CAD", amt: v, line, how }); };
   const holdingish = l => { const cols = l.split(/\s{3,}/); const c0 = cols[0].trim(); return (WS_TICKER.test(c0) && !WS_STOP.has(c0) && !CASH_ROW.test(c0)) || l.split(/\s+/).filter(t => WS_NUM.test(t)).length >= 4; };
-  const cashLines = sec.cash.length ? sec.cash : lines.slice(0, Math.max(0, lines.findIndex(l => /^portfolio assets\b/i.test(l.trim()))));   // no cash heading: only what precedes the assets table
+  // Only the Cash / Balances section feeds cash. With no such heading, only explicit balance-label rows of the summary section can (CASH_ROW below); the assets table and the rest of the statement never do.
+  const cashLines = sec.cash.length ? sec.cash : sec.summary.filter(l => CASH_ROW.test(l));
+  const cashSeen = new Set();
   for (const l of cashLines) {
+    const lk = l.replace(/\s+/g, " ").trim().toLowerCase();
+    if (CASH_ROW.test(l) && !CASH_OLD.test(l) && moneyIn(l).length) { if (cashSeen.has(lk)) { cashSkip.push({ line: l, why: "duplicate of a cash line already counted (repeated page / section)" }); continue; } cashSeen.add(lk); }
     const c = l.match(/\b(CAD|USD)\b/g), amts = moneyIn(l);
     if (!CASH_ROW.test(l) || CASH_OLD.test(l)) {
       if (!amts.length) {
@@ -1906,7 +1936,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
   const st = { file: fileName, name: (owner ? owner + " " : "") + (nameLine ? nameLine.replace(/\s+/g, " ").trim() : lowType === "CPORT" ? "Corporate investing account" : `${lowType} account`), number, type: lowType, guessed: !type,
     period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
-    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], unmatched: rows.unmatched || [], cashSrc, cashSkip, dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, opt: r.opt, mv: r.mv, book: r.book })), warnings };
+    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], unmatched: rows.unmatched || [], cashSrc, cashSkip, footDropped, dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, opt: r.opt, mv: r.mv, book: r.book })), warnings };
   return st;
 }
 const fmtMoneyPlain = v => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3397,14 +3427,9 @@ function stmtReviewHtml(fx) {       // editable review cards for structured stat
           ${skIn(n, i, "ticker", r.ticker, "w-16")}${skIn(n, i, "qty", r.qty, "w-20 text-right")}${skIn(n, i, "price", r.price, "w-20 text-right")}
           <select data-st="${esc(n)}" data-q="${i}" data-qf="cur" class="text-xs border rounded bg-white" aria-label="currency"><option ${r.cur === "CAD" ? "selected" : ""}>CAD</option><option ${r.cur === "USD" ? "selected" : ""}>USD</option></select>${skIn(n, i, "mv", r.mv, "w-24 text-right")}
           <button type="button" class="btn !px-2" data-act="quickadd" data-st="${esc(n)}" data-r="${i}">Quick add</button><button type="button" class="btn !px-2" data-act="skipdel" data-st="${esc(n)}" data-r="${i}" aria-label="Ignore this row">Ignore</button></div>`).join("")}</div>` : ""}
-      ${checks.some(c => Math.abs(+c.diff) > 5) && ((st.unmatched || []).length || (st.cashSrc || []).length || (st.cashSkip || []).length) ? `<details open class="border border-slate-300 bg-slate-50 rounded p-2 text-xs space-y-2"><summary class="cursor-pointer font-semibold text-slate-700">Reconciliation debug: unmatched PDF lines (${(st.unmatched || []).length}) and the lines behind parsed cash</summary>
-        <div><div class="font-semibold text-slate-600">Lines that made up cash (CAD ${fmt$(num(st.cashCad))} · USD ${fmt$(num(st.cashUsd))})</div>
-          <ul class="mt-1 space-y-0.5 font-mono text-[11px]">${(st.cashSrc || []).length ? st.cashSrc.map(c => `<li><b class="${c.cur === "USD" ? "text-sky-700" : "text-emerald-700"}">${c.cur} ${fmt$(c.amt)}</b> <span class="text-slate-400">(${esc(c.how)})</span> ← ${esc(String(c.line).replace(/\s{3,}/g, "  |  ").slice(0, 240))}</li>`).join("") : `<li class="text-slate-500">No line was read as a cash balance${num(st.cashCad) || num(st.cashUsd) ? " (the figures above come from the summary or were edited by hand)" : ""}.</li>`}
-          ${(st.cashSkip || []).map(c => `<li class="text-slate-500">not counted [${esc(c.why)}] ← ${esc(String(c.line).replace(/\s{3,}/g, "  |  ").slice(0, 240))}</li>`).join("")}</ul></div>
-        <div><div class="flex items-center gap-2"><span class="font-semibold text-slate-600">Unmatched / Skipped PDF Lines (${(st.unmatched || []).length}): raw lines of the holdings section that did not become a holding</span><button type="button" class="btn !px-2 !py-0.5" data-act="copyunmatched" data-st="${esc(n)}">Copy skipped lines</button></div>
-          <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-64 overflow-auto">${(st.unmatched || []).map(u => `<li><span class="text-slate-400">[${esc(u.why)}]</span> ${esc(String(u.line).slice(0, 240))}</li>`).join("") || `<li class="text-slate-500">None: every line of the holdings section was used.</li>`}</ul></div></details>` : checks.some(c => Math.abs(+c.diff) > 5) ? `<p class="text-xs text-slate-500">No lines of the holdings section were left unmatched: the missing amount is probably on a page or section the parser did not treat as holdings, or rows were read with the wrong value.</p>` : ""}
       ${checks.length || nDis ? `<div class="space-y-1"><div class="text-xs font-semibold text-slate-700">Statement summary vs parsed totals ${nDis ? `<button type="button" class="btn !px-2 ml-1" data-act="recheck" data-st="${esc(n)}">Re-check (show ${nDis} dismissed)</button>` : ""}</div>
-        ${checks.map(c => `<div class="text-xs text-amber-700 flex gap-2 items-start"><span>${esc(c.msg)}</span><button type="button" class="btn !px-2 !py-0 shrink-0" data-act="dismiss" data-st="${esc(n)}" data-key="${c.key}" data-diff="${esc(c.diff)}" aria-label="Dismiss">Dismiss</button></div>`).join("")}</div>` : ""}
+        ${checks.map(c => `<div class="text-xs text-amber-700 flex gap-2 items-start"><span>${esc(c.msg)}</span><button type="button" class="btn !px-2 !py-0 shrink-0" data-act="dismiss" data-st="${esc(n)}" data-key="${c.key}" data-diff="${esc(c.diff)}" aria-label="Dismiss">Dismiss</button></div>`).join("")}
+        ${stmtDebugHtml(st, n)}</div>` : ""}
       ${!live.length && !checks.length && !sk.length ? `<p class="text-xs text-green-800">All lines matched and the account reconciles to the statement${nDis ? " (some checks dismissed)" : ""}.</p>` : ""}</div>`;
   }).join("") + `</div>`;
 }
@@ -3422,9 +3447,21 @@ function stmtEdit(el) {
   else st[f] = v;
   return true;
 }
+const dbgLine = l => esc(String(l).replace(/\s{3,}/g, "  |  ").slice(0, 240));
+function stmtDebugHtml(st, n) {      // collapsed diagnostic inside the "Statement summary vs parsed totals" box
+  const um = st.unmatched || [], cs = st.cashSrc || [], ck = st.cashSkip || [], fd = st.footDropped || [];
+  return `<details class="border border-slate-300 bg-slate-50 rounded p-2 text-xs space-y-2 mt-1"><summary class="cursor-pointer font-semibold text-slate-700">Parser Debug: Cash Sources &amp; Skipped Lines (${cs.length} cash, ${um.length} skipped)</summary>
+    <div><div class="font-semibold text-slate-600">Lines added to cashCAD / cashUSD (CAD ${fmt$(num(st.cashCad))} · USD ${fmt$(num(st.cashUsd))})</div>
+      <ul class="mt-1 space-y-0.5 font-mono text-[11px]">${cs.length ? cs.map(c => `<li><b class="${c.cur === "USD" ? "text-sky-700" : "text-emerald-700"}">${c.cur} ${fmt$(c.amt)}</b> <span class="text-slate-400">(${esc(c.how)})</span> ← ${dbgLine(c.line)}</li>`).join("") : `<li class="text-slate-500">No line was read as a cash balance${num(st.cashCad) || num(st.cashUsd) ? " (the figures come from the summary or were edited by hand)" : ""}.</li>`}
+      ${ck.map(c => `<li class="text-slate-500">not counted [${esc(c.why)}] ← ${dbgLine(c.line)}</li>`).join("")}</ul></div>
+    <div><div class="flex items-center gap-2"><span class="font-semibold text-slate-600">Holdings-section lines skipped or not parsed as a holding (${um.length})</span><button type="button" class="btn !px-2 !py-0.5" data-act="copyunmatched" data-st="${esc(n)}">Copy debug text</button></div>
+      <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-64 overflow-auto">${um.map(u => `<li><span class="text-slate-400">[${esc(u.why)}]</span> ${dbgLine(u.line)}</li>`).join("") || `<li class="text-slate-500">None: every line of the holdings section was used.</li>`}</ul></div>
+    <div><div class="font-semibold text-slate-600">Footnotes, page numbers and repeated headers removed before parsing (${fd.length})</div>
+      <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-40 overflow-auto">${fd.map(u => `<li><span class="text-slate-400">[${esc(u.why)}]</span> ${dbgLine(u.line)}</li>`).join("") || `<li class="text-slate-500">None.</li>`}</ul></div></details>`;
+}
 function stmtDebugText(st) {
   return ["Unmatched / skipped PDF lines:"].concat((st.unmatched || []).map(u => `[${u.why}] ${u.line}`), ["", "Cash lines:"], (st.cashSrc || []).map(c => `${c.cur} ${c.amt} (${c.how}) <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`),
-    (st.cashSkip || []).map(c => `not counted [${c.why}] <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`)).join("\n");
+    (st.cashSkip || []).map(c => `not counted [${c.why}] <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`), ["", "Removed footnotes / page furniture:"], (st.footDropped || []).map(u => `[${u.why}] ${u.line}`)).join("\n");
 }
 function stmtAct(i) {       // i = { act, st, r } read from the button
   const src = imp.sources.find(s => s.name === i.st); if (!src || !src.stmt) return;
