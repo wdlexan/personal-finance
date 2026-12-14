@@ -515,6 +515,27 @@
         <div class="overflow-auto mt-3"><table class="mini num w-full" id="cmpTable"></table></div>
       </section>
 
+      <section data-card="scn" data-title="Scenarios" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-indigo-600" id="scnSection">
+        <h2 class="font-semibold text-slate-800">Scenarios: snapshots vs. Baseline</h2>
+        <div class="grid md:grid-cols-5 gap-2 fld">
+          <div class="md:col-span-2"><label for="scnName">Name</label><input id="scnName" placeholder="e.g. Sell Kamloops + CPP 65" class="w-full border border-slate-300 rounded-md px-2 py-1 text-sm"></div>
+          <div class="md:col-span-2"><label for="scnNotes">Notes (optional)</label><input id="scnNotes" placeholder="optional" class="w-full border border-slate-300 rounded-md px-2 py-1 text-sm"></div>
+          <div class="flex items-end"><button id="scnSave" type="button" class="btn btn-primary w-full">Save current</button></div>
+        </div>
+        <p class="text-xs text-slate-500">Stored in this browser under <code>rc_scenarios_v1</code>. Not cleared by "New Client" or "Reset Defaults". Comparisons run on the saved snapshots, so your live inputs are never changed (except when you press Load).</p>
+        <ul id="scnList" class="text-sm divide-y border rounded-md"></ul>
+        <div class="flex gap-2 items-center"><button id="scnClearAll" type="button" class="btn text-xs">Delete all saved scenarios</button><span id="scnMsg" class="text-xs text-slate-500"></span></div>
+        <div id="scnCards" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        <div class="overflow-auto"><table class="mini num w-full" id="scnTable"></table></div>
+        <p class="text-xs text-slate-500">Green = favorable (lower tax / clawback, higher estate / net worth). Dollars follow the Real / Nominal display toggle.</p>
+        <h3 class="font-semibold text-slate-800 pt-2">Year-by-year diff</h3>
+        <div class="grid grid-cols-2 gap-2 fld max-w-xl">
+          <div><label for="scnA">Scenario A</label><select id="scnA"></select></div>
+          <div><label for="scnB">Scenario B</label><select id="scnB"></select></div>
+        </div>
+        <div class="overflow-auto max-h-96"><table class="mini num w-full" id="scnDiff"></table></div>
+      </section>
+
       <section data-card="incCard" data-title="Income sources" class="bg-white rounded-xl shadow-sm p-5">
         <h2 class="font-semibold text-slate-800 mb-2">Where each year's cash comes from (before tax)</h2>
         <div class="relative h-72"><canvas id="chInc" aria-label="Stacked bar chart of income sources by age"></canvas></div>
@@ -2627,6 +2648,124 @@ function renderCompare() {
 $("scCompare").addEventListener("click", () => { cmpOpen = true; $("cmpSection").classList.remove("hidden"); renderCompare(); syncPops(); $("cmpSection").scrollIntoView({ behavior: "smooth" }); });
 $("cmpClose").addEventListener("click", () => { cmpOpen = false; $("cmpSection").classList.add("hidden"); });
 
+// ---------- Scenarios tab: named snapshots in rc_scenarios_v1 (own key: never wiped by New Client / Reset), headless comparison vs. Baseline ----------
+const SCN_KEY = "rc_scenarios_v1", SCN_MAX_CMP = 3;
+const scnLoad = () => { try { const v = JSON.parse(localStorage.getItem(SCN_KEY)); return Array.isArray(v) ? v.filter(x => x && x.id && x.inputs) : []; } catch { return []; } };
+const scnStore = list => { try { localStorage.setItem(SCN_KEY, JSON.stringify(list)); return true; } catch { $("scnMsg").textContent = "Could not save: browser storage is blocked or full."; return false; } };
+const scnClone = o => JSON.parse(JSON.stringify(o));
+const scnSigned = v => (v < 0 ? "\u2212" : "+") + fmt$(Math.abs(v));
+const scnPct = (v, b) => Math.abs(b) < 1 ? "n/a" : (v - b < 0 ? "\u2212" : "+") + (Math.abs((v - b) / b) * 100).toFixed(1) + "%";
+function scnRun(s) {
+  const inp = { ...DEFAULTS, ...scnClone(s.inputs), DisplayMode: state.DisplayMode };   // pure: never touches the live `state`
+  const S = Math.max(1, STRATEGIES.indexOf(inp.Strategy) + 1);
+  const rows = runProjection(inp, S), sm = summarize(rows, runProjection(inp, 1));
+  const short = rows.find(r => r.short > 1);
+  let low = null; for (const r of rows) { const v = r.nw / r.de; if (!low || v < low.v) low = { v, age: r.age, year: r.year }; }
+  return { rows, sm, firstShort: short ? { age: short.age, year: short.year } : null, low };
+}
+let scnRuns = new Map();
+function scnGet(id, list) { return id === "current" ? { id: "current", name: "Current inputs", inputs: scnClone(state), savedAt: "live" } : list.find(x => x.id === id); }
+function scnApply(inp) {   // same path as the legacy "Load": replaces live inputs with the snapshot
+  const keepOT = state.OneTime;
+  Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();
+  cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
+}
+function renderScn() {
+  const list = scnLoad(), base = list.find(x => x.baseline);
+  scnRuns = new Map();
+  const run = s => { if (!scnRuns.has(s.id)) scnRuns.set(s.id, scnRun(s)); return scnRuns.get(s.id); };
+  $("scnList").innerHTML = list.length ? list.map(s => `<li class="px-2 py-2 space-y-1" data-id="${esc(s.id)}">
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="flex items-center gap-1 text-xs" title="Include in the comparison (max ${SCN_MAX_CMP} besides the Baseline)"><input type="checkbox" data-a="cmp" ${s.baseline ? "disabled" : s.cmp !== false ? "checked" : ""}> compare</label>
+        <b class="flex-1 truncate">${esc(s.name)}</b>${s.baseline ? '<span class="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">Baseline</span>' : ""}
+        <span class="text-xs text-slate-500">${esc(s.inputs.Strategy || "")} \u00b7 ${fmt$(s.inputs.Spend || 0)}/yr</span>
+        <button class="btn text-xs" data-a="load">Load</button><button class="btn text-xs" data-a="base" ${s.baseline ? "disabled" : ""}>Set Baseline</button>
+        <button class="btn text-xs" data-a="rename">Rename</button><button class="btn text-xs" data-a="update">Update from current</button><button class="btn text-xs" data-a="del" aria-label="Delete ${esc(s.name)}">\u2715</button></div>
+      ${s.notes ? `<div class="text-xs text-slate-500">${esc(s.notes)}</div>` : ""}</li>`).join("")
+    : `<li class="px-2 py-2 text-xs text-slate-500">No saved scenarios yet. Set your inputs, name them above and press "Save current".</li>`;
+  for (const id of ["scnA", "scnB"]) {
+    const sel = $(id), prev = sel.value;
+    sel.innerHTML = `<option value="current">Current inputs</option>` + list.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+    sel.value = [...sel.options].some(o => o.value === prev) ? prev : (id === "scnA" ? (base ? base.id : "current") : (list.find(x => !x.baseline) || { id: "current" }).id);
+  }
+  const others = list.filter(x => !x.baseline && x.cmp !== false).slice(0, SCN_MAX_CMP);
+  if (!base) {
+    $("scnCards").innerHTML = ""; $("scnTable").innerHTML = "";
+    $("scnMsg").textContent = list.length ? 'Mark one scenario as "Baseline" to compare against.' : "";
+  } else {
+    const hiddenN = list.filter(x => !x.baseline && x.cmp !== false).length - others.length;
+    $("scnMsg").textContent = hiddenN > 0 ? `Showing the first ${SCN_MAX_CMP} ticked scenarios; ${hiddenN} more ticked are not shown.` : "";
+    const B = run(base), cols = [base, ...others], R = cols.map(run);
+    const shortTxt = r => r.firstShort ? `${r.firstShort.year} (age ${r.firstShort.age})` : "None";
+    const lowTxt = r => `${fmt$(r.low.v)} (${r.low.year})`;
+    const cls = (d, lowerBetter) => Math.abs(d) < 0.5 ? "" : (lowerBetter ? d < 0 : d > 0) ? "text-emerald-700" : "text-red-700";
+    // summary cards: headline net estate and lifetime tax, with deltas vs. Baseline
+    $("scnCards").innerHTML = cols.map((s, i) => {
+      const r = R[i], dT = r.sm.lifeTax - B.sm.lifeTax, dE = r.sm.estateEnd - B.sm.estateEnd, isB = i === 0;
+      return `<div class="border rounded-lg p-3 text-sm ${isB ? "bg-indigo-50 border-indigo-300" : ""}"><div class="font-semibold truncate" title="${esc(s.name)}">${esc(s.name)}${isB ? " \u00b7 Baseline" : ""}</div>
+        <div class="text-xs text-slate-500 mt-1">Net after-tax estate</div><div class="text-lg font-semibold">${fmt$(r.sm.estateEnd)}</div>
+        ${isB ? "" : `<div class="text-xs ${cls(dE, false)}">${scnSigned(dE)} (${scnPct(r.sm.estateEnd, B.sm.estateEnd)})</div>`}
+        <div class="text-xs text-slate-500 mt-1">Lifetime taxes</div><div class="font-medium">${fmt$(r.sm.lifeTax)}</div>
+        ${isB ? "" : `<div class="text-xs ${cls(dT, true)}">${scnSigned(dT)} (${scnPct(r.sm.lifeTax, B.sm.lifeTax)})</div>`}
+        <div class="text-xs text-slate-500 mt-1">First shortfall: <b>${esc(shortTxt(r))}</b></div></div>`;
+    }).join("");
+    const metrics = [["Cumulative lifetime taxes paid", r => r.sm.lifeTax, true], ["Cumulative OAS recovery tax (clawback)", r => r.sm.claw, true],
+      ["Net after-tax estate at horizon end", r => r.sm.estateEnd, false], ["Lowest annual net worth", r => r.low.v, false]];
+    let h = `<thead><tr class="text-slate-500"><th>Metric</th><th>Baseline: ${esc(base.name)}</th>` + others.map(s => `<th>${esc(s.name)}</th><th>\u0394 $</th><th>\u0394 %</th>`).join("") + "</tr></thead><tbody>";
+    for (const [label, fn, lowerBetter] of metrics) {
+      const bv = fn(B);
+      h += `<tr class="border-t"><td>${label}</td><td>${fmt$(bv)}</td>` + others.map((s, i) => { const v = fn(R[i + 1]), d = v - bv, c = cls(d, lowerBetter);
+        return `<td>${fmt$(v)}</td><td class="${c}">${scnSigned(d)}</td><td class="${c}">${scnPct(v, bv)}</td>`; }).join("") + "</tr>";
+    }
+    h += `<tr class="border-t"><td>First cash / portfolio shortfall</td><td>${esc(shortTxt(B))}</td>` + others.map((s, i) => `<td>${esc(shortTxt(R[i + 1]))}</td><td colspan="2"></td>`).join("") + "</tr>";
+    h += `<tr class="border-t"><td>Lowest net worth year</td><td>${esc(lowTxt(B))}</td>` + others.map((s, i) => `<td>${esc(lowTxt(R[i + 1]))}</td><td colspan="2"></td>`).join("") + "</tr>";
+    $("scnTable").innerHTML = h + "</tbody>";
+  }
+  renderScnDiff(list, run);
+}
+function renderScnDiff(list, run) {
+  const A = scnGet($("scnA").value, list), Bs = scnGet($("scnB").value, list);
+  if (!A || !Bs) { $("scnDiff").innerHTML = ""; return; }
+  const ra = A.id === "current" ? scnRun(A) : run(A), rb = Bs.id === "current" ? scnRun(Bs) : run(Bs);
+  const byYear = new Map(rb.rows.map(r => [r.year, r]));
+  let h = `<thead><tr class="text-slate-500"><th>Age</th><th>Year</th><th>${esc(A.name)} net worth</th><th>${esc(Bs.name)} net worth</th><th>Net worth \u0394 (B \u2212 A)</th><th>Taxable income \u0394 (B \u2212 A)</th></tr></thead><tbody>`;
+  for (const a of ra.rows) {
+    const b = byYear.get(a.year); if (!b) continue;
+    const nwA = a.nw / a.de, nwB = b.nw / b.de, dN = nwB - nwA, dI = b.gti / b.df - a.gti / a.df;
+    const c = d => Math.abs(d) < 0.5 ? "" : d > 0 ? "text-emerald-700" : "text-red-700";
+    h += `<tr class="border-t"><td>${a.age === b.age ? a.age : a.age + " / " + b.age}</td><td>${a.year}</td><td>${fmt$(nwA)}</td><td>${fmt$(nwB)}</td><td class="${c(dN)}">${scnSigned(dN)}</td><td>${scnSigned(dI)}</td></tr>`;
+  }
+  $("scnDiff").innerHTML = h + "</tbody>";
+}
+const scnNewId = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+$("scnSave").addEventListener("click", () => {
+  const list = scnLoad();
+  const name = $("scnName").value.trim() || `${state.Strategy} \u00b7 ${fmt$(state.Spend)} \u00b7 ${new Date().toLocaleDateString()}`;
+  if (list.some(x => x.name === name) && !confirm(`A scenario named "${name}" exists. Save another with the same name?`)) return;
+  list.push({ id: scnNewId(), name, notes: $("scnNotes").value.trim(), baseline: list.length === 0, cmp: true, savedAt: new Date().toISOString(), inputs: scnClone(state) });
+  if (scnStore(list)) { $("scnName").value = ""; $("scnNotes").value = ""; renderScn(); }
+});
+$("scnList").addEventListener("click", e => {
+  const btn = e.target.closest("[data-a]"); if (!btn) return;
+  const li = btn.closest("[data-id]"), list = scnLoad(), i = list.findIndex(x => x.id === li.dataset.id); if (i < 0) return;
+  const s = list[i], a = btn.dataset.a;
+  if (a === "load") { scnApply(scnClone(s.inputs)); $("scnMsg").textContent = `Loaded "${s.name}" into the calculator.`; return; }
+  if (a === "base") list.forEach(x => { x.baseline = x.id === s.id; });
+  else if (a === "rename") { const n = prompt("New name", s.name); if (n === null || !n.trim()) return; s.name = n.trim(); const nn = prompt("Notes (optional)", s.notes || ""); if (nn !== null) s.notes = nn.trim(); }
+  else if (a === "update") { if (!confirm(`Overwrite "${s.name}" with the current inputs?`)) return; s.inputs = scnClone(state); s.updatedAt = new Date().toISOString(); }
+  else if (a === "del") { if (!confirm(`Delete scenario "${s.name}"?`)) return; list.splice(i, 1); if (s.baseline && list.length) list[0].baseline = true; }
+  else return;
+  if (scnStore(list)) renderScn();
+});
+$("scnList").addEventListener("change", e => {
+  if (e.target.dataset.a !== "cmp") return;
+  const list = scnLoad(), s = list.find(x => x.id === e.target.closest("[data-id]").dataset.id); if (!s) return;
+  s.cmp = e.target.checked; if (scnStore(list)) renderScn();
+});
+$("scnClearAll").addEventListener("click", () => { if (scnLoad().length && confirm("Delete ALL saved scenarios in this browser? This cannot be undone.")) { try { localStorage.removeItem(SCN_KEY); } catch { /* blocked */ } renderScn(); } });
+for (const id of ["scnA", "scnB"]) $(id).addEventListener("change", () => { const list = scnLoad(); renderScnDiff(list, s => { if (!scnRuns.has(s.id)) scnRuns.set(s.id, scnRun(s)); return scnRuns.get(s.id); }); });
+
 // ---------- Personal / corporate cards: scalar fields + four row lists (rows persist in localStorage and in scenarios) ----------
 const HOLD_KEY = "bcRetirementCalc.holdings.v1";
 const LISTS = [   // key = state array; types only apply to account lists
@@ -3740,6 +3879,7 @@ function selectTab(t, userClick = true) {
   applyTab(); lsSet(TAB_KEY, t);
   if (t === "all" || t === "inputs" || t === "personal" || t === "corporate") refreshInputViews();      // never show stale balances after an import
   if (t === "mc") mcEnter();
+  if (t === "scn" || t === "all") renderScn();      // saved-scenario comparison: headless runs, live state untouched
   if (userClick) window.scrollTo(0, 0);
   window.dispatchEvent(new Event("resize"));
   const on = document.querySelector("#tabs .tab.on"); if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
