@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canadian Corporate Tax Integration &amp; Drawdown Guide (BC &amp; Federal)</title>
+<style>
+  :root { --navy:#1f3864; --blue:#2f5597; --line:#cbd5e1; --bg:#f8fafc; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:#1e293b; background:#fff; margin:0; }
+  .page { max-width: 8in; margin: 0 auto; padding: 24px 20px 40px; }
+  h1 { font-size: 22px; color: var(--navy); margin: 0 0 4px; }
+  .sub { color:#475569; font-size: 12.5px; margin: 0 0 14px; }
+  .print-btn { background: var(--navy); color:#fff; border:0; border-radius: 8px; padding: 10px 18px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .print-btn:hover { background: var(--blue); }
+  .toolbar { display:flex; gap:12px; align-items:center; margin: 0 0 14px; }
+  .toolbar a { color: var(--blue); font-size: 13px; }
+  h2 { font-size: 16px; color: var(--navy); border-bottom: 2px solid var(--navy); padding-bottom: 2px; margin: 0 0 6px; }
+  section { margin: 0 0 16px; scroll-margin-top: 12px; break-inside: avoid; page-break-inside: avoid; }
+  section:target h2 { background: #fef9c3; }
+  p { margin: 4px 0; }
+  ul { margin: 4px 0 4px 20px; padding: 0; }
+  .formula { background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 4px; padding: 5px 10px; margin: 6px 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .ex { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px; padding: 5px 10px; margin: 6px 0; font-size: 13px; }
+  .ex b:first-child { color: #166534; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+  th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #e2e8f0; }
+  .note { font-size: 11.5px; color: #64748b; margin-top: 14px; }
+  @page { size: letter; margin: 0.6in; }
+  @media print {
+    .toolbar, .print-btn { display: none !important; }
+    body { font-size: 11pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .page { max-width: none; padding: 0; }
+    h1 { font-size: 18pt; }
+    h2 { font-size: 13pt; }
+    section:target h2 { background: none; }
+    .formula, .ex { font-size: 10pt; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="toolbar">
+    <button type="button" class="print-btn" onclick="window.print()">Save / Print as PDF</button>
+    <span class="sub" style="margin:0">Choose "Save as PDF" as the destination in the print dialog. Letter size.</span>
+  </div>
+
+  <h1>Canadian Corporate Tax Integration &amp; Drawdown Guide (BC &amp; Federal)</h1>
+  <p class="sub">2026 rates for a Canadian-controlled private corporation (CCPC) with a BC permanent establishment. Planning reference only, not tax advice; confirm figures with your accountant.</p>
+
+  <table>
+    <tr><th>Item</th><th>Rate (2026)</th></tr>
+    <tr><td>Small business rate (SBD), combined</td><td>11% (9% federal + 2% BC)</td></tr>
+    <tr><td>General corporate rate, combined</td><td>27% (15% federal + 12% BC)</td></tr>
+    <tr><td>Passive (investment) income, Part I, BC</td><td>50.67% total; 30.67% is refundable (to nRDTOH)</td></tr>
+    <tr><td>Part IV tax on portfolio dividends</td><td>38.33% (fully refundable)</td></tr>
+    <tr><td>Dividend refund</td><td>38.33% of taxable dividends paid, i.e. $1 per $2.61 paid</td></tr>
+  </table>
+
+  <section id="cda">
+    <h2>CDA: Capital Dividend Account</h2>
+    <p>A notional account of tax-free surplus. Shareholders resident in Canada receive <b>capital dividends tax-free</b> (0% personal tax), and the corporation pays no tax on them.</p>
+    <p><b>What credits the CDA:</b></p>
+    <ul>
+      <li>The non-taxable portion of realized capital gains (currently 50%, i.e. 1 minus the inclusion rate), net of the non-deductible portion of capital losses.</li>
+      <li>Life insurance death benefits received by the corporation, <b>less the policy's adjusted cost basis (ACB)</b>.</li>
+      <li>Capital dividends received from other corporations.</li>
+    </ul>
+    <div class="formula">CDA credit (gain) = capital gain × (1 − inclusion rate)<br>CDA credit (insurance) = death benefit − ACB of the policy</div>
+    <div class="ex"><b>Example.</b> The corporation sells shares for a $200,000 gain: $100,000 is taxable and $100,000 credits the CDA. Separately, a $1,000,000 death benefit on a policy with $150,000 ACB credits $850,000.</div>
+    <p><b>Paying it out:</b> elect before paying, using <b>Form T2054</b> (filed with the dividend resolution, ahead of the payment date). Pay only up to the CDA balance at the moment of election, since an excess triggers a 60% Part III tax. Use a positive CDA balance certificate from your accountant.</p>
+  </section>
+
+  <section id="erdtoh">
+    <h2>eRDTOH: Eligible Refundable Dividend Tax on Hand</h2>
+    <p>Generated by <b>Part IV tax of 38.33%</b> on <b>eligible</b> portfolio dividends received from public (non-connected) Canadian corporations. The tax is held on account and refunded when the corporation pays <b>eligible or non-eligible</b> dividends. eRDTOH is refunded before nRDTOH.</p>
+    <div class="formula">eRDTOH addition = eligible portfolio dividends × 38.33%<br>Refund = lesser of eRDTOH balance and 38.33% × taxable dividends paid<br>(= $1 refunded per $2.61 of dividends paid)</div>
+    <div class="ex"><b>Example.</b> $60,000 of Canadian eligible dividends received adds $23,000 to eRDTOH. Paying $60,000 of taxable dividends recovers 38.33% × $60,000 = $23,000.</div>
+  </section>
+
+  <section id="nrdtoh">
+    <h2>nRDTOH: Non-Eligible Refundable Dividend Tax on Hand</h2>
+    <p>Generated by (1) the refundable portion, <b>30.67%</b>, of Part I tax on <b>Aggregate Investment Income</b> (interest, foreign dividends, taxable capital gains, net rental income) and (2) Part IV tax on <b>non-eligible</b> dividends received. Refunded only by paying <b>non-eligible</b> dividends, at $1 per $2.61 (38.33%) of non-eligible dividends paid.</p>
+    <div class="formula">nRDTOH addition = AII × 30.67% + non-eligible dividends received × 38.33%<br>Refund = lesser of nRDTOH balance and 38.33% × non-eligible dividends paid</div>
+    <div class="ex"><b>Example.</b> $100,000 of interest is taxed at 50.67% ($50,670), of which $30,670 goes to nRDTOH. Paying $80,000 of non-eligible dividends refunds 38.33% × $80,000 = $30,670, leaving net corporate tax of $20,000 (a 20% rate), before the personal tax on the dividend.</div>
+  </section>
+
+  <section id="grip">
+    <h2>GRIP: General Rate Income Pool</h2>
+    <p>Tracks after-tax corporate income that was taxed at the <b>general rate (27% combined BC/Federal in 2026)</b> rather than the small business rate (11% combined). Only a GRIP balance allows the corporation to designate <b>eligible dividends</b>, which get the enhanced dividend tax credit and a lower personal rate than non-eligible dividends. Exceeding GRIP causes a penalty tax on excessive eligible dividend designations.</p>
+    <div class="formula">GRIP addition ≈ 72% × taxable income taxed at the general rate<br>+ eligible dividends received from non-connected corporations<br>− eligible dividends paid</div>
+    <div class="ex"><b>Example.</b> $400,000 of active income above the $500,000 SBD limit, taxed at 27%, adds about $288,000 to GRIP. Income that qualified for the 11% SBD does not.</div>
+  </section>
+
+  <section id="aaii">
+    <h2>AAII and the $50,000 SBD Grind</h2>
+    <p><b>Adjusted Aggregate Investment Income</b> (AAII) is investment income of the prior year (excluding certain items such as capital gains on active-business assets). When AAII exceeds <b>$50,000</b>, the $500,000 small business deduction limit is reduced by <b>$5 for every $1</b> of excess. The SBD is eliminated completely at <b>$150,000</b> of AAII.</p>
+    <div class="formula">SBD limit = $500,000 − 5 × max(0, AAII − $50,000), floored at $0</div>
+    <table>
+      <tr><th>AAII</th><th>SBD limit</th><th>Active income taxed at 27% instead of 11%</th></tr>
+      <tr><td>$50,000</td><td>$500,000</td><td>none</td></tr>
+      <tr><td>$80,000</td><td>$350,000</td><td>extra 16% on $150,000 = $24,000</td></tr>
+      <tr><td>$100,000</td><td>$250,000</td><td>extra 16% on $250,000 = $40,000</td></tr>
+      <tr><td>$150,000+</td><td>$0</td><td>extra 16% on $500,000 = $80,000</td></tr>
+    </table>
+    <p>The grind is based on <b>last year's</b> AAII, so a drawdown plan that realizes fewer taxable gains (and keeps interest low) in a given year protects next year's SBD.</p>
+  </section>
+
+  <section id="drawdown">
+    <h2>Optimal Corporate Drawdown Order</h2>
+    <ol style="margin:4px 0 4px 20px;padding:0">
+      <li><b>CDA first (0% personal tax).</b> Capital dividends cost nothing personally and add nothing to taxable income, so they fund spending without raising tax, OAS clawback or benefit reductions. Keep a CDA buffer for OAS top-up years if needed.</li>
+      <li><b>eRDTOH / nRDTOH dividends next.</b> Taxable dividends trigger the refund of corporate refundable tax (38.33% of dividends paid, eRDTOH first, then nRDTOH on non-eligible dividends). Recovering that tax is value that would otherwise stay trapped in the corporation.</li>
+      <li><b>Then taxable RRSP/RRIF or non-registered funds</b>, filling lower brackets and staying under the OAS clawback threshold; <b>TFSA last</b>.</li>
+    </ol>
+    <p><b>Why it works:</b> tax-free and refund-generating draws come first, so each dollar withdrawn carries the least combined corporate and personal tax. Draws that trigger RDTOH refunds also cut the investment tax drag on the remaining corporate portfolio, and a smaller taxable income keeps CPP/OAS, age credit and benefits intact. At death, unredeemed corporate equity is taxed as dividends, so using CDA and refunds earlier generally raises both lifetime after-tax income and net estate value.</p>
+    <div class="ex"><b>Example.</b> Need $60,000 after tax: pay $30,000 of capital dividend (tax-free), then $50,000 of non-eligible dividends that recover $19,165 of nRDTOH, rather than withdrawing RRSP first at your top marginal rate. Compare both paths in the calculator's schedule.</div>
+  </section>
+
+  <p class="note">Rates reflect the calculator's 2026 federal + BC engine. Dividend refund = 38.33% of taxable dividends paid. Always confirm CDA balance, RDTOH balances and the Form T2054 election with your accountant before paying dividends.</p>
+</div>
+</body>
+</html>
