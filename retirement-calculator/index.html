@@ -78,6 +78,9 @@
   #tabBar .tab:focus-visible { outline: 2px solid #2f5597; outline-offset: 2px; }
   #tabBar .tab.hidden { display: none; }
   .tab-hide { display: none !important; }
+  body.present [data-card="schedCard"], body.present [data-card="taxopt"], body.present [data-card="onetime"], body.present [data-card="stratCard"], body.present [data-card="cmpSection"] { display: none !important; }
+  @media print { body.print-summary * { visibility: hidden !important; } body.print-summary #clientSummary, body.print-summary #clientSummary * { visibility: visible !important; }
+    body.print-summary #clientSummary { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; } #clientSummary .no-print { display: none !important; } #clientSummary { break-inside: avoid; } @page { margin: 12mm; } }
   .tglbtn { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #475569; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; vertical-align: middle; cursor: pointer; }
   .tglbtn:hover { background: #f1f5f9; }
   [data-card] > h2, [data-card] > div > h2 { overflow-wrap: anywhere; }
@@ -465,6 +468,11 @@
 
     <!-- ===================== Results ===================== -->
     <main class="space-y-6">
+      <section data-card="client" data-title="Client Summary" id="clientSummary" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-[#1f3864]">
+        <h2 class="font-semibold text-slate-800 flex flex-wrap items-center gap-2">Client Summary (Presentation View)
+          <span class="ml-auto flex gap-2 no-print"><button id="csPresent" type="button" class="btn text-xs" data-nocollapse aria-pressed="false">Presentation Mode / Hide Detailed Tables</button><button id="csPrint" type="button" class="btn text-xs" data-nocollapse>Print / Export Client Summary</button></span></h2>
+        <div id="csBody" class="space-y-4"></div>
+      </section>
       <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
       <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
       <section data-card="wl" data-title="With / without whole life" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#2f5597]"><h2 class="font-semibold text-slate-800 mb-2">With vs. without whole life</h2><div id="kpiWL" class="overflow-x-auto"></div></section>
@@ -2534,7 +2542,7 @@ function render() {
   $("kpiNW").innerHTML = combined; $("kpiEstate").innerHTML = estateCard; $("kpiWL").innerHTML = wlCmp;
   $("kpis").innerHTML = kpis.map(([l, v, c]) => `<div class="bg-slate-50 border border-slate-200 rounded-lg p-3"><div class="text-xs text-slate-500">${l}</div><div class="text-xl font-bold num ${c || (String(v).startsWith("-") ? "text-red-600" : "text-slate-800")}">${v}</div></div>`).join("");
 
-  renderOneTime(rows, sm, S);
+  renderOneTime(rows, sm, S); renderClientSummary(rows, sm);
   const ages = rows.map(r => r.age);
   lineChart("chBal", ages, [
     { label: "Liquid portfolio", data: rows.map(r => db(r, r.liq)), borderColor: css("--s1"), backgroundColor: css("--s1") + "22", fill: true },
@@ -3917,6 +3925,44 @@ function renderOTTable() {
       <td><button type="button" class="btn text-xs" data-del="${i}" aria-label="Delete expense ${i + 1}">✕</button></td></tr>`).join("")
     : `<tr><td colspan="7" class="text-slate-500 text-left py-2">No one-time expenses.</td></tr>`) + "</tbody>";
 }
+
+// ---------- Client Summary (presentation view): five outcome KPIs, three tax levers, four anchor-age milestones ----------
+const CS_KEY = "bcRetirementCalc.presentMode.v1";
+function setPresent(on, persist = true) { document.body.classList.toggle("present", on); $("csPresent").setAttribute("aria-pressed", String(on)); $("csPresent").textContent = on ? "Show Detailed Tables" : "Presentation Mode / Hide Detailed Tables"; if (persist) lsSet(CS_KEY, on); }
+$("csPresent").addEventListener("click", () => setPresent(!document.body.classList.contains("present")));
+$("csPrint").addEventListener("click", () => { document.body.classList.add("print-summary"); const done = () => { document.body.classList.remove("print-summary"); window.removeEventListener("afterprint", done); }; window.addEventListener("afterprint", done); window.print(); });
+function renderClientSummary(rows, sm) {
+  if (!rows || !rows.length) return;
+  const last = rows[rows.length - 1], maxAge = last.age, ret = rows.filter(r => r.ret), R = ret.length ? ret : rows;
+  const f$ = (r, v) => v / r.df, b$ = (r, v) => v / r.de, sum = (L, fn) => L.reduce((t, r) => t + fn(r), 0);
+  const net = r => f$(r, r.gross - r.tax), corpNet = r => f$(r, r.corpTaxNet), tot = r => f$(r, r.tax) + corpNet(r);
+  const avgNet = sum(R, net) / R.length;
+  const lowRow = R.reduce((m, r) => (b$(r, r.liq) < b$(m, m.liq) ? r : m), R[0]);
+  const lifeTax = sum(rows, tot), claw = sum(rows, r => f$(r, r.claw)), cda = sum(rows, r => f$(r, r.cdaDraw)), rdtoh = sum(rows, r => f$(r, (r.pm && r.pm.refund) || 0));
+  const gross = sum(rows, r => f$(r, r.gross)), eff = gross > 0 ? lifeTax / gross : 0;
+  const dep = rows.find(r => r.depleted);
+  const card = (t, v, sub, cls = "") => `<div class="border rounded-lg p-3 bg-white"><div class="text-xs text-slate-500">${t}</div><div class="text-xl font-bold ${cls || "text-[#1f3864]"}">${v}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></div>`;
+  const dm = state.DisplayMode === "Real" ? "today's dollars" : "nominal dollars";
+  const top = [
+    card("Sustainable After-Tax Income", fmt$(avgNet) + "/yr", `${fmt$(avgNet / 12)}/month average over retirement (${dm})`),
+    card("Portfolio Longevity & Liquidity Buffer", dep ? `Depleted at age ${dep.age}` : `Funded through age ${maxAge}`, `Lowest liquid balance in retirement: ${fmt$(b$(lowRow, lowRow.liq))} (age ${lowRow.age})`, dep ? "text-red-600" : "text-emerald-700"),
+    card("Cumulative Lifetime Tax Paid", fmt$(lifeTax), "Personal + corporate, net of RDTOH refunds", "text-red-600"),
+    card("Cumulative OAS Clawback", fmt$(claw), claw > 0.5 ? "OAS recovery tax over the projection" : "No OAS recovery tax", claw > 0.5 ? "text-red-600" : "text-emerald-700"),
+    card(`Net After-Tax Estate (Age ${maxAge})`, fmt$(b$(last, last.estate)), "After deemed-disposition tax on RRSP/RRIF, capital gains and corporate wind-up", "text-[#1f3864]"),
+  ].join("");
+  const eff$ = pct(eff), vs = `${eff * 100 < 20 ? "well below" : eff * 100 < 40 ? "below" : "close to"} the top BC marginal bracket (${"53.5%"})`;
+  const lev = [
+    card("Tax-Free CDA Extracted", fmt$(cda), "Capital dividends received at 0% personal tax", "text-emerald-700"),
+    card("Corporate RDTOH Recovered", fmt$(rdtoh), "eRDTOH + nRDTOH refunds from dividend sequencing", "text-emerald-700"),
+    card("Effective Lifetime Average Tax Rate", eff$, `Total taxes / total gross income and withdrawals: ${vs}.`),
+  ].join("");
+  const at = a => rows.find(r => r.age === a), ra = ret.length ? ret[0].age : state.RetAge;
+  const ms = [["Retirement Start Age", at(ra)], ["Age 72 (RRIF Conversion)", at(72)], ["Age 85", at(85)], [`Age ${maxAge} (Estate)`, last]];
+  const body = ms.map(([l, r]) => r ? `<tr class="border-t"><td>${l}${l.startsWith("Retire") ? ` (${r.age})` : ""}</td><td>${fmt$(net(r))}</td><td>${fmt$(f$(r, r.tax))}${r.claw > 0.5 ? ` <span class="text-xs text-slate-500">(incl. ${fmt$(f$(r, r.claw))} OAS clawback)</span>` : ""}</td><td>${fmt$(b$(r, r.liq))}</td><td>${fmt$(b$(r, r.corpRet))} <span class="text-xs text-slate-500">(CDA ${fmt$(b$(r, r.cdaBal))} · RDTOH ${fmt$(b$(r, r.rdtohBal))})</span></td></tr>` : `<tr class="border-t text-slate-400"><td>${l}</td><td colspan="4">outside the projection</td></tr>`).join("");
+  $("csBody").innerHTML = `<div class="grid grid-cols-2 lg:grid-cols-5 gap-3">${top}</div><div class="grid sm:grid-cols-3 gap-3">${lev}</div>
+    <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th class="text-left">Milestone</th><th>Net After-Tax Spendable Cash</th><th>Annual Tax + OAS Clawback</th><th>Liquid Portfolio</th><th>Corporate Balance</th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="text-xs text-slate-500">${esc(state.Strategy)} strategy. Annual figures in ${dm}; balances are end of year. Illustrative projection, not tax advice.</p>`;
+}
 function renderOneTime(rows, sm, S) {
   const act = (state.OneTime || []).filter(x => x && x.on !== false && num(x.amt) > 0);
   const el = $("otCmp");
@@ -4230,6 +4276,7 @@ renderOTTable();
 mcInit();
 setupCollapsible();
 setupTabs();
+setPresent(lsGet(CS_KEY, false) === true, false);
 render();
 
 // ---------- Bug Log (own localStorage key; never touched by Clear client fields / Reset) ----------
