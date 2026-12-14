@@ -78,6 +78,7 @@
   #tabBar .tab:focus-visible { outline: 2px solid #2f5597; outline-offset: 2px; }
   #tabBar .tab.hidden { display: none; }
   .tab-hide { display: none !important; }
+  .csSeg button { border: 1px solid #cbd5e1; padding: 4px 10px; font-size: 12px; font-weight: 600; background: #fff; } .csSeg button:first-child { border-radius: 8px 0 0 8px; } .csSeg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; } .csSeg button.on { background: #1f3864; color: #fff; border-color: #1f3864; }
   body.present [data-card="schedCard"], body.present [data-card="taxopt"], body.present [data-card="onetime"], body.present [data-card="stratCard"], body.present [data-card="cmpSection"] { display: none !important; }
   @media print { body.print-summary * { visibility: hidden !important; } body.print-summary #clientSummary, body.print-summary #clientSummary * { visibility: visible !important; }
     body.print-summary #clientSummary { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; } #clientSummary .no-print { display: none !important; } #clientSummary { break-inside: avoid; } @page { margin: 12mm; } }
@@ -470,8 +471,16 @@
     <main class="space-y-6">
       <section data-card="client" data-title="Client Summary" id="clientSummary" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-[#1f3864]">
         <h2 class="font-semibold text-slate-800 flex flex-wrap items-center gap-2">Client Summary (Presentation View)
-          <span class="ml-auto no-print" style="display:flex;flex-wrap:wrap;gap:8px;max-width:100%"><button id="csPresent" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse aria-pressed="false">Presentation Mode / Hide Detailed Tables</button><button id="csPrint" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse>Print / Export Summary</button></span></h2>
+          <span class="ml-auto no-print" style="display:flex;flex-wrap:wrap;gap:8px;max-width:100%"><span id="csMode" class="csSeg" role="group" aria-label="Dollar basis" style="display:inline-flex" data-nocollapse><button type="button" data-m="Real" style="white-space:nowrap">Today's $ (Real)</button><button type="button" data-m="Nominal" style="white-space:nowrap">Nominal $</button></span><button id="csPresent" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse aria-pressed="false">Presentation Mode / Hide Detailed Tables</button><button id="csPrint" type="button" class="btn text-xs" style="white-space:nowrap" data-nocollapse>Print / Export Summary</button></span></h2>
         <div id="csBody" class="space-y-4"></div>
+        <div class="grid md:grid-cols-2 gap-4" id="csCharts">
+          <figure class="border rounded-lg p-2 break-inside-avoid"><figcaption class="text-xs font-semibold text-slate-700 mb-1">1 · Income sources vs. spending &amp; tax</figcaption><div class="relative h-56"><canvas id="csC1" role="img" aria-label="Stacked bars of annual income sources with a line for spending plus taxes"></canvas></div><p class="text-xs text-slate-600 mt-1" id="csT1"></p></figure>
+          <figure class="border rounded-lg p-2 break-inside-avoid"><figcaption class="text-xs font-semibold text-slate-700 mb-1">2 · Liquid vs. illiquid net worth</figcaption><div class="relative h-56"><canvas id="csC2" role="img" aria-label="Stacked area of liquid and illiquid net worth by age"></canvas></div><p class="text-xs text-slate-600 mt-1" id="csT2"></p></figure>
+          <figure class="border rounded-lg p-2 break-inside-avoid"><figcaption class="text-xs font-semibold text-slate-700 mb-1">3 · Annual tax &amp; OAS clawback</figcaption><div class="relative h-56"><canvas id="csC3" role="img" aria-label="Stacked bars of personal tax, OAS clawback and net corporate tax with effective tax rate line"></canvas></div><p class="text-xs text-slate-600 mt-1" id="csT3"></p></figure>
+          <figure class="border rounded-lg p-2 break-inside-avoid"><figcaption class="text-xs font-semibold text-slate-700 mb-1 flex flex-wrap items-center gap-2">4 · Scenario A vs. Scenario B
+              <span class="ml-auto flex flex-wrap gap-1 no-print font-normal"><select id="csSA" aria-label="Scenario A" class="border rounded text-xs bg-white"></select><select id="csSB" aria-label="Scenario B" class="border rounded text-xs bg-white"></select><select id="csSM" aria-label="Metric" class="border rounded text-xs bg-white"><option value="nw">Net worth</option><option value="cash">After-tax spendable cash</option></select></span></figcaption>
+            <div class="relative h-56"><canvas id="csC4" role="img" aria-label="Scenario A versus Scenario B overlay with difference band"></canvas></div><p class="text-xs text-slate-600 mt-1" id="csT4"></p></figure>
+        </div>
       </section>
       <section data-card="networth" data-title="Net worth" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-[#1f3864]"><h2 class="font-semibold text-slate-800 mb-2">Combined starting net worth</h2><div id="kpiNW"></div></section>
       <section data-card="estate" data-title="Estate / second death" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-700"><h2 class="font-semibold text-slate-800 mb-2">Estate / second-death summary</h2><div id="kpiEstate" class="overflow-x-auto"></div></section>
@@ -2770,8 +2779,8 @@ const scnStore = list => { try { localStorage.setItem(SCN_KEY, JSON.stringify(li
 const scnClone = o => JSON.parse(JSON.stringify(o));
 const scnSigned = v => (v < 0 ? "\u2212" : "+") + fmt$(Math.abs(v));
 const scnPct = (v, b) => Math.abs(b) < 1 ? "n/a" : (v - b < 0 ? "\u2212" : "+") + (Math.abs((v - b) / b) * 100).toFixed(1) + "%";
-function scnRun(s) {
-  const inp = { ...DEFAULTS, ...scnClone(s.inputs), DisplayMode: state.DisplayMode };   // pure: never touches the live `state`
+function scnRun(s, mode) {
+  const inp = { ...DEFAULTS, ...scnClone(s.inputs), DisplayMode: mode || state.DisplayMode };   // pure: never touches the live `state`
   const S = Math.max(1, STRATEGIES.indexOf(inp.Strategy) + 1);
   const rows = runProjection(inp, S), sm = summarize(rows, runProjection(inp, 1));
   const short = rows.find(r => r.short > 1);
@@ -3931,8 +3940,14 @@ const CS_KEY = "bcRetirementCalc.presentMode.v2";   // v2: starts OFF for everyo
 function setPresent(on, persist = true) { document.body.classList.toggle("present", on); $("csPresent").setAttribute("aria-pressed", String(on)); $("csPresent").textContent = on ? "Show Detailed Tables" : "Presentation Mode / Hide Detailed Tables"; if (persist) lsSet(CS_KEY, on); }
 $("csPresent").addEventListener("click", () => setPresent(!document.body.classList.contains("present")));
 $("csPrint").addEventListener("click", () => { document.body.classList.add("print-summary"); const done = () => { document.body.classList.remove("print-summary"); window.removeEventListener("afterprint", done); }; window.addEventListener("afterprint", done); window.print(); });
+let csMode = lsGet("bcRetirementCalc.csMode.v1", "Real") === "Nominal" ? "Nominal" : "Real";
+function csSyncMode() { document.querySelectorAll("#csMode button").forEach(b => { const on = b.dataset.m === csMode; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }); }
+$("csMode").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (!b || b.dataset.m === csMode) return; csMode = b.dataset.m; lsSet("bcRetirementCalc.csMode.v1", csMode); csSyncMode(); render(); });
+["csSA", "csSB", "csSM"].forEach(id => $(id).addEventListener("change", () => { lsSet("bcRetirementCalc.csScn.v1", { a: $("csSA").value, b: $("csSB").value, m: $("csSM").value }); render(); }));
 function renderClientSummary(rows, sm) {
   if (!rows || !rows.length) return;
+  csSyncMode();
+  if (csMode !== state.DisplayMode) rows = runProjection(Object.assign({}, state, { DisplayMode: csMode }), stratIdx());   // Client Summary has its own dollar basis; the rest of the app keeps its toggle
   const last = rows[rows.length - 1], maxAge = last.age, ret = rows.filter(r => r.ret), R = ret.length ? ret : rows;
   const f$ = (r, v) => v / r.df, b$ = (r, v) => v / r.de, sum = (L, fn) => L.reduce((t, r) => t + fn(r), 0);
   const net = r => f$(r, r.gross - r.tax), corpNet = r => f$(r, r.corpTaxNet), tot = r => f$(r, r.tax) + corpNet(r);
@@ -3942,7 +3957,7 @@ function renderClientSummary(rows, sm) {
   const gross = sum(rows, r => f$(r, r.gross)), eff = gross > 0 ? lifeTax / gross : 0;
   const dep = rows.find(r => r.depleted);
   const card = (t, v, sub, cls = "") => `<div class="border rounded-lg p-3 bg-white"><div class="text-xs text-slate-500">${t}</div><div class="text-xl font-bold ${cls || "text-[#1f3864]"}">${v}</div><div class="text-xs text-slate-500 mt-0.5">${sub}</div></div>`;
-  const dm = state.DisplayMode === "Real" ? "today's dollars" : "nominal dollars";
+  const dm = csMode === "Real" ? "today's dollars" : "nominal dollars";
   const top = [
     card("Sustainable After-Tax Income", fmt$(avgNet) + "/yr", `${fmt$(avgNet / 12)}/month average over retirement (${dm})`),
     card("Portfolio Longevity & Liquidity Buffer", dep ? `Depleted at age ${dep.age}` : `Funded through age ${maxAge}`, `Lowest liquid balance in retirement: ${fmt$(b$(lowRow, lowRow.liq))} (age ${lowRow.age})`, dep ? "text-red-600" : "text-emerald-700"),
@@ -3962,6 +3977,84 @@ function renderClientSummary(rows, sm) {
   $("csBody").innerHTML = `<div class="grid grid-cols-2 lg:grid-cols-5 gap-3">${top}</div><div class="grid sm:grid-cols-3 gap-3">${lev}</div>
     <div class="overflow-x-auto"><table class="mini num w-full"><thead><tr class="text-slate-500"><th class="text-left">Milestone</th><th>Net After-Tax Spendable Cash</th><th>Annual Tax + OAS Clawback</th><th>Liquid Portfolio</th><th>Corporate Balance</th></tr></thead><tbody>${body}</tbody></table></div>
     <p class="text-xs text-slate-500">${esc(state.Strategy)} strategy. Annual figures in ${dm}; balances are end of year. Illustrative projection, not tax advice.</p>`;
+  renderClientCharts(rows, { dm, f$, b$, net, corpNet, tot, ra, maxAge, lifeTax, gross, eff });
+}
+// ---- the four client charts (same Chart.js instance registry as the rest of the app; one-line takeaway under each) ----
+const csMarksPlugin = { id: "csMarks", afterDatasetsDraw(ch) {
+  const m = ch.options.plugins.csMarks && ch.options.plugins.csMarks.marks; if (!m || !m.length) return;
+  const { ctx, chartArea: a, scales: { x } } = ch, labels = ch.data.labels; ctx.save(); ctx.font = "10px sans-serif"; ctx.textAlign = "center";
+  m.forEach((mk2, i) => { const idx = labels.indexOf(mk2.age); if (idx < 0) return; const px = x.getPixelForValue(idx);
+    ctx.strokeStyle = "rgba(31,56,100,.55)"; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#1f3864"; ctx.fillText(mk2.label, Math.min(a.right - 30, Math.max(a.left + 30, px)), a.top + 9 + (i % 2) * 11); });
+  ctx.restore(); } };
+function csChart(id, type, labels, datasets, extra = {}, marks = null) {
+  const opt = { maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: { duration: 200 },
+    plugins: { legend: { ...legend(), labels: { ...legend().labels, boxWidth: 8, font: { size: 10 } } }, tooltip: tooltipMoney, csMarks: { marks: marks || [] }, ...(extra.plugins || {}) },
+    scales: { x: { ...axisX(), ...(extra.x || {}) }, y: { ...axisY(), ...(extra.y || {}) }, ...(extra.scales || {}) } };
+  if (charts[id]) { const c = charts[id]; c.data.labels = labels; c.data.datasets = datasets; c.options.plugins.csMarks = { marks: marks || [] }; if (extra.plugins && extra.plugins.tooltip) c.options.plugins.tooltip = extra.plugins.tooltip; c.update(); return; }
+  charts[id] = mk(id, { type, data: { labels, datasets }, options: opt, plugins: [csMarksPlugin] });
+}
+const csRunCache = new Map();
+function csScnRun(s) {
+  if (s.id === "current") return scnRun(s, csMode);
+  const k = `${s.id}|${s.updatedAt || s.savedAt}|${csMode}`; if (!csRunCache.has(k)) { if (csRunCache.size > 24) csRunCache.clear(); csRunCache.set(k, scnRun(s, csMode)); }
+  return csRunCache.get(k);
+}
+function renderClientCharts(rows, c) {
+  const { dm, f$, b$, corpNet, ra, maxAge } = c, ages = rows.map(r => r.age), col = k => css(k);
+  const fmtP = v => fmt$(v);
+  // 1. income sources vs. spending + tax
+  const taxable = r => Math.max(0, r.corp - r.cdaUsed), shE = r => (r.sdE + r.sdN) > 0 ? r.sdE / (r.sdE + r.sdN) : 0;
+  const src = [["CPP", r => r.cpp, "--s1"], ["OAS", r => r.oas, "--s2"], ["RRSP / RRIF", r => r.rrif, "--s5"], ["Corporate CDA (tax-free)", r => r.cdaUsed, "--s4"],
+    ["Eligible dividends", r => taxable(r) * shE(r), "#7c3aed"], ["Non-eligible dividends", r => taxable(r) * (1 - shE(r)), "#a78bfa"], ["Rental / other", r => r.rent, "--s3"], ["Non-reg & TFSA", r => r.nrW + r.nrDiv + r.tfW, "--s6"]];
+  csChart("csC1", "bar", ages, [{ type: "line", label: "Spending + taxes + OAS clawback", data: rows.map(r => f$(r, r.spend + (r.ote || 0) + r.tax)), borderColor: "#111827", borderWidth: 2, pointRadius: 0, fill: false, order: -1 },
+    ...src.map(([l, fn, k]) => ({ label: l, data: rows.map(r => f$(r, fn(r))), backgroundColor: k.startsWith("--") ? col(k) : k, borderRadius: 1, borderSkipped: false }))], { x: { stacked: true }, y: { stacked: true } });
+  const short = rows.find(r => r.short > 1);
+  $("csT1").textContent = short ? `Takeaway: income falls short of spending and tax starting at age ${short.age}.` : `Takeaway: income covers spending and tax in every year of the plan (${dm}).`;
+  // 2. liquid vs illiquid
+  const marksSet = new Map(); const addMark = (age, lab) => { if (age && ages.includes(age)) marksSet.set(age, marksSet.has(age) ? marksSet.get(age) + " / " + lab : lab); };
+  addMark(ra, "Retire"); addMark(Math.round(num(state.CPP_Start, 65)), "CPP"); addMark(Math.round(num(state.OAS_Start, 65)), "OAS"); addMark(72, "RRIF 72"); addMark(maxAge, "Estate");
+  const marks = [...marksSet].map(([age, label]) => ({ age, label }));
+  csChart("csC2", "line", ages, [{ label: "Liquid / investable wealth", data: rows.map(r => b$(r, r.liq)), borderColor: col("--s1"), backgroundColor: col("--s1") + "cc", fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.1 },
+    { label: "Real estate / illiquid equity", data: rows.map(r => b$(r, Math.max(0, r.nw - r.liq))), borderColor: col("--s3"), backgroundColor: col("--s3") + "99", fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.1 }], { y: { stacked: true } }, marks);
+  const lastR = rows[rows.length - 1], liqShare = lastR.nw > 0 ? lastR.liq / lastR.nw : 0;
+  $("csT2").textContent = `Takeaway: at age ${maxAge}, ${(liqShare * 100).toFixed(0)}% of net worth (${fmt$(b$(lastR, lastR.nw))}) is liquid; the rest is property and other illiquid equity.`;
+  // 3. tax breakdown
+  const effR = rows.map(r => r.gross > 0 ? (r.tax + r.corpTaxNet) / r.gross : 0);
+  csChart("csC3", "bar", ages, [{ type: "line", label: "Effective tax rate", data: effR.map(v => v * 100), yAxisID: "y2", borderColor: "#111827", borderWidth: 2, pointRadius: 0, fill: false, order: -1, tooltipPct: true },
+    { label: "Personal income tax", data: rows.map(r => f$(r, r.tax - r.claw)), backgroundColor: col("--s1"), borderSkipped: false },
+    { label: "OAS recovery tax (clawback)", data: rows.map(r => f$(r, r.claw)), backgroundColor: "#dc2626", borderSkipped: false },
+    { label: "Net corporate tax (after RDTOH refunds)", data: rows.map(r => f$(r, Math.max(0, r.corpTaxNet))), backgroundColor: col("--s4"), borderSkipped: false }],
+    { x: { stacked: true }, y: { stacked: true }, scales: { y2: { position: "right", grid: { display: false }, ticks: { callback: v => v + "%", color: css("--text-secondary") }, title: { display: true, text: "Effective rate", color: css("--text-secondary") }, beginAtZero: true } },
+      plugins: { tooltip: { callbacks: { title: x => `Age ${x[0].label}`, label: x => x.dataset.yAxisID === "y2" ? `${x.dataset.label}: ${x.parsed.y.toFixed(1)}%` : `${x.dataset.label}: ${fmt$(x.parsed.y)}` } } } });
+  const clawN = rows.filter(r => r.claw > 0.5).length;
+  $("csT3").textContent = `Takeaway: lifetime tax averages ${pct(c.eff)} of gross income; ${clawN ? `OAS clawback applies in ${clawN} year${clawN > 1 ? "s" : ""}.` : "no OAS clawback applies."}`;
+  // 4. scenario A vs B
+  csScenarioChart(rows, c);
+}
+function csScenarioChart(rows, c) {
+  const list = scnLoad(), saved = (() => lsGet("bcRetirementCalc.csScn.v1", {}))();
+  const opts = [{ id: "current", name: "Current inputs" }, ...list.map(x => ({ id: x.id, name: x.name + (x.baseline ? " (Baseline)" : "") }))];
+  for (const [id, key, def] of [["csSA", "a", (list.find(x => x.baseline) || { id: "current" }).id], ["csSB", "b", (list.find(x => !x.baseline) || { id: "current" }).id]]) {
+    const sel = $(id), want = saved[key] || def;   // an explicit pick is remembered; otherwise Baseline vs. first other scenario
+    sel.innerHTML = opts.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join(""); sel.value = opts.some(o => o.id === want) ? want : def;
+  }
+  if (saved.m) $("csSM").value = saved.m;
+  const A = scnGet($("csSA").value, list), B = scnGet($("csSB").value, list), metric = $("csSM").value, lab = metric === "cash" ? "After-tax spendable cash" : "Net worth";
+  if (!A || !B || A.id === B.id) {
+    csChart("csC4", "line", [], []);
+    $("csT4").textContent = list.length ? "Pick two different scenarios (A and B) above to compare them." : "Not yet: save at least one scenario in the Scenarios tab, then choose Scenario A and Scenario B here.";
+    return;
+  }
+  const ra = csScnRun(A), rb = csScnRun(B), by = new Map(rb.rows.map(r => [r.year, r]));
+  const val = r => metric === "cash" ? c.f$(r, r.gross - r.tax) : c.b$(r, r.nw), pts = ra.rows.filter(r => by.has(r.year));
+  const a = pts.map(val), b = pts.map(r => val(by.get(r.year))), delta = b.map((v, i) => v - a[i]);
+  csChart("csC4", "line", pts.map(r => r.age), [
+    { label: `A: ${A.name}`, data: a, borderColor: css("--s1"), borderWidth: 2, pointRadius: 0, fill: false, tension: 0.1 },
+    { label: `B: ${B.name}`, data: b, borderColor: css("--s2"), borderWidth: 2, pointRadius: 0, tension: 0.1, fill: "-1", backgroundColor: "rgba(100,116,139,.18)" }],
+    { plugins: { tooltip: { callbacks: { title: x => `Age ${x[0].label}`, label: x => `${x.dataset.label}: ${fmt$(x.parsed.y)}`, afterBody: x => { const i = x[0].dataIndex; return `Delta (B - A): ${delta[i] < 0 ? "-" : "+"}${fmt$(Math.abs(delta[i]))}`; } } } } });
+  const end = delta[delta.length - 1] ?? 0, avg = delta.reduce((t, v) => t + v, 0) / Math.max(1, delta.length);
+  $("csT4").textContent = `Takeaway (${lab}, ${c.dm}): B is ${end < 0 ? "-" : "+"}${fmt$(Math.abs(end))} vs. A at the end (shaded band = B minus A; average ${avg < 0 ? "-" : "+"}${fmt$(Math.abs(avg))}).`;
 }
 function renderOneTime(rows, sm, S) {
   const act = (state.OneTime || []).filter(x => x && x.on !== false && num(x.amt) > 0);
