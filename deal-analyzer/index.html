@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BC Business Acquisition Deal Analyzer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;color:#1e293b}
+.wrap{max-width:1400px;margin:0 auto;padding:20px 16px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;color:#1f3864}
+header a{font-size:12px;color:#94a3b8;text-decoration:none}
+header a:hover{color:#1f3864;text-decoration:underline}
+.sub{margin:2px 0 14px;color:#64748b;font-size:13px}
+.grid{display:grid;grid-template-columns:380px 1fr;gap:16px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:14px}
+.card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#1f3864}
+label{display:block;font-size:12px;color:#475569;margin-top:8px}
+input,select{width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:5px;font:inherit;background:#fff}
+input:focus,select:focus{outline:2px solid #93c5fd;border-color:#60a5fa}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.calc{margin-top:10px;padding:8px;background:#f1f5f9;border-radius:6px;font-size:12.5px}
+.calc b{font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;color:#fff}
+.g{background:#16a34a}.a{background:#d97706}.r{background:#dc2626}.n{background:#64748b}
+.hint{font-size:11.5px;color:#64748b;margin-top:3px}
+.tog{display:flex;gap:8px;align-items:flex-start;margin-top:7px;font-size:13px;color:#1e293b;cursor:pointer}
+.tog input{width:auto;margin-top:3px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+@media(max-width:1100px){.kpis{grid-template-columns:1fr 1fr}}
+.kpi{background:#fff;border:1px solid #e2e8f0;border-left:5px solid #94a3b8;border-radius:8px;padding:10px 12px}
+.kpi.g{border-left-color:#16a34a;background:#fff}.kpi.a{border-left-color:#d97706;background:#fff}.kpi.r{border-left-color:#dc2626;background:#fff}
+.kpi .l{font-size:11.5px;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
+.kpi .v{font-size:24px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums}
+.kpi .s{font-size:12px;color:#64748b}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#fff}
+thead th{background:#1f3864;color:#fff;border:0}
+thead th:first-child{background:#1f3864}
+tr.tot td{font-weight:700;background:#f1f5f9}
+tr.tot td:first-child{background:#f1f5f9}
+td.neg{color:#b91c1c}
+td.exit,th.exit{background:#eff6ff}
+button{padding:6px 12px;border:1px solid #cbd5e1;background:#fff;border-radius:5px;cursor:pointer;font:inherit}
+button:hover{background:#f1f5f9}
+button.pri{background:#1f3864;color:#fff;border-color:#1f3864}
+button.pri:hover{background:#2b4a85}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+pre{margin:0;padding:10px;background:#0f172a;color:#e2e8f0;border-radius:6px;white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.warn{margin-top:8px;padding:6px 8px;background:#fef3c7;border:1px solid #fcd34d;border-radius:5px;font-size:12px;color:#92400e}
+.small{font-size:12px}
+.note{font-size:11.5px;color:#64748b;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>BC Business Acquisition Deal Analyzer</h1>
+  <a href="../retirement-calculator/index.html" title="Back to the retirement &amp; estate calculator">&larr; Retirement Calculator</a>
+</header>
+<p class="sub">Underwrite a small-to-midsize business purchase in British Columbia: valuation, capital stack, stress tests, DSCR and returns. Everything runs in your browser; saved deals stay in this browser's localStorage. Planning estimates only, not tax or legal advice.</p>
+
+<div class="grid">
+<!-- ============ LEFT: INPUTS ============ -->
+<div>
+  <div class="card">
+    <h2>1. Deal Profile &amp; Valuation</h2>
+    <label>Deal name / Listing ID<input id="name" type="text" placeholder="e.g. HMIB77"></label>
+    <div class="row2">
+      <label>Target purchase year<input id="year" type="number" step="1"></label>
+      <label>Asking / purchase price ($)<input id="price" type="number" step="1000"></label>
+    </div>
+    <div class="row2">
+      <label>Working capital / inventory adj. ($)<input id="wc" type="number" step="1000"></label>
+      <label>Closing / legal costs ($)<input id="closing" type="number" step="1000"></label>
+    </div>
+    <div class="row2">
+      <label>Reported annual revenue ($)<input id="rev" type="number" step="10000"></label>
+      <label>Reported SDE / seller cash flow ($)<input id="sde" type="number" step="1000"></label>
+    </div>
+    <label>Replacement general manager salary ($)<input id="mgr" type="number" step="1000"></label>
+    <div class="calc" id="valCalc"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Financing &amp; Capital Stack</h2>
+    <label>Buyer cash down ($)<input id="cash" type="number" step="1000"></label>
+    <div class="hint" id="cashPct"></div>
+    <label>Senior bank / BDC loan ($)<input id="sr" type="number" step="1000"></label>
+    <div class="row2">
+      <label>Interest rate (%)<input id="srRate" type="number" step="0.05"></label>
+      <label>Amortization (years)<input id="srAm" type="number" step="1" min="1"></label>
+    </div>
+    <label>Vendor take-back (VTB) seller note ($)<input id="vtb" type="number" step="1000"></label>
+    <div class="row3">
+      <label>Rate (%)<input id="vtbRate" type="number" step="0.05"></label>
+      <label>Amort. (yrs)<input id="vtbAm" type="number" step="1" min="1"></label>
+      <label>Standby / IO yrs<input id="vtbSb" type="number" step="1" min="0" max="2"></label>
+    </div>
+    <label>Contingent earn-out holdback ($)<input id="earn" type="number" step="1000"></label>
+    <div class="hint">Paid at end of Year 2, only if scenario revenue in both Year 1 and Year 2 is at least the reported revenue. Not part of closing funding.</div>
+    <div class="calc" id="stackCalc"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Operating Assumptions &amp; Stress Tests</h2>
+    <div class="row2">
+      <label>Projection horizon (5–10 yrs)<input id="hz" type="number" step="1" min="5" max="10"></label>
+      <label>Annual revenue growth (%)<input id="gr" type="number" step="0.5"></label>
+    </div>
+    <div class="row2">
+      <label>Annual capex / maintenance ($)<input id="capex" type="number" step="1000"></label>
+      <label>Exit multiple (x norm. EBITDA)<input id="exitX" type="number" step="0.1"></label>
+    </div>
+    <label>BC corporate tax rate
+      <select id="tax">
+        <option value="sbd">11% BC Small Business Rate (SBD available)</option>
+        <option value="gen">27% BC General Rate (SBD ground down by HoldCo passive income)</option>
+      </select></label>
+    <div class="hint">11% applies to the first $500,000 of taxable income per year; the excess is taxed at 27%. Taxable income = EBITDA − capex (CCA proxy) − interest.</div>
+    <div style="margin-top:6px;font-size:12px;color:#475569;font-weight:600">Stress-test scenarios (combinable)</div>
+    <label class="tog"><input type="checkbox" id="s1"><span>Revenue Drop (−20%) <span class="hint">all years; EBITDA margin held</span></span></label>
+    <label class="tog"><input type="checkbox" id="s2"><span>Margin Compression (−5% EBITDA) <span class="hint">EBITDA × 0.95 every year</span></span></label>
+    <label class="tog"><input type="checkbox" id="s3"><span>Rate Shock (+2.0% on debt) <span class="hint">senior and VTB</span></span></label>
+    <label class="tog"><input type="checkbox" id="s4"><span>Owner Transition Churn (−15% Year 1 only) <span class="hint">Year 1 revenue</span></span></label>
+  </div>
+</div>
+
+<!-- ============ RIGHT: OUTPUTS ============ -->
+<div>
+  <div class="kpis" id="kpis"></div>
+  <div id="warns"></div>
+
+  <div class="card">
+    <h2>Year-by-Year Underwriting</h2>
+    <div class="tw"><table id="sched"></table></div>
+    <div class="note" id="schedNote"></div>
+  </div>
+
+  <div class="card">
+    <h2>Save / Load Deals &amp; Compare</h2>
+    <div class="btns">
+      <button id="save" class="pri" type="button">Save current deal</button>
+      <button id="exp" type="button">Export JSON</button>
+      <button id="imp" type="button">Import JSON</button>
+      <button id="reset" type="button">Reset to defaults</button>
+      <input id="impFile" type="file" accept="application/json,.json" style="display:none">
+    </div>
+    <div class="hint" id="saveMsg">Saving under an existing name overwrites that snapshot. Stored in localStorage key <code>da_deals_v1</code>.</div>
+    <div class="tw" style="margin-top:8px"><table id="cmp"></table></div>
+  </div>
+
+  <div class="card">
+    <h2>Handoff to Retirement Calculator</h2>
+    <pre id="handoff"></pre>
+    <div class="btns"><button id="copy" class="pri" type="button">Copy Summary for Retirement App</button><span id="copyMsg" class="small" style="align-self:center;color:#16a34a"></span></div>
+    <div class="note">Debt shown is senior + VTB at closing (earn-out excluded as it is contingent). Blended rate includes any active rate shock; amortization is balance-weighted (VTB includes standby years). EBITDA is the unstressed normalized figure.</div>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+// ---------- defaults & field map ----------
+const DEFAULTS = {name:'2028 $1M Acquisition',year:2028,price:1000000,wc:50000,closing:40000,rev:2500000,sde:420000,mgr:110000,
+  cash:250000,sr:600000,srRate:7.5,srAm:10,vtb:200000,vtbRate:6,vtbAm:5,vtbSb:1,earn:0,
+  hz:7,gr:3,capex:25000,exitX:3.5,tax:'sbd',s1:false,s2:false,s3:false,s4:false};
+const NUM = ['year','price','wc','closing','rev','sde','mgr','cash','sr','srRate','srAm','vtb','vtbRate','vtbAm','vtbSb','earn','hz','gr','capex','exitX'];
+const BOOL = ['s1','s2','s3','s4'];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => (n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-CA');
+const fx = n => isFinite(n)?n.toFixed(2)+'x':'n/a';
+const pct = (n,d=1) => isFinite(n)?(n*100).toFixed(d)+'%':'n/a';
+
+function readInputs(){
+  const o={name:$('name').value.trim()||'Untitled deal',tax:$('tax').value};
+  NUM.forEach(k=>{const v=parseFloat($(k).value);o[k]=isFinite(v)?v:0;});
+  BOOL.forEach(k=>o[k]=$(k).checked);
+  return o;
+}
+function writeInputs(o){
+  o=Object.assign({},DEFAULTS,o);
+  $('name').value=o.name;$('tax').value=o.tax;
+  NUM.forEach(k=>$(k).value=o[k]);
+  BOOL.forEach(k=>$(k).checked=!!o[k]);
+}
+
+// ---------- engine ----------
+function pmt(p,r,n){return r===0?p/n:p*r/(1-Math.pow(1+r,-n));}
+// Annual-pay amortizing loan with optional interest-only standby years.
+function debtSched(P,rate,am,sb,N){
+  const out={int:[],prin:[],bal:[]};let bal=P;const n=Math.max(1,Math.round(am));
+  const pay=P>0?pmt(P,rate,n):0;
+  for(let t=1;t<=N;t++){
+    const i=bal*rate;let pr=0;
+    if(t>sb && bal>0.005){pr=Math.min(bal,pay-i);}
+    bal=Math.max(0,bal-pr);
+    out.int.push(i);out.prin.push(pr);out.bal.push(bal);
+  }
+  return out;
+}
+function taxOn(inc,mode){
+  if(inc<=0)return 0;
+  return mode==='sbd'?Math.min(inc,500000)*0.11+Math.max(0,inc-500000)*0.27:inc*0.27;
+}
+function irr(cf){
+  const f=r=>cf.reduce((s,c,t)=>s+c/Math.pow(1+r,t),0);
+  let lo=-0.99,hi=10,flo=f(lo),fhi=f(hi);
+  if(!(flo*fhi<0))return NaN;
+  for(let k=0;k<200;k++){const m=(lo+hi)/2,fm=f(m);if(flo*fm<=0){hi=m;}else{lo=m;flo=fm;}}
+  return (lo+hi)/2;
+}
+function compute(d){
+  const N=Math.min(10,Math.max(5,Math.round(d.hz)||7));
+  const norm=d.sde-d.mgr;
+  const totalCost=d.price+d.wc+d.closing;
+  const mult=norm>0?d.price/norm:NaN;
+  const shock=d.s3?0.02:0;
+  const sr=debtSched(d.sr,d.srRate/100+shock,d.srAm,0,N);
+  const vt=debtSched(d.vtb,d.vtbRate/100+shock,d.vtbAm,Math.min(2,Math.max(0,Math.round(d.vtbSb))),N);
+  const margin=d.rev>0?norm/d.rev:0;
+  const rows=[];let cum=-d.cash,cumOp=0,payback=NaN;
+  const revs=[];
+  for(let t=1;t<=N;t++){
+    let rev=d.rev*Math.pow(1+d.gr/100,t-1);
+    if(d.s1)rev*=0.8;
+    if(t===1&&d.s4)rev*=0.85;
+    revs.push(rev);
+  }
+  const earnHit=revs.length>=2&&revs[0]>=d.rev&&revs[1]>=d.rev;
+  for(let t=1;t<=N;t++){
+    const rev=revs[t-1];
+    let e=rev*margin;if(d.s2)e*=0.95;
+    const intr=sr.int[t-1]+vt.int[t-1];
+    const prin=sr.prin[t-1]+vt.prin[t-1];
+    const tax=taxOn(e-d.capex-intr,d.tax);
+    const earn=(t===2&&earnHit)?d.earn:0;
+    const ds=intr+prin;
+    const fcf=e-intr-tax-prin-d.capex-earn;
+    const before=cumOp;cumOp+=fcf;cum+=fcf;
+    if(!isFinite(payback)&&cumOp>=d.cash&&d.cash>0){payback=(t-1)+(fcf>0?(d.cash-before)/fcf:0);}
+    rows.push({t,rev,e,intr,tax,prin,capex:d.capex,earn,fcf,cum,ds,dscr:ds>0?e/ds:NaN});
+  }
+  const last=rows[N-1];
+  const debtLeft=sr.bal[N-1]+vt.bal[N-1];
+  const exitEV=Math.max(0,d.exitX*last.e);
+  const netExit=exitEV-debtLeft;
+  const cf=[-d.cash,...rows.map(r=>r.fcf)];cf[N]+=netExit;
+  const r1=rows[0];
+  const debt=d.sr+d.vtb;
+  const rS=d.srRate/100+shock,rV=d.vtbRate/100+shock;
+  const blendRate=debt>0?(d.sr*rS+d.vtb*rV)/debt:0;
+  const blendAm=debt>0?(d.sr*Math.max(1,d.srAm)+d.vtb*(Math.max(1,d.vtbAm)+Math.min(2,Math.max(0,d.vtbSb))))/debt:0;
+  return {N,norm,totalCost,mult,rows,earnHit,debtLeft,exitEV,netExit,cum:cum+netExit,
+    irr:irr(cf),coc:d.cash>0?r1.fcf/d.cash:NaN,payback,dscr1:r1.dscr,
+    gap:totalCost-(d.cash+d.sr+d.vtb),debt,blendRate,blendAm,cashPct:totalCost>0?d.cash/totalCost:NaN,
+    exitYear:Math.round(d.year)+N};
+}
+
+// ---------- rendering ----------
+function dscrCls(x){return !isFinite(x)?'n':x>=1.35?'g':x>=1.15?'a':'r';}
+function multBadge(m){
+  if(!isFinite(m))return ['n','n/a'];
+  if(m<3)return ['g','Attractive (<3.0x)'];
+  if(m<4.5)return ['g','Fair (3.0–4.5x)'];
+  if(m<6)return ['a','Full (4.5–6.0x)'];
+  return ['r','Rich (>6.0x)'];
+}
+function render(){
+  const d=readInputs(),c=compute(d);
+  const [bc,bt]=multBadge(c.mult);
+  $('valCalc').innerHTML=`Normalized EBITDA (SDE − manager): <b>${fmt(c.norm)}</b><br>
+    Implied EV / Normalized EBITDA: <b>${fx(c.mult)}</b> <span class="badge ${bc}">${bt}</span><br>
+    Total acquisition cost (price + working capital + closing): <b>${fmt(c.totalCost)}</b><br>
+    EBITDA margin on reported revenue: <b>${d.rev>0?pct(c.norm/d.rev):'n/a'}</b>`;
+  $('cashPct').textContent=`Cash down = ${pct(c.cashPct)} of total deal cost`;
+  const gapTxt=Math.abs(c.gap)<1?'<span class="badge g">Fully funded</span>':
+    c.gap>0?`<span class="badge r">Unfunded gap ${fmt(c.gap)}</span>`:`<span class="badge a">Over-funded by ${fmt(-c.gap)}</span>`;
+  $('stackCalc').innerHTML=`Cash ${fmt(d.cash)} + Senior ${fmt(d.sr)} + VTB ${fmt(d.vtb)} = <b>${fmt(d.cash+d.sr+d.vtb)}</b> vs. cost ${fmt(c.totalCost)} ${gapTxt}<br>
+    Debt / Normalized EBITDA: <b>${fx(c.norm>0?c.debt/c.norm:NaN)}</b>`;
+
+  const dc=dscrCls(c.dscr1);
+  const cc=!isFinite(c.coc)?'n':c.coc>=0.2?'g':c.coc>=0.1?'a':'r';
+  $('kpis').innerHTML=`
+   <div class="kpi ${dc}"><div class="l">Year 1 DSCR</div><div class="v">${fx(c.dscr1)}</div><div class="s">${dc==='g'?'Bankable (≥1.35x)':dc==='a'?'Thin (1.15–1.34x)':dc==='r'?'Below 1.15x':'No debt service'}</div></div>
+   <div class="kpi ${cc}"><div class="l">Cash-on-Cash Yield (Yr 1)</div><div class="v">${pct(c.coc)}</div><div class="s">${fmt(c.rows[0].fcf)} after-tax FCF / ${fmt(d.cash)}</div></div>
+   <div class="kpi ${isFinite(c.payback)?(c.payback<=4?'g':c.payback<=6?'a':'r'):'r'}"><div class="l">Payback Period</div><div class="v">${isFinite(c.payback)?c.payback.toFixed(1)+' yrs':'> '+c.N+' yrs'}</div><div class="s">Operating cash flow vs. cash down</div></div>
+   <div class="kpi ${!isFinite(c.irr)?'n':c.irr>=0.2?'g':c.irr>=0.12?'a':'r'}"><div class="l">Leveraged IRR</div><div class="v">${pct(c.irr)}</div><div class="s">Net exit proceeds ${fmt(c.netExit)}</div></div>`;
+
+  const w=[];
+  if(c.gap>1)w.push(`Capital stack is short by ${fmt(c.gap)}; closing is not fully funded.`);
+  if(d.vtbSb<0||d.vtbSb>2)w.push('Standby years should be 0–2; value is clamped.');
+  if(c.norm<=0)w.push('Normalized EBITDA is zero or negative: the manager salary exceeds SDE.');
+  if(d.earn>0)w.push(c.earnHit?`Earn-out of ${fmt(d.earn)} triggers in Year 2 under this scenario.`:`Earn-out of ${fmt(d.earn)} does NOT trigger under this scenario (revenue below reported level in Year 1 or 2).`);
+  $('warns').innerHTML=w.map(x=>`<div class="warn">${esc(x)}</div>`).join('');
+
+  // schedule table
+  const R=c.rows;
+  const hdr=`<thead><tr><th>Line</th>${R.map(r=>`<th>Year ${r.t}</th>`).join('')}<th class="exit">Exit (Yr ${c.N})</th></tr></thead>`;
+  const line=(label,f,ex,cls='')=>`<tr class="${cls}"><td>${label}</td>${R.map(r=>cell(f(r))).join('')}<td class="exit ${ex!=null&&ex<0?'neg':''}">${ex==null?'':fmt(ex)}</td></tr>`;
+  const cell=v=>`<td class="${v<0?'neg':''}">${fmt(v)}</td>`;
+  const dscrRow=`<tr><td>DSCR</td>${R.map(r=>`<td><span class="badge ${dscrCls(r.dscr)}">${fx(r.dscr)}</span></td>`).join('')}<td class="exit"></td></tr>`;
+  $('sched').innerHTML=hdr+'<tbody>'+
+    line('Revenue',r=>r.rev,null)+
+    line('Normalized EBITDA',r=>r.e,c.exitEV,'')+
+    line('Interest expense',r=>-r.intr,null)+
+    line('Corporate tax',r=>-r.tax,null)+
+    line('Principal repayment',r=>-r.prin,-c.debtLeft)+
+    line('Capex / maintenance',r=>-r.capex,null)+
+    (d.earn>0?line('Earn-out payment',r=>-r.earn,null):'')+
+    line('Net free cash flow to buyer',r=>r.fcf,c.netExit,'tot')+
+    line('Cumulative cash flow (after cash down)',r=>r.cum,c.cum)+
+    dscrRow+'</tbody>';
+  $('schedNote').textContent=`Exit column: EBITDA row shows gross exit valuation (${d.exitX}x Year ${c.N} EBITDA); principal row shows remaining debt repaid at exit; net free cash flow row shows net exit proceeds. Exit-year tax on sale is not modelled. Cumulative starts at −${fmt(d.cash)} cash down. Year 1 revenue equals the reported base; growth starts in Year 2.`;
+
+  // handoff
+  c.handoff=`RETIREMENT APP HANDOFF — ${d.name}${anyStress(d)?'  [stress scenario active]':''}
+1. Purchase Year: ${Math.round(d.year)}
+   Total Acquisition Cost: ${fmt(c.totalCost)}
+2. Total Acquisition Debt: ${fmt(c.debt)}
+   Blended Interest Rate: ${(c.blendRate*100).toFixed(2)}%
+   Blended Amortization: ${c.blendAm.toFixed(1)} years
+3. Normalized Annual Pre-Tax Operating Profit (EBITDA): ${fmt(c.norm)}
+4. Projected Exit Year: ${c.exitYear}
+   Gross Exit Valuation: ${fmt(c.exitEV)}`;
+  $('handoff').textContent=c.handoff;
+  lastResult=c;
+}
+let lastResult=null;
+function anyStress(d){return d.s1||d.s2||d.s3||d.s4;}
+
+// ---------- save / load / compare ----------
+const KEY='da_deals_v1';
+function loadDeals(){try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
+function storeDeals(a){try{localStorage.setItem(KEY,JSON.stringify(a));return true;}catch(e){msg('Could not write to localStorage: '+e.message);return false;}}
+function msg(t){$('saveMsg').textContent=t;}
+function renderCmp(){
+  const deals=loadDeals();
+  if(!deals.length){$('cmp').innerHTML='<tbody><tr><td style="text-align:left;color:#64748b">No saved deals yet.</td></tr></tbody>';return;}
+  let h='<thead><tr><th>Deal</th><th>Price</th><th>Cash down</th><th>EV/EBITDA</th><th>Yr 1 DSCR</th><th>CoC</th><th>Payback</th><th>IRR</th><th>Net exit</th><th></th></tr></thead><tbody>';
+  deals.forEach((s,i)=>{
+    const d=Object.assign({},DEFAULTS,s.inputs),c=compute(d);
+    h+=`<tr><td>${esc(d.name)}${anyStress(d)?' <span class="badge a">stress</span>':''}</td><td>${fmt(d.price)}</td><td>${fmt(d.cash)}</td><td>${fx(c.mult)}</td>
+    <td><span class="badge ${dscrCls(c.dscr1)}">${fx(c.dscr1)}</span></td><td>${pct(c.coc)}</td>
+    <td>${isFinite(c.payback)?c.payback.toFixed(1)+' yrs':'> '+c.N+' yrs'}</td><td>${pct(c.irr)}</td><td>${fmt(c.netExit)}</td>
+    <td><button type="button" data-load="${i}">Load</button> <button type="button" data-del="${i}">Delete</button></td></tr>`;
+  });
+  $('cmp').innerHTML=h+'</tbody>';
+}
+$('save').onclick=()=>{
+  const d=readInputs(),a=loadDeals(),i=a.findIndex(x=>x.inputs&&x.inputs.name===d.name);
+  const rec={savedAt:new Date().toISOString(),inputs:d};
+  if(i>=0)a[i]=rec;else a.push(rec);
+  if(storeDeals(a)){msg(`Saved "${d.name}" (${a.length} deal${a.length>1?'s':''} stored).`);renderCmp();}
+};
+$('cmp').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const a=loadDeals();
+  if(b.dataset.load!==undefined){const s=a[+b.dataset.load];if(s){writeInputs(s.inputs);render();msg(`Loaded "${s.inputs.name}".`);}}
+  if(b.dataset.del!==undefined){const s=a[+b.dataset.del];if(s&&confirm(`Delete saved deal "${s.inputs.name}"?`)){a.splice(+b.dataset.del,1);storeDeals(a);renderCmp();msg('Deleted.');}}
+};
+$('exp').onclick=()=>{
+  const blob=new Blob([JSON.stringify({app:'deal-analyzer',version:1,deals:loadDeals()},null,2)],{type:'application/json'});
+  const u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download='deal-analyzer-deals.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);
+};
+$('imp').onclick=()=>$('impFile').click();
+$('impFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const j=JSON.parse(await f.text());
+    const list=Array.isArray(j)?j:j.deals;
+    if(!Array.isArray(list))throw new Error('no deals array found');
+    const a=loadDeals();let n=0;
+    list.forEach(s=>{
+      const inp=s&&(s.inputs||s);if(!inp||typeof inp!=='object'||typeof inp.price==='undefined')return;
+      const clean=Object.assign({},DEFAULTS,inp);clean.name=String(clean.name||'Imported deal');
+      const rec={savedAt:s.savedAt||new Date().toISOString(),inputs:clean},i=a.findIndex(x=>x.inputs.name===clean.name);
+      if(i>=0)a[i]=rec;else a.push(rec);n++;
+    });
+    if(storeDeals(a)){renderCmp();msg(`Imported ${n} deal${n===1?'':'s'}.`);}
+  }catch(err){msg('Import failed: '+err.message);}
+};
+$('reset').onclick=()=>{writeInputs(DEFAULTS);render();};
+
+// ---------- copy ----------
+$('copy').onclick=async()=>{
+  const t=lastResult.handoff;
+  try{await navigator.clipboard.writeText(t);}
+  catch(e){const r=document.createRange();r.selectNodeContents($('handoff'));const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand('copy');}
+  $('copyMsg').textContent='Copied';setTimeout(()=>$('copyMsg').textContent='',2000);
+};
+
+// ---------- init ----------
+[...NUM,...BOOL,'name','tax'].forEach(k=>{$(k).addEventListener('input',render);$(k).addEventListener('change',render);});
+writeInputs(DEFAULTS);render();renderCmp();
+</script>
+</body>
+</html>
