@@ -1716,14 +1716,14 @@ const WS_NUMTOK = t => WS_NUM.test(t);
 const WS_ACTIVITY = new RegExp("\\(executed at|\\b(SELLTOOPEN|BUYTOOPEN|SELLTOCLOSE|BUYTOCLOSE|TRFIN|TRFOUT|TRFINTRFOUT|LOAN|RECALL)\\b|(\\d{4}-\\d{2}-\\d{2}|[A-Z][a-z]{2}\\s+\\d{1,2},\\s*\\d{4})\\s+.*\\b(BUY|SELL|DIV|INT|FPLINT|SPEND|CONT|NRT|WD)\\b");
 // Holdings sub-section headings: "Canadian Equities and Alternatives", "US Options", "Fixed Income", "Mutual Funds (CAD)", "Preferred Shares", "GICs" ...
 // The whole line must be category words (optionally led by a currency word), so a wrapped security name can never be mistaken for a heading.
-const WS_CAT = "(?:equities|equity|alternatives?|options|holdings|assets|fixed income|bonds?|debentures?|gics?|guaranteed investment certificates?|mutual funds?|money market(?: funds?)?|preferred (?:shares?|stocks?)|preferreds?|etfs?|exchange[- ]traded (?:funds?|products?)|structured (?:products?|notes?)|income trusts?|cash equivalents?|segregated funds?|private (?:investments?|funds?|equity)|alternative investments?)";
+const WS_CAT = "(?:equities|equity|alternatives?|options|holdings|assets|fixed income|bonds?|debentures?|gics?|guaranteed investment certificates?|mutual funds?|money market(?: funds?)?|preferred (?:shares?|stocks?)|preferreds?|etfs?|exchange[- ]traded (?:funds?|products?)|structured (?:products?|notes?)|income trusts?|cash equivalents?|segregated funds?|private (?:investments?|funds?|equity|credit|markets?|debt|real estate)(?: funds?)?|private credit|real estate(?: funds?| investments?)?|infrastructure|alternative investments?)";
 const WS_SUBHEAD = new RegExp("^(?:(canadian|cdn|c\\$|cad|u\\.?s\\.?\\s+dollar|u\\.?s\\.?|usd|us dollar)\\s+)?" + WS_CAT + "(?:\\s*(?:,|and|&|/)\\s*" + WS_CAT + ")*(?:\\s*\\((?:continued|cont\\.?|cad|usd|cdn|us|canadian|u\\.?s\\.?)[^)]*\\))?\\s*:?\\s*$", "i");
 function wsSubhead(ln) {         // -> { cur: "CAD" | "USD" | null, opt } or null
   const t = String(ln).trim();
   if (!t || t.length > 90 || /\d/.test(t.replace(/\(.*?\)/g, ""))) return null;
   const m = t.match(WS_SUBHEAD); if (!m) return null;
   const c = (m[1] || (t.match(/\((cad|usd|cdn|us|canadian|u\.?s\.?)/i) || [])[1] || "").toLowerCase();
-  return { cur: !c ? null : /^(u|us|usd)/.test(c) ? "USD" : "CAD", opt: /options/i.test(t) };
+  return { cur: !c ? null : /^(u|us|usd)/.test(c) ? "USD" : "CAD", opt: /options/i.test(t), label: t, alt: /private|real estate|credit|infrastructure|debt/i.test(t) || (/alternative/i.test(t) && !/equit/i.test(t)) };
 }
 function wsStripFootnotes(lines, skip, dropped, keepIdx) {
   const out = []; let foot = false, actCont = false;
@@ -1743,16 +1743,20 @@ function wsStripFootnotes(lines, skip, dropped, keepIdx) {
   }
   return out;
 }
-function wsParseAssets(lines, secCur, warnings, skip) {
+const wsKey = x => String(x || "").toLowerCase().replace(/[^a-z]/g, "").replace(/^(canadian|cdn|usd|us)/, "");   // "US Fixed Income" and "Fixed Income" are the same summary category
+// A line is a sub-section heading only if the Portfolio Summary lists that category or it is a standard heading: a wrapped fund name such as "PRIVATE CREDIT FUND" is never one.
+const WS_CANON = /^(?:(?:canadian|cdn|c\$|cad|u\.?s\.?|usd)\s+)?(?:equities|options|alternatives|equities and alternatives|fixed income|mutual funds?|preferred shares?|gics?|bonds?|etfs?)(?:\s*\(.*\))?\s*:?\s*$/i;
+function wsParseAssets(lines, secCur, warnings, skip, known) {
   const dropped = [], meta = {}, keepIdx = [], rawLines = lines.slice(), rowOf = new Map();   // dropped: lines removed before matching; meta: why a kept line was not offered to the matcher; rowOf: line -> holding it became part of
   lines = wsStripFootnotes(lines, skip, dropped, keepIdx);
-  const toks = [], used = new Set(); let cur = secCur, isOpt = false;
+  const toks = [], used = new Set(); let cur = secCur, isOpt = false, sub = "", isAlt = false;
   lines.forEach((ln, li) => {
-    const sh = wsSubhead(ln);       // every holdings sub-section (equities, fixed income, mutual funds, preferreds, options, alternatives, GICs ...) keeps the scan going
+    let sh = wsSubhead(ln);       // every holdings sub-section (equities, fixed income, mutual funds, preferreds, options, alternatives, GICs ...) keeps the scan going
+    if (sh && known && known.size && !known.has(wsKey(ln)) && !WS_CANON.test(ln.trim())) sh = null;      // looks like a heading but is a wrapped description
     if (/^portfolio assets\b/i.test(ln.trim()) || (!/\d/.test(ln) && /\b(quantity|market price|market value|book (cost|value)|segregated|description)\b/i.test(ln))) { meta[li] = "heading"; return; }   // table title / column headers
-    if (sh) { if (sh.cur) cur = sh.cur; isOpt = sh.opt; meta[li] = "heading"; return; }
-    if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "CAD"; isOpt = /options/i.test(ln); meta[li] = "heading"; return; }
-    if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "USD"; isOpt = /options/i.test(ln); meta[li] = "heading"; return; }
+    if (sh) { if (sh.cur) cur = sh.cur; isOpt = sh.opt; sub = sh.label; isAlt = sh.alt; meta[li] = "heading"; return; }
+    if (/^(canadian|c\$|cad)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "CAD"; isOpt = /options/i.test(ln); sub = ln.trim(); isAlt = false; meta[li] = "heading"; return; }
+    if (/^(u\.?s\.?|usd|us dollar)\b.*\b(equities|alternatives|options|holdings|assets)\b/i.test(ln)) { cur = "USD"; isOpt = /options/i.test(ln); sub = ln.trim(); isAlt = false; meta[li] = "heading"; return; }
     if (/\b(loan|recall)\b/i.test(ln) && !/quantity on loan/i.test(ln)) { meta[li] = "stock-lending row"; return; }      // stock-lending rows: never holdings
     if (/^total\b/i.test(ln.trim())) { meta[li] = "subtotal"; return; }
     let k = 0, ci = 0;
@@ -1760,7 +1764,7 @@ function wsParseAssets(lines, secCur, warnings, skip) {
       const words = col.split(/\s+/).filter(w => w && w !== "$" && w !== "C$" && w !== "US$");
       words.forEach(t => {
         if (/^(CAD|USD)$/.test(t)) { toks.push({ cc: t, li, cur }); return; }
-        toks.push({ t, li, ci, first: k === 0, solo: words.length === 1, cur, opt: isOpt }); k++;
+        toks.push({ t, li, ci, first: k === 0, solo: words.length === 1, cur, opt: isOpt, sub, alt: isAlt }); k++;
       });
       ci++;
     }
@@ -1803,12 +1807,20 @@ function wsParseAssets(lines, secCur, warnings, skip) {
     if (nums.length < 5) {                                 // holding rows carry 5 or 6 numbers; fewer is not a holding
       if (nums.length === 1 && i > seg && toks[i - 1].li === nums[0].li && j < toks.length && toks[j].li === nums[0].li && !toks[j].cc) { i = j; continue; }   // a number inside a description ("JAN 2027 PUT"): part of the name, not a record break
       nums.forEach(n => used.add(n.li)); segToks.forEach(x => used.add(x.li)); i = j; seg = j;     // always restart the next record after this run, so a stray "A row (100)" fragment can't become its ticker
+      const tkA = tk && tk.solo ? tk : null, nmA = segToks.filter(x => x !== tkA).map(x => x.t).join(" ");      // a private fund's ticker must be its own column; a word of its name is not one
+      if (nums[0].alt && nums.length <= 2 && (tkA || nmA.length > 2) && nums.every(n => /\.\d{2}$/.test(n.t))) {   // private credit / real estate / alternative funds often print just market value (+ book cost)
+        const ticker = tkA ? tkA.t : wsCodeFromName(nmA), mvA = parseNum(nums[0].t), bkA = nums.length > 1 ? parseNum(nums[1].t) : null;
+        rows.push({ ticker, name: nmA, qty: null, seg: null, loan: 0, price: null, mv: mvA, book: bkA, opt: false, sub: nums[0].sub, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") });
+        warnings.push(`${ticker}: only ${nums.length === 1 ? "a market value" : "market value and book cost"} printed (${nums.map(n => n.t).join(", ")}) in "${nums[0].sub}": read as a holding with no quantity or price.`);
+        stitch(nums[nums.length - 1].li);
+        continue;
+      }
       if (nums.length < 2) continue;                       // a lone number (e.g. "(500)") is just text: no warning
       const vs = nums.map(n => wsQty(n.t)), g = wsGuessQPM(vs);     // offered in the review as a one-click "Quick add"
       if (nums.length >= 3 && g.exact) {       // GIC / money-market / private-fund rows often print only quantity, price and value (plus maybe a book cost): qty x price = value makes it a holding
         const nm = segToks.filter(x => x !== tk).map(x => x.t).join(" "), ticker = tk ? tk.t : wsCodeFromName(nm);
         const rest = vs.filter((_, k) => k !== g.ia && k !== g.ib && k !== g.ic), book = nums.length === 4 && rest.length === 1 && rest[0] !== null ? rest[0] : null;
-        const r = { ticker, name: nm, qty: g.qty, seg: g.qty, loan: 0, price: g.price, mv: g.mv, book, opt: !!nums[0].opt, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") };
+        const r = { ticker, name: nm, qty: g.qty, seg: g.qty, loan: 0, price: g.price, mv: g.mv, book, opt: !!nums[0].opt, sub: nums[0].sub, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") };
         rows.push(r); nums.forEach(n => rowOf.set(n.li, r)); segToks.forEach(x => { if (!rowOf.has(x.li)) rowOf.set(x.li, r); });
         warnings.push(`${ticker || nm}: only ${nums.length} numeric columns on the statement (quantity × price = value matched): read as a holding${book === null ? " with no book cost" : ""}.`);
         stitch(nums[nums.length - 1].li);
@@ -1833,7 +1845,7 @@ function wsParseAssets(lines, secCur, warnings, skip) {
     }
     const name0 = segToks.filter(x => x !== tk).map(x => x.t).join(" "), ticker = noTk ? wsCodeFromName(name0) : tkTxt, name = name0;
     if (noTk) warnings.push(`No ticker column on line ${nums[0].li + 1} of the assets table: kept as "${ticker}" (${name.slice(0, 50) || "no description"}). Check the ticker and currency.`);
-    const r = { ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], opt: !!nums[0].opt, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") };
+    const r = { ticker, name, qty: v[0], seg: v[1], loan: v[2], price: v[3], mv: v[4], book: v[5], opt: !!nums[0].opt, sub: nums[0].sub, cur: cc ? cc.cc : (nums[0].cur || secCur || "CAD") };
     rows.push(r); vals.forEach(n => { used.add(n.li); rowOf.set(n.li, r); }); segToks.forEach(x => { used.add(x.li); if (!rowOf.has(x.li)) rowOf.set(x.li, r); });
     i = j; seg = j;
     stitch(nums[nums.length - 1].li);
@@ -1866,7 +1878,7 @@ function wsParseAssets(lines, secCur, warnings, skip) {
   rows.skipped = skipped; rows.unmatched = unmatched;
   return rows;
 }
-const wsCodeFromName = nm => { const t = String(nm).trim(), k = t.match(/\b(GIC|BOND|DEBENTURE|NOTE|FUND|ETF)\b/i); return ((k ? k[1] : t.split(/\s+/)[0]) || "HOLDING").toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 12) || "HOLDING"; };
+const wsCodeFromName = nm => { const t = String(nm).trim(), k = t.match(/\b(GIC|BOND|DEBENTURE)\b/i); return ((k ? k[1] : t.split(/\s+/)[0]) || "HOLDING").toUpperCase().replace(/[^A-Z0-9.\-]/g, "").slice(0, 12) || "HOLDING"; };
 function wsGuessQPM(v) {        // best (quantity, price, market value) among a short row's numbers: the triple where qty x price = value
   const ok = x => x !== null && x !== undefined, n = v.length;
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) for (let c = 0; c < n; c++) {
@@ -1922,13 +1934,18 @@ function parseWealthsimpleStatement(rawLines, fileName) {
     cdn: amountAfter(sumAll, /^canadian equities/i), us: amountAfter(sumAll, /^(u\.?s\.?)\s+equities/i), opt: amountAfter(sumAll, /^(u\.?s\.?\s+)?options\b/i) };
   // Cash: the CAD and USD sub-accounts are read separately. A balance row is read under the currency named on its own line, a "CAD  USD" column header, or the nearest
   // currency sub-heading above it; credit balances count as positive, debit / margin balances (printed as amounts owed) as negative.
+  // every other investment category in the Portfolio Summary (Private Credit & Real Estate, Fixed Income, Mutual Funds ...): each is reconciled against the holdings parsed under the same sub-heading
+  stated.other = sumAll.map(l => { const label = l.split(/\s{3,}/)[0].trim(), m = dollarsIn(l); return m.length && wsSubhead(label) && !/^(?:(?:canadian|cdn|u\.?s\.?|usd)\s+)?(?:equities|equity|options)\b/i.test(label)
+    ? { label, amt: m.length > 1 && mvCol >= 0 && mvCol < m.length ? m[mvCol] : m[m.length > 1 ? m.length - 1 : 0] } : null; }).filter(Boolean);
   let cashCad = null, cashUsd = null, lastCur = null, colOrder = null, cashCombined = null;
   // Only the explicit Portfolio Cash section feeds cash (never the whole statement), and only a row that STARTS with a balance label counts. A line that looks like a
   // holdings row (a ticker column, 4+ numbers) or a subtotal is rejected, and every line that was read or rejected is recorded in cashSrc for the review panel.
-  const CASH_ROW = /^\s*(?:(?:cad|usd|canadian|u\.?s\.?)\s+)?(?:(?:closing|ending)\s+(?:cash\s+)?balances?|cash\s+balances?|credit\s+balances?|debit\s+balances?|margin\s+(?:balance|loan)|total\s+cash(?:\s+balance)?)\b/i, CASH_OLD = /opening|beginning|starting|previous|prior/i;
+  const CASH_ROW = /^\s*(?:(?:cad|usd|canadian|u\.?s\.?)\s+)?(?:(?:closing|ending)\s+(?:cash\s+)?balances?|cash\s+balances?|cash|total\s+cash(?:\s+balance)?)(?=\s{2,}|\s*[:$(\-\d]|\s*$)/i, CASH_OLD = /opening|beginning|starting|previous|prior/i;
   const curOfLine = l => /\b(usd|us\$|u\.?s\.?\s*(dollar|funds|\$))/i.test(l) ? "USD" : /\b(cad|cdn|c\$|canadian\s+(dollar|funds))/i.test(l) ? "CAD" : null;
   const cashSrc = [], cashSkip = [];
-  const setCash = (cc, v, add, line, how) => { if (cc === "USD") cashUsd = add ? (cashUsd || 0) + v : v; else cashCad = add ? (cashCad || 0) + v : v; cashSrc.push({ cur: cc === "USD" ? "USD" : "CAD", amt: v, line, how }); };
+  const setCash = (cc, v, add, line, how) => {      // the first closing balance per currency wins; a second, different figure is reported, never added or substituted
+    const u = cc === "USD"; if ((u ? cashUsd : cashCad) !== null) { if ((u ? cashUsd : cashCad) !== v) cashSkip.push({ line, why: `a second ${u ? "USD" : "CAD"} cash figure (${v}); the first one is kept` }); return; }
+    if (u) cashUsd = v; else cashCad = v; cashSrc.push({ cur: u ? "USD" : "CAD", amt: v, line, how }); };
   const holdingish = l => { const cols = l.split(/\s{3,}/); const c0 = cols[0].trim(); return (WS_TICKER.test(c0) && !WS_STOP.has(c0) && !CASH_ROW.test(c0)) || l.split(/\s+/).filter(t => WS_NUM.test(t)).length >= 4; };
   // Only the Cash / Balances section feeds cash. With no such heading, only explicit balance-label rows of the summary section can (CASH_ROW below); the assets table and the rest of the statement never do.
   const cashLines = sec.cash.length ? sec.cash : sec.summary.filter(l => CASH_ROW.test(l));
@@ -1947,7 +1964,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
     }
     if (holdingish(l)) { cashSkip.push({ line: l, why: "looks like a holdings row (ticker column or 4+ numbers), not a cash balance" }); continue; }
     if (/combined|total|\$\s*cad\)?\s*$/i.test(l) && !/\b(USD)\b/.test(l.replace(/\$\s*CAD/gi, ""))) { if (amts.length) { cashCombined = amts[amts.length - 1]; cashSkip.push({ line: l, why: "combined / total cash: used only as the statement cash figure" }); } continue; }
-    const owed = /debit balance|margin (balance|loan)/i.test(l), add = /credit balance|debit balance|margin (balance|loan)/i.test(l), sg = v => (owed && v > 0 ? -v : v);
+    const add = false, sg = v => v;      // only the closing cash balance itself: margin / buying-power / loan figures are never cash
     const pairs = [...l.matchAll(/\b(CAD|USD)\b\s*\$?\s*(\(?-?\$?\s*-?[\d,]+\.\d{2}\)?)/g)].map(m => [m[1], parseNum(m[2].replace(/\s/g, ""))])
       .concat([...l.matchAll(/(\(?-?\$?-?[\d,]+\.\d{2}\)?)\s*(CAD|USD)\b/g)].map(m => [m[2], parseNum(m[1])]));
     if (pairs.length) pairs.forEach(([cc, v]) => { if (v !== null) setCash(cc, sg(v), add, l, "currency printed next to the amount"); });
@@ -1976,10 +1993,18 @@ function parseWealthsimpleStatement(rawLines, fileName) {
     cashUsd = +((stated.cash - cashCad) / fx).toFixed(2);
     warnings.push(`No USD cash balance could be read, but the Portfolio Summary cash (${fmtMoneyPlain(stated.cash)}) differs from the CAD balance (${fmtMoneyPlain(cashCad)}): USD cash set to ${fmtMoneyPlain(cashUsd)} (the difference at $1 USD = $${fx} CAD). Check it against the USD cash section.`);
   }
+  if (fx && stated.cash !== null && (cashCad !== null || cashUsd !== null)) {      // the Portfolio Summary Cash row is the statement's own combined cash: lines that disagree with it are not trusted
+    const parsedCash = (cashCad || 0) + (cashUsd || 0) * fx;
+    if (Math.abs(parsedCash - stated.cash) > Math.max(5, 0.005 * Math.abs(stated.cash))) {
+      warnings.push(`Cash lines read from the statement (CAD ${fmtMoneyPlain(cashCad || 0)} + USD ${fmtMoneyPlain(cashUsd || 0)} × ${fx} = ${fmtMoneyPlain(parsedCash)}) do not match the Portfolio Summary cash ${fmtMoneyPlain(stated.cash)}: cash set to the summary figure (CAD). See the cash debug lines.`);
+      cashCad = stated.cash; cashUsd = 0;
+    }
+  }
   if (!fx) warnings.push("No month-end FX rate ('$1 USD = $x CAD') found on this statement: using the default USD to CAD rate. Check it.");
   // ---- holdings (stock-lending section excluded by construction)
   const hdrSkip = t => (number && t.includes(number)) || (owner && t.toUpperCase() === owner.toUpperCase()) || /^(account\s*(number|no|type)|statement (period|date)|\d{4}-\d{2}-\d{2}\s+to\s+\d{4}-\d{2}-\d{2})/i.test(t);
-  const rows = wsParseAssets(sec.assets, "CAD", warnings, hdrSkip);
+  const known = new Set(sumAll.map(l => l.split(/\s{3,}/)[0].trim()).filter(l => wsSubhead(l)).map(wsKey));
+  const rows = wsParseAssets(sec.assets, "CAD", warnings, hdrSkip, known);
   if (!rows.length) warnings.push("No holdings could be read from the Portfolio Assets section: add rows manually or switch to summary totals.");
   if (cashCad === null && cashUsd === null) { if (stated.cash !== null) { cashCad = stated.cash; cashSrc.push({ cur: "CAD", amt: stated.cash, line: "Portfolio Summary: Cash", how: "no cash balance could be verified: summary cash used" }); } else warnings.push("No cash balance found: cash set to 0."); }
   const lowType = type || "NONREG";
@@ -1987,7 +2012,7 @@ function parseWealthsimpleStatement(rawLines, fileName) {
   if (type === "FHSA") warnings.push("FHSA has no input of its own in this model: it is imported with the TFSA balance (tax-free on a qualifying home purchase). Change the type if that is wrong.");
   const st = { file: fileName, name: (owner ? owner + " " : "") + (nameLine ? nameLine.replace(/\s+/g, " ").trim() : lowType === "CPORT" ? "Corporate investing account" : `${lowType} account`), number, type: lowType, guessed: !type,
     period: mP ? [mP[1], mP[2]] : null, date: mP ? mP[2] : null, fx: fx || null, fxFound: !!fx, cashCad: cashCad || 0, cashUsd: cashUsd || 0,
-    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], unmatched: rows.unmatched || [], assetLines: rows.assetLines || [], cashSrc, cashSkip, footDropped, dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, opt: r.opt, mv: r.mv, book: r.book })), warnings };
+    corp: lowType === "CPORT" ? guessCorp(`${owner} ${fileName} ${nameLine || ""}`) : "", stated, skipped: rows.skipped || [], unmatched: rows.unmatched || [], assetLines: rows.assetLines || [], cashSrc, cashSkip, footDropped, dismissed: {}, mode: "items", summaryTotal: stated.total, rows: rows.map(r => ({ ticker: r.ticker, name: r.name, qty: r.qty, price: r.price, cur: r.cur, opt: r.opt, sub: r.sub || "", mv: r.mv, book: r.book })), rawSummary: sumLines.slice(0, 80), rawCash: sec.cash.slice(0, 80), warnings };
   return st;
 }
 const fmtMoneyPlain = v => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3423,19 +3448,22 @@ const ST_TYPES = [["TFSA", "TFSA"], ["RRSP", "RRSP"], ["FHSA", "FHSA"], ["NONREG
 const stIn = (n, f, v, cls = "", extra = "") => `<input data-st="${esc(n)}" data-f="${f}" value="${esc(v ?? "")}" class="border rounded px-1 py-0.5 text-xs bg-white ${cls}" ${extra}>`;
 function stmtChecks(st, fx) {      // statement summary figures vs what was parsed, recomputed on every render (so adding a skipped row re-checks automatically)
   const t = stmtTotals(st, fx), S = st.stated, out = [];
-  const sumCur = c => st.rows.filter(r => r.cur === c).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), cnt = c => st.rows.filter(r => r.cur === c).length;
+  const nk = wsKey, others = (S.other || []).map(o => Object.assign({ key: nk(o.label) }, o));
+  const isOther = r => others.some(o => o.key === nk(r.sub));      // rows under their own Portfolio Summary category are checked there, not against the Canadian / US lines
+  const sumCur = c => st.rows.filter(r => r.cur === c && !isOther(r)).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), cnt = c => st.rows.filter(r => r.cur === c && !isOther(r)).length;
   const chk = (key, label, stated, parsed, parsedTxt) => {
     if (stated === null || stated === undefined) return;
     const d = +(parsed - stated).toFixed(2); if (Math.abs(d) <= 1 || st.dismissed[key] === String(d)) return;
     out.push({ key, diff: String(d), msg: `${label}: the statement's Portfolio Summary says ${fmt$(stated)}; ${parsedTxt} ${fmt$(parsed)} (${d < 0 ? "parsed is " + fmt$(-d) + " lower: a row may be missing or skipped" : "parsed is " + fmt$(d) + " higher"}).` });
   };
   chk("cdn", "Canadian Equities and Alternatives (summary subtotal, CAD)", S.cdn, sumCur("CAD"), `the ${cnt("CAD")} parsed CAD holdings add up to`);
-  const optRows = st.rows.filter(r => r.opt), eqUsd = st.rows.filter(r => r.cur === "USD" && !r.opt).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0);
+  const optRows = st.rows.filter(r => r.opt), eqUsd = st.rows.filter(r => r.cur === "USD" && !r.opt && !isOther(r)).reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0);
   if (S.opt !== null && S.opt !== undefined && !optRows.length) chk("us", "US Equities and Alternatives + US Options (summary subtotals, in CAD)", S.us === null ? S.opt : S.us + S.opt, sumCur("USD"), `the ${cnt("USD")} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
   else {
     chk("us", "US Equities and Alternatives (summary subtotal, in CAD)", S.us, eqUsd, `the ${cnt("USD") - optRows.length} parsed USD holdings (converted at ${st.fx || fx}) add up to`);
     if (optRows.length) chk("opt", "US Options (summary subtotal, in CAD)", S.opt, optRows.reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), `the ${optRows.length} parsed option position(s) add up to`);
   }
+  for (const o of others) { const rr = st.rows.filter(r => nk(r.sub) === o.key); chk("other:" + o.key, `${o.label} (summary subtotal, in CAD)`, o.amt, rr.reduce((x, r) => x + num(r.mv) * stmtRate(st, r.cur, fx), 0), `the ${rr.length} parsed holding(s) under "${o.label}" add up to`); }
   chk("cash", "Cash (summary / combined closing cash balance, CAD)", S.cash, t.cash, `parsed CAD ${fmt$(num(st.cashCad))} + USD ${fmt$(num(st.cashUsd))} × ${st.fx || fx} come to`);
   if (st.mode !== "summary") chk("total", "Total Portfolio Market Value (summary total, CAD)", S.total, t.total, "parsed cash + holdings add up to");
   return out;
@@ -3510,6 +3538,7 @@ function stmtDebugHtml(st, n) {      // collapsed diagnostic inside the "Stateme
       <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-64 overflow-auto">${um.map(u => `<li><span class="text-slate-400">[${esc(u.why)}]</span> ${dbgLine(u.line)}</li>`).join("") || `<li class="text-slate-500">None: every line of the holdings section was used.</li>`}</ul></div>
     <div><div class="flex items-center gap-2 flex-wrap"><span class="font-semibold text-slate-600">Portfolio Assets lines (as extracted) (${al.length}): ${al.filter(a => a.status === "PARSED").length} parsed, ${al.filter(a => a.status === "SKIPPED" || a.status === "UNMATCHED").length} skipped / unmatched</span><button type="button" class="btn !px-2 !py-0.5" data-act="copyassets" data-st="${esc(n)}">Copy asset debug lines</button></div>
       <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-72 overflow-auto">${al.map(a => `<li><b class="${a.status === "PARSED" ? "text-emerald-700" : a.status === "HEADING" ? "text-slate-400" : "text-red-700"}">${a.status === "PARSED" ? "PARSED" : a.status === "HEADING" ? "HEADING" : "SKIPPED / UNMATCHED"}</b> <span class="text-slate-400">[${esc(a.why)}]</span> ${dbgLine(a.line)}</li>`).join("") || `<li class="text-slate-500">No asset lines were extracted.</li>`}</ul></div>
+    ${[["Portfolio Summary lines", st.rawSummary], ["Portfolio Cash lines", st.rawCash]].map(([t, L]) => `<details><summary class="cursor-pointer text-slate-600">${t} (${(L || []).length})</summary><pre class="font-mono text-[11px] whitespace-pre-wrap max-h-48 overflow-auto">${esc((L || []).map(x => String(x).replace(/\s{3,}/g, "  |  ")).join("\n"))}</pre></details>`).join("")}
     <div><div class="font-semibold text-slate-600">Footnotes, page numbers and repeated headers removed before parsing (${fd.length})</div>
       <ul class="mt-1 space-y-0.5 font-mono text-[11px] max-h-40 overflow-auto">${fd.map(u => `<li><span class="text-slate-400">[${esc(u.why)}]</span> ${dbgLine(u.line)}</li>`).join("") || `<li class="text-slate-500">None.</li>`}</ul></div></details>`;
 }
@@ -3518,7 +3547,8 @@ function stmtAssetText(st) {
 }
 function stmtDebugText(st) {
   return ["Unmatched / skipped PDF lines:"].concat((st.unmatched || []).map(u => `[${u.why}] ${u.line}`), ["", "Cash lines:"], (st.cashSrc || []).map(c => `${c.cur} ${c.amt} (${c.how}) <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`),
-    (st.cashSkip || []).map(c => `not counted [${c.why}] <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`), ["", "Removed footnotes / page furniture:"], (st.footDropped || []).map(u => `[${u.why}] ${u.line}`)).join("\n");
+    (st.cashSkip || []).map(c => `not counted [${c.why}] <- ${String(c.line).replace(/\s{3,}/g, "  |  ")}`), ["", "Removed footnotes / page furniture:"], (st.footDropped || []).map(u => `[${u.why}] ${u.line}`),
+    ["", "Portfolio Summary lines:"], (st.rawSummary || []).map(x => String(x).replace(/\s{3,}/g, "  |  ")), ["", "Portfolio Cash lines:"], (st.rawCash || []).map(x => String(x).replace(/\s{3,}/g, "  |  "))).join("\n");
 }
 function stmtAct(i) {       // i = { act, st, r } read from the button
   const src = imp.sources.find(s => s.name === i.st); if (!src || !src.stmt) return;
