@@ -372,6 +372,12 @@
             </div>
             <p class="text-xs text-slate-500">Use for surplus earnings moved from a connected operating CCPC into this holding company that are <b>not</b> already in this plan's corporate revenue or balance. It is received tax-free (s.112 deduction) and adds to the corporate investable balance, but it is <b>excluded from AAII</b> (CRA Schedule 7) so it does not grind the SBD. The money's later investment return is still passive income as usual. Associated CCPCs <b>share one $500,000 SBD limit</b> and one group AAII grind ($50,000 start, nil at $150,000): enter the group's combined AAII above. Refundable Part IV tax (if the paying corporation gets a dividend refund) and the payer's own cash are not modelled; do not also enter the same money in corporate revenue.</p>
           </div>
+          <div class="rounded-lg border border-slate-200 p-2 space-y-1" id="peBox">
+            <div class="font-semibold text-xs text-slate-800">One-Year Passive Income Events</div>
+            <p class="text-xs text-slate-500">A single-year spike (gain harvest, special dividend, one-off payout), nominal dollars of that year. It enters AAII only in its own year; the SBD grind applies the FOLLOWING year, then the limit returns to baseline.</p>
+            <div class="overflow-x-auto"><table class="mini w-full" id="peTable"></table></div>
+            <button id="peAdd" type="button" class="btn text-xs">+ Add 1-Year Passive Income</button>
+          </div>
           <div id="aaiiBox" class="rounded-lg border border-slate-200 p-2 text-xs text-slate-700 space-y-1">
             <div class="font-semibold">Adjusted Aggregate Investment Income (AAII) breakdown</div>
             <div id="aaiiTbl" class="num"></div>
@@ -707,6 +713,7 @@ const DEFAULTS = {
   Split: "Yes", SplitPct: 0.50, Spouse_Inc: 25000,
   Pri_CDA: 1, Pri_Div: 2, Pri_NR: 3, Pri_RRSP: 4, Pri_TFSA: 5,
   MC: null,      // Monte Carlo settings (see MC_DEFAULTS / mcClean); null = defaults, so older saved files load cleanly
+  PassEvents: [],   // one-year corporate passive-income events: [{label, year, type: "cg"|"int"|"div", amt (nominal $ of that year)}]; each hits ONLY its own calendar year
   OneTime: [],   // one-time lump-sum expenses: [{on, by: "year"|"age", when, label, amt (nominal $ of that year), src: nr|tf|div|cda}]
 };
 const STRATEGIES = ["Standard", "RRSP Meltdown", "Custom", "Bracket-Fill (OAS Cap)"];
@@ -835,6 +842,7 @@ function runProjection(inp, S, noCompare, ov) {
   const totMo = props.concat(cprops).reduce((s, p) => s + p.mo, 0);
   props.concat(cprops).forEach(p => { p.share = totMo > 0 ? p.mo / totMo : 0; });   // principal paid / yr is split by opening debt
   const acbOn = hasCorpAcb(I);
+  const peList = (Array.isArray(I.PassEvents) ? I.PassEvents : []).map(x => x && ({ year: Math.round(+x.year), type: x.type === "cg" || x.type === "div" ? x.type : "int", amt: +x.amt })).filter(x => x && Number.isFinite(x.year) && Number.isFinite(x.amt) && x.amt > 0);
   const otList = (Array.isArray(I.OneTime) ? I.OneTime : []).filter(x => x && x.on !== false && num(x.amt) > 0);
   const otDivRate = I.Corp_Elig * TAX.Windup_E + (1 - I.Corp_Elig) * TAX.Windup_N;   // top BC + federal tax on the dividend that funds a corporate-funded expense
   const wlOn = I.WL_On > 0 && (I.WL_CSV > 0 || I.WL_DB > 0), wlCons = I.WL_Scale === "Conservative";
@@ -922,7 +930,10 @@ function runProjection(inp, S, noCompare, ov) {
     const shO = shT > 0 ? I.Corp_PSOrd / shT : 1, shD = shT > 0 ? I.Corp_PSDiv / shT : 0, shG = shT > 0 ? I.Corp_PSCG / shT : 0;
     const slOrd = Math.max(0, slAmt * shO - (I.Corp_PassNoProp > 0 ? Math.max(0, crent - cShield) : 0));   // rent already taxed from the property cards is not counted twice
     const pOn = I.Corp_PassOn > 0 || I.Corp_PassAmt > 0 ? 1 : 0;   // an entered passive amount switches the explicit passive tax model on (the Corporate return then reads as pre-tax)
-    const pInc = pOn * b.co * I.Corp_PInt + slOrd, pCg = pOn * b.co * I.Corp_PCG + slAmt * shG + (I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0), pDv = pOn * b.co * I.Corp_PDiv + slAmt * shD;
+    // One-year passive events: only the matching calendar year; they join the same ordinary / gain / dividend buckets, so AAII, NERDTOH / ERDTOH, CDA and next year's SBD grind follow
+    let evOrd = 0, evCg = 0, evDiv = 0;
+    for (const x of peList) if (x.year === year) { if (x.type === "cg") evCg += x.amt; else if (x.type === "div") evDiv += x.amt; else evOrd += x.amt; }
+    const pInc = pOn * b.co * I.Corp_PInt + slOrd + evOrd, pCg = pOn * b.co * I.Corp_PCG + slAmt * shG + (I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0) + evCg, pDv = pOn * b.co * I.Corp_PDiv + slAmt * shD + evDiv;
     const pTax = pInc * TAX.Corp_Pass + pCg * TAX.CG_Incl * TAX.Corp_Pass + pDv * TAX.PartIV;
     const pRdN = pInc * TAX.RDTOH_Add + pCg * TAX.CG_Incl * TAX.RDTOH_Add, pRdE = pDv * TAX.PartIV, pCda = pCg * (1 - TAX.CG_Incl);
     const cPassInc = pInc + (crent - cShield) + TAX.CG_Incl * pCg + pDv + cGtax / TAX.Corp_Pass;   // passive income earned inside the corporation: interest/foreign/rent + taxable gains (portfolio and property sales) + Cdn dividends
@@ -1093,11 +1104,11 @@ function runProjection(inp, S, noCompare, ov) {
       effP: persBase > 0 ? R.tax / persBase : 0, effT: totBase > 0 ? (R.tax + corpTaxAll - refund) / totBase : 0,
       corpTax: corpTaxAll, corpPassTax: crent * TAX.Corp_Pass + cGtax + pTax,       // tax paid inside the corporation on rental income and property gains (gross of RDTOH refunds)
       gross: G + Fcash + R.W, ote: otTot, helocInt: pInt + cInt, surplus, short, liq, re, reC, cw: e.cw, wlCsv: e.wc, wlDb: e.wd, wlPrem, wlAcb: e.wa, wlLoan: e.wl, term, wlCda: wlOn ? Math.max(0, e.wd - e.wl - e.wa) : 0, corpRet: Math.max(0, e.co + e.cw + reC), nw, et, etC: etCo, etP: et - etCo, estate: nw - et + (e.wd - e.wc), depleted: short > 1,
-      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
+      cRev, cOver, sal, payCpp, aTI, sbdLim, aTax, aaiiPrev: b.aaii, aaii, evTot: evOrd + evCg + evDiv, aaiiRent: crent - cShield, aaiiOther: slOrd + slAmt * (shG * TAX.CG_Incl + shD), aaiiPort: pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), aaiiGain: aaii - (crent - cShield) - (slOrd + slAmt * (shG * TAX.CG_Incl + shD)) - pOn * b.co * (I.Corp_PInt + I.Corp_PDiv + TAX.CG_Incl * I.Corp_PCG), pInc, pCg, pDv, pTax, sd, sdE, sdN, tosi, tosiWhy: sd > 0 ? tsx.reason : "", refund,
       grip: e.grip, rdN: e.rd, rdE: e.rde, rrspNew, rrspRoom: e.rroom, rrspAvail: b.rroom, actNet, futAmt, connDiv,
       pm: { co: b.co, pOn, pIntR: I.Corp_PInt, pDivR: I.Corp_PDiv, pCgR: I.Corp_PCG, portOrd: pOn * b.co * I.Corp_PInt, portDiv: pOn * b.co * I.Corp_PDiv, portCg: pOn * b.co * I.Corp_PCG,
         crent, cShield, rentNet: crent - cShield, slAmt, slOn, shO, shD, shG, slOrdGross: slAmt * shO, slOrd, slDiv: slAmt * shD, slCg: slAmt * shG, noProp: I.Corp_PassNoProp > 0 ? 1 : 0,
-        otcg: I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0, pInc, pCg, pDv, propGainTaxable: cGtax / TAX.Corp_Pass,
+        otcg: I.Corp_OTCG > 0 && I.Corp_OTCGYear === year ? I.Corp_OTCG : 0, evOrd, evCg, evDiv, pInc, pCg, pDv, propGainTaxable: cGtax / TAX.Corp_Pass,
         aaiiPrev: b.aaii, grindCut: TAX.AAII_Grind * Math.max(0, b.aaii - TAX.AAII_Thr), sbdLim, aSm, aGen, aTI, aTax, extraTax: (Math.min(aTI, TAX.SBD_Limit) - aSm) * (TAX.GenR - TAX.SBR),
         ordTax: pInc * TAX.Corp_Pass, cgTax: pCg * TAX.CG_Incl * TAX.Corp_Pass, dvTax: pDv * TAX.PartIV, pTax, pRdN, pRdE, pCda, rentTax: crent * TAX.Corp_Pass, rentRdN: (crent - cShield) * TAX.RDTOH_Add, propGainTax: cGtax, propCda: cCda,
         refE, refN, refund, taxPaidDivs: dE + dN, rdnBal: Math.max(0, rdN0 - refN), rdeBal: Math.max(0, rdE0 - refE) },
@@ -2177,8 +2188,9 @@ function passMath(r, prev) {
     row("Corporate real estate net rent", m.crent, `sum of corporate property cards, less ${$$(m.cShield)} sheltered by deductible HELOC interest = ${$$(m.rentNet)} taxable passive`) +
     row("Standalone passive: ordinary", m.slOrd, `${$$(m.slOrdGross)} (${pc(m.shO, 1)} of ${$$(m.slAmt)})${m.noProp && m.rentNet > 0 ? ` less ${$$(m.rentNet)} property rent already counted` : ""}`) +
     row("Standalone passive: eligible dividends", m.slDiv, `${pc(m.shD, 1)} of ${$$(m.slAmt)}`) + row("Standalone passive: realized gains", m.slCg, `${pc(m.shG, 1)} of ${$$(m.slAmt)}`) +
+    (m.evOrd ? row("One-year passive event: interest / foreign / other", m.evOrd, "100% to AAII and NERDTOH (30.67%); this year only") : "") + (m.evCg ? row("One-year passive event: capital gain (total gain)", m.evCg, "50% taxable to AAII / NERDTOH, 50% to the CDA; this year only") : "") + (m.evDiv ? row("One-year passive event: eligible Cdn dividend", m.evDiv, "100% to AAII, 38.33% Part IV to ERDTOH; this year only") : "") +
     (m.otcg ? row("One-time realized corporate gain", m.otcg, "Corp_OTCG in this year") : "") + (m.propGainTaxable ? row("Corporate property sale gain (taxable half)", m.propGainTaxable, "taxed in the corporation, 50% inclusion") : "") +
-    row("Total pre-tax passive income (cash basis)", m.portOrd + m.portDiv + m.portCg + m.crent + m.slOrd + m.slDiv + m.slCg + m.otcg, overlap.length ? "<b class='text-amber-700'>Possible overlap: " + overlap.join("; ") + ".</b>" : "no overlapping sources detected", "border-t font-semibold"));
+    row("Total pre-tax passive income (cash basis)", m.portOrd + m.portDiv + m.portCg + m.crent + m.slOrd + m.slDiv + m.slCg + m.otcg + m.evOrd + m.evCg + m.evDiv, overlap.length ? "<b class='text-amber-700'>Possible overlap: " + overlap.join("; ") + ".</b>" : "no overlapping sources detected", "border-t font-semibold"));
   const s2 = T("Step 2 · Schedule 7 AAII and the SBD grind (this year's limit uses LAST year's AAII)",
     row("Inputs feeding this year's AAII", r.aaii, `Corporate inputs: balance x interest / dividend / gain yields (Explicit passive model ${m.pOn ? "on" : "off"}) · Corporate Real Estate cards: net rent · standalone passive slider · one-time gain · property sales. Not counted: connected-corp dividends, the untaxed half of gains, and active business income.`) +
     row("AAII this year (feeds NEXT year)", r.aaii, `ordinary ${$$(m.portOrd + m.slOrd)} + rent ${$$(m.rentNet)} + dividends ${$$(m.portDiv + m.slDiv)} + 50% of gains ${$$(0.5 * (m.portCg + m.slCg + m.otcg) + m.propGainTaxable)}; excludes connected-corp dividends (${$$(r.connDiv || 0)}) and the untaxed 50% of gains`, "font-semibold") +
@@ -2214,7 +2226,7 @@ $("zeroPass").addEventListener("click", () => {
 });
 $("resetAll").addEventListener("click", () => {
   if (!confirm("Clear everything saved in this browser for this calculator and reload the defaults?\n\nKept: your saved scenarios and your Google OAuth Client ID.\nCleared: property and account cards, one-time expenses, annual-report grid, schedule view, tab and card layout.\n\nSave to Drive first if you want a copy.")) return;
-  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY, MC_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
+  for (const k of [HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, VIEW_KEY, COLL_KEY, COLL_KEY_OLD, TAB_KEY, SCHED_KEY, MC_KEY]) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
   location.reload();
 });
 // ---------- New client: blank-slate reset (keeps Google Client ID, tax tables, inflation / return assumptions, current year) ----------
@@ -2227,13 +2239,13 @@ const CLIENT_ZERO = ["Spend", "RRSP_Bal", "RRSP_Contrib", "TFSA_Bal", "TFSA_Room
 function resetForNewClient() {
   for (const k of CLIENT_ZERO) state[k] = 0;
   state.WL_Pol = ""; state.Corp_ACB = "";
-  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = [];
+  state.Props = []; state.Accts = []; state.CProps = []; state.CAccts = []; state.CorpImp = []; state.OneTime = []; state.PassEvents = [];
   AR.w = {}; AR.l = {}; AR.excl = true; AR.year = ""; AR.on = false; AR.snap = null;
   try {   // wipe saved client state; Google Client ID, tab / card layout and migration flags stay
-    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, SCHED_KEY, MC_KEY]) localStorage.removeItem(k);
+    for (const k of [LS_KEY, HOLD_KEY, AR_KEY, OT_KEY, PE_KEY, SCHED_KEY, MC_KEY]) localStorage.removeItem(k);
   } catch { /* storage blocked */ }
   state.MC = mcClean(null); mcClearResults();   // Monte Carlo back to defaults with no stale results
-  saveHoldings(); saveAR(); saveOT();
+  saveHoldings(); saveAR(); saveOT(); renderPETable();
   try { const t = $("scName"); if (t) t.value = ""; } catch { /* ignore */ }
   refreshScenarioList(); renderHoldings(); renderOTTable(); arRender(); pushStateToControls(); syncCards(); render();
   gdToast("Cleared all fields — ready for a new client"); clearTimeout(gdToastTimer); gdToastTimer = setTimeout(() => $("gdToast").classList.add("hidden"), 4000);
@@ -2329,7 +2341,7 @@ $("gdSave").addEventListener("click", async () => {
 function gdRestore(snap) {
   const inp = JSON.parse(JSON.stringify(snap.inputs)), keepOT = state.OneTime;
   Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);
   cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
 }
 $("gdLoad").addEventListener("click", async () => {
@@ -2549,7 +2561,7 @@ function render() {
     ["Total gross income", r => d(r, r.gross)], ["Personal tax", r => d(r, r.fedTax + r.bcTax)], ["Corporate tax", r => d(r, r.corpTax)],
     ["OAS clawback", r => d(r, r.claw)], ["Net OAS", r => d(r, r.oas - r.claw)], ["Net income (OAS test)", r => d(r, r.niTest)], ["OAS threshold", r => d(r, r.oasThr)], ["Total tax paid", r => d(r, r.tax + r.corpTax)],
     ["Personal eff. tax %", r => r.effP, "%"], ["Total burden %", r => r.effT, "%"], ["Ending net worth", r => db(r, r.nw)],
-    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => r.sbdLim],
+    ["Corp revenue", r => d(r, r.cRev)], ["Owner salary", r => d(r, r.sal)], ["Corp active income", r => d(r, r.aTI)], ["Corp passive income", r => d(r, r.cPassInc)], ["One-year passive events (gross)", r => d(r, r.evTot)], ["AAII (grind base)", r => d(r, r.aaii)], ["SBD limit", r => r.sbdLim],
     ["Corp active tax", r => d(r, r.aTax)], ["Corp after-tax retained", r => d(r, r.actNet)], ["Connected dividend received (not AAII)", r => d(r, r.connDiv)], ["RRSP room earned", r => d(r, r.rrspNew)], ["Corp passive tax", r => d(r, r.corpPassTax)], ["RDTOH refund", r => d(r, r.refund)], ["NERDTOH", r => d(r, r.rdN)], ["ERDTOH", r => d(r, r.rdE)], ["RDTOH balance", r => d(r, r.rdtohBal)],
     ["CDA distributed", r => d(r, r.cdaDraw)], ["CDA balance", r => d(r, r.cdaBal)],
     ["WL Prem", r => d(r, r.wlPrem)], ["WL CSV", r => db(r, r.wlCsv)], ["WL Estate (CDA)", r => db(r, r.wlCda)],
@@ -2651,7 +2663,7 @@ $("scList").addEventListener("click", e => {
     const inp = JSON.parse(JSON.stringify(list[+e.target.dataset.load].inputs));
     const keepOT = state.OneTime;
     Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-    state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();                       // older snapshots: single rental inputs, "corp" rows
+    state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);                       // older snapshots: single rental inputs, "corp" rows
     cleanState(state);
     saveHoldings(); renderHoldings(); pushStateToControls(); render();
   }
@@ -2738,7 +2750,7 @@ function scnGet(id, list) { return id === "current" ? { id: "current", name: "Cu
 function scnApply(inp) {   // same path as the legacy "Load": replaces live inputs with the snapshot
   const keepOT = state.OneTime;
   Object.assign(state, DEFAULTS, inp, migrateHoldings(inp));
-  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable();
+  state.OneTime = Array.isArray(inp.OneTime) ? inp.OneTime : keepOT; saveOT(); renderOTTable(); setPassEvents(inp.PassEvents);
   cleanState(state); saveHoldings(); renderHoldings(); pushStateToControls(); render();
 }
 function renderScn() {
@@ -3837,6 +3849,31 @@ const OT_SRC = [["nr", "Non-Registered / Cash"], ["tf", "TFSA"], ["div", "Corpor
 const otSeed = () => [{ on: true, by: "year", when: 2027, label: "Car Purchase", amt: 150000, src: "nr" }];
 state.OneTime = (() => { const v = lsGet(OT_KEY, null); return Array.isArray(v) ? v : otSeed(); })();
 const saveOT = () => lsSet(OT_KEY, state.OneTime);
+// ---------- One-year passive income events (corporate): own localStorage key, part of scenario snapshots / exports, wiped by New Client ----------
+const PE_KEY = "bcRetirementCalc.passEvents.v1", PE_TYPES = [["cg", "Capital Gain (Total Gain $)"], ["int", "Interest / Foreign / Other Passive ($)"], ["div", "Eligible Canadian Dividend ($)"]];
+const peClean = L => (Array.isArray(L) ? L : []).filter(x => x && typeof x === "object").map(x => ({ label: String(x.label ?? ""), year: Math.round(num(x.year, 0)), type: PE_TYPES.some(t => t[0] === x.type) ? x.type : "int", amt: Math.max(0, num(x.amt, 0)) }));
+state.PassEvents = peClean(lsGet(PE_KEY, []));
+const savePE = () => lsSet(PE_KEY, state.PassEvents);
+function setPassEvents(L) { state.PassEvents = peClean(JSON.parse(JSON.stringify(L || []))); savePE(); renderPETable(); }   // snapshots without the field simply have none
+function renderPETable() {
+  const L = state.PassEvents, y0 = num(state.StartYear, 2026);
+  const yrs = Array.from({ length: YEARS }, (_, i) => y0 + i);
+  $("peTable").innerHTML = L.length ? `<thead><tr class="text-slate-500"><th>Label</th><th>Year</th><th>Income type</th><th>Amount ($)</th><th></th></tr></thead><tbody class="fld">` +
+    L.map((x, i) => `<tr data-i="${i}"><td><input data-f="label" value="${esc(x.label)}" placeholder="e.g. Capital gain harvest" aria-label="Label" class="w-full"></td>
+      <td><select data-f="year" aria-label="Year">${(yrs.includes(x.year) || !x.year ? yrs : [x.year, ...yrs]).map(y => `<option ${y === x.year ? "selected" : ""}>${y}</option>`).join("")}</select></td>
+      <td><select data-f="type" aria-label="Income type">${PE_TYPES.map(([k, n]) => `<option value="${k}" ${k === x.type ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td>
+      <td><input data-f="amt" type="number" min="0" step="1000" value="${x.amt}" aria-label="Amount" class="w-28 text-right"></td>
+      <td><button type="button" class="btn !px-2" data-del="${i}" aria-label="Remove event">\u00d7</button></td></tr>`).join("") + "</tbody>" : "";
+}
+$("peTable").addEventListener("input", e => {
+  const tr = e.target.closest("tr[data-i]"), f = e.target.dataset.f; if (!tr || !f) return;
+  const x = state.PassEvents[+tr.dataset.i]; if (!x) return;
+  x[f] = f === "year" ? Math.round(num(e.target.value)) : f === "amt" ? Math.max(0, num(e.target.value)) : e.target.value;
+  savePE(); render();
+});
+$("peTable").addEventListener("click", e => { const b = e.target.closest("[data-del]"); if (!b) return; state.PassEvents.splice(+b.dataset.del, 1); savePE(); renderPETable(); render(); });
+$("peAdd").addEventListener("click", () => { state.PassEvents.push({ label: "", year: num(state.StartYear, 2026) + 1, type: "cg", amt: 0 }); savePE(); renderPETable(); render(); });
+renderPETable();
 function renderOTTable() {
   const L = state.OneTime;
   $("otTable").innerHTML = `<thead><tr class="text-slate-500"><th>On</th><th>By</th><th>When</th><th>Label</th><th>Amount ($)</th><th>Funding source</th><th></th></tr></thead><tbody class="fld">` +
