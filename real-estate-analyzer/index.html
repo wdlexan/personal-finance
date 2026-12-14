@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC Real Estate Cash Flow &amp; Appreciation Analyzer</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+  :root {
+    --bg: #f8fafc; --card: #ffffff; --surface: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e6e6e6;
+    --border: #e2e8f0; --input-border: #cbd5e1; --input-bg: #fffbe6; --input-text: #0000ff;
+    --navy: #1f3864; --navy2: #2f5597; --hover: #f1f5f9; --stripe: #f5f7fa; --bad: #b91c1c; --good: #166534;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+  [data-theme="dark"] {
+    --bg: #0f172a; --card: #1e293b; --surface: #1e293b; --text-primary: #e5e7eb; --text-secondary: #94a3b8; --grid: #334155;
+    --border: #334155; --input-border: #475569; --input-bg: #0f172a; --input-text: #7db4ff;
+    --navy: #4f7bc8; --navy2: #6f94d8; --hover: #334155; --stripe: #243247; --bad: #f87171; --good: #4ade80;
+    --s1: #5aa2ff; --s2: #ff9a62; --s3: #2fd4ae; --s4: #ffc43a; --s5: #ff9cc4; --s6: #3fbf57; --s7: #9a85ff; --s8: #ff7273;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text-primary); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 14px; }
+  .wrap { max-width: 80rem; margin: 0 auto; padding: 24px 16px; }
+  header.top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; color: var(--navy); } .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .btn { border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid var(--input-border); background: var(--card); color: var(--text-primary); cursor: pointer; }
+  .btn:hover { background: var(--hover); } .btn-primary { background: var(--navy); color: #fff; border-color: var(--navy); } .btn-primary:hover { background: var(--navy2); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { border: 1px solid var(--input-border); border-radius: 999px; padding: 4px 12px; background: var(--card); font-weight: 600; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+  .chip:hover { background: var(--hover); } .chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .layout { display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 16px; align-items: start; }
+  .layout > div { min-width: 0; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+  details.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 12px; }
+  details.card > summary { cursor: pointer; padding: 10px 14px; font-weight: 700; font-size: 14px; color: var(--navy); list-style: none; display: flex; justify-content: space-between; align-items: center; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::after { content: "\25BE"; color: var(--text-secondary); } details.card:not([open]) > summary::after { content: "\25B8"; }
+  details.card > .body { padding: 2px 14px 14px; }
+  .card2 { background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 14px; margin-bottom: 12px; }
+  .card2 h2 { font-size: 14px; margin: 0 0 8px; color: var(--navy); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+  .fld.full { grid-column: 1 / -1; }
+  .fld label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+  .fld input, .fld select { width: 100%; border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 8px; font-size: 13px; text-align: right; color: var(--input-text); background: var(--input-bg); }
+  .fld input[readonly] { color: var(--text-primary); background: var(--hover); }
+  .fld input[type=text] { text-align: left; }
+  .seg { display: flex; } .seg button { flex: 1; padding: 6px 6px; font-size: 12px; font-weight: 600; border: 1px solid var(--input-border); background: var(--card); color: var(--text-primary); cursor: pointer; margin-left: -1px; }
+  .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; } .seg button:last-child { border-radius: 0 8px 8px 0; }
+  .seg button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .note { font-size: 11px; color: var(--text-secondary); margin: 6px 0 0; line-height: 1.4; }
+  .hid { display: none !important; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+  .kpi .l { font-size: 11px; color: var(--text-secondary); } .kpi .v { font-size: 19px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .kpi .s { font-size: 10.5px; color: var(--text-secondary); } .neg { color: var(--bad) !important; } .pos { color: var(--good); }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+  .cbox { position: relative; height: 270px; }
+  .tw { overflow: auto; max-height: 460px; border: 1px solid var(--border); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 4px 8px; white-space: nowrap; text-align: right; font-size: 12px; }
+  thead th { position: sticky; top: 0; background: var(--navy); color: #fff; font-weight: 600; }
+  tbody tr:nth-child(even) td { background: var(--stripe); } th:first-child, td:first-child { text-align: left; }
+  tr.exit td { font-weight: 700; } .sens td { text-align: center; } .sens td.base { outline: 2px solid var(--navy); }
+  table.mini th { position: static; } table.mini td:first-child { color: var(--text-secondary); }
+  .msg { font-size: 12px; color: var(--text-secondary); min-height: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div><h1>BC Real Estate Cash Flow &amp; Appreciation Analyzer</h1>
+      <div class="sub">Canadian semi-annual mortgage compounding · BC Property Transfer Tax · 2026 capital-gains rules · figures update as you type. Estimates only, not tax advice.</div></div>
+    <div class="toolbar">
+      <button class="btn" id="themeBtn" type="button">Dark mode</button>
+      <button class="btn" id="exportBtn" type="button">Export JSON</button>
+      <label class="btn" style="margin:0">Import JSON<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+      <button class="btn" id="rcBtn" type="button" title="Property card in the Retirement Calculator's Props / CProps format">Copy for Retirement Calc</button>
+    </div>
+  </header>
+
+  <div class="card2"><h2>Preset scenarios</h2>
+    <div class="toolbar" id="presets"></div><div class="msg" id="msg"></div></div>
+
+  <div class="layout">
+    <div id="inputs"></div>
+    <div>
+      <div class="kpis" id="kpis"></div>
+      <div class="card2"><h2>Cash flow by year</h2><div class="cbox"><canvas id="chCF"></canvas></div></div>
+      <div class="charts">
+        <div class="card2"><h2>Value, mortgage and equity</h2><div class="cbox"><canvas id="chEq"></canvas></div></div>
+        <div class="card2"><h2>Mortgage interest vs. principal</h2><div class="cbox"><canvas id="chMtg"></canvas></div></div>
+      </div>
+      <div class="card2"><h2>Exit at end of projection (sale)</h2><div id="exitTbl"></div></div>
+      <div class="card2"><h2>After-tax IRR sensitivity <span style="font-weight:400;color:var(--text-secondary)">(appreciation vs. mortgage rate)</span></h2><div id="sens" class="tw" style="max-height:none"></div></div>
+      <div class="card2"><h2>Year-by-year projection</h2><div class="tw"><table id="sched"></table></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt$ = v => (v < 0 ? "-$" : "$") + Math.abs(Math.round(v)).toLocaleString("en-CA");
+const fmtK = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + "k" : String(Math.round(v));
+const fmtP = (v, d = 1) => isFinite(v) ? (v * 100).toFixed(d) + "%" : "n/a";
+const LS_KEY = "bcRealEstateAnalyzer.v1", THEME_KEY = "bcRealEstateAnalyzer.theme";
+
+// ---------- constants (2026 BC rules, per brief) ----------
+const CORP_RATE = 0.5067, NRDTOH_RATE = 0.3067, REFUND_PER_DIV = 0.3833;   // refund = 38.33% of taxable dividends paid
+const PTT_BRACKETS = [[200000, .01], [2000000, .02], [3000000, .03], [Infinity, .05]];
+function calcPTT(p) { let t = 0, lo = 0; for (const [hi, r] of PTT_BRACKETS) { if (p > lo) t += (Math.min(p, hi) - lo) * r; lo = hi; } return t; }
+
+// ---------- defaults, presets ----------
+const DEFAULTS = {
+  name: "Kamloops/Kelowna Townhouse",
+  price: 650000, closing: 3500, capex: 10000, pttMode: "auto", pttManual: 0,
+  dpMode: "pct", dpPct: 20, dpAmt: 130000, rate: 4.6, amort: 25, term: 5, stress: 6.5,
+  rent: 2900, other: 100, vac: 3, rentGrowth: 2.3,
+  ptax: 3200, strata: 380, ins: 900, maintMode: "pct", maintPct: 5, maintAmt: 1500, mgmt: 0, util: 600, expInfl: 2.5,
+  own: "personal", cgIncl: 50, mtr: 43.7, recoverAnnual: "yes",
+  years: 10, appr: 3.0, sellCost: 4.0,
+};
+const PRESETS = {
+  "Kamloops/Kelowna Townhouse": {},
+  "Victoria Condo": { name: "Victoria Condo", price: 575000, closing: 3000, capex: 5000, dpPct: 20, rate: 4.8, amort: 30, stress: 6.5,
+    rent: 2450, other: 75, vac: 2, ptax: 1900, strata: 520, ins: 450, maintPct: 3, mgmt: 0, util: 0, appr: 3.0, years: 10, own: "personal" },
+  "Multi-Family / HoldCo Deal": { name: "Multi-Family / HoldCo Deal", price: 2400000, closing: 9000, capex: 60000, dpPct: 25, rate: 5.1, amort: 30, term: 5, stress: 7.0,
+    rent: 12800, other: 450, vac: 4, rentGrowth: 2.3, ptax: 11500, strata: 0, ins: 6200, maintPct: 6, mgmt: 6, util: 5400, expInfl: 2.8,
+    own: "holdco", appr: 3.5, years: 15, sellCost: 3.5, recoverAnnual: "yes" },
+  "Principal Residence + Suite": { name: "Principal Residence + Suite", price: 1100000, closing: 3500, capex: 15000, dpPct: 20, rate: 4.4, amort: 25, stress: 6.2,
+    rent: 1900, other: 0, vac: 2, ptax: 4800, strata: 0, ins: 1800, maintPct: 4, mgmt: 0, util: 1800, appr: 3.0, years: 10, own: "pr" },
+};
+
+// ---------- field schema ----------
+const CARDS = [
+  { id: "acq", title: "Acquisition & financing", open: true, fields: [
+    ["name", "Scenario name", "text", "full"],
+    ["price", "Purchase price ($)", "num"], ["closing", "Closing legal / inspection ($)", "num"],
+    ["capex", "Initial CapEx / reno ($)", "num"], ["pttMode", "BC Property Transfer Tax", "sel", "", [["auto", "Auto (BC schedule)"], ["exempt", "Exempt / rebate (FTHB, new build)"], ["manual", "Manual override"]]],
+    ["pttManual", "PTT override ($)", "num", "", null, "pttManualBox"], ["pttAuto", "PTT payable ($)", "ro"],
+    ["dpMode", "Down payment as", "seg", "full", [["pct", "% of price"], ["amt", "$ amount"]]],
+    ["dpPct", "Down payment (%)", "num", "", null, "dpPctBox"], ["dpAmt", "Down payment ($)", "num", "", null, "dpAmtBox"],
+    ["rate", "Interest rate (%)", "num"], ["amort", "Amortization (yrs)", "num"],
+    ["term", "Mortgage term (yrs)", "num"], ["stress", "Renewal rate stress-test (%)", "num"] ],
+    note: "PTT: 1% to $200k, 2% to $2M, 3% to $3M, 5% above (brief's schedule). Mortgage uses Canadian semi-annual compounding: monthly rate = (1 + r/2)^(1/6) - 1. At the end of the term the balance renews at the stress-test rate, re-amortized over the remaining years." },
+  { id: "inc", title: "Operating income (Year 1)", open: true, fields: [
+    ["rent", "Gross monthly rent ($)", "num"], ["other", "Other income / mo (parking, laundry)", "num"],
+    ["vac", "Vacancy & bad debt (%)", "num"], ["rentGrowth", "Annual rent growth (%)", "num"] ],
+    note: "Rent growth defaults to 2.3%, the BC RTB inflation-linked allowable increase for 2026 on sitting tenants (verify the current rate; resets to market on turnover are not modelled)." },
+  { id: "exp", title: "Operating expenses (Year 1)", open: false, fields: [
+    ["ptax", "Property taxes ($/yr)", "num"], ["strata", "Strata / HOA ($/mo)", "num"],
+    ["ins", "Insurance ($/yr)", "num"], ["util", "Utilities ($/yr)", "num"],
+    ["maintMode", "Maintenance / repairs as", "seg", "full", [["pct", "% of collected rent"], ["amt", "Fixed $ / yr"]]],
+    ["maintPct", "Maintenance (% of rent)", "num", "", null, "maintPctBox"], ["maintAmt", "Maintenance ($/yr)", "num", "", null, "maintAmtBox"],
+    ["mgmt", "Property mgmt (% of collected rent)", "num"], ["expInfl", "Annual expense inflation (%)", "num"] ] },
+  { id: "own", title: "Ownership structure & exit", open: true, fields: [
+    ["own", "Ownership type", "seg", "full", [["personal", "Personal"], ["holdco", "BC HoldCo (CCPC)"], ["pr", "Principal residence"]]],
+    ["cgIncl", "Capital gains inclusion rate (%)", "num"], ["mtr", "Marginal tax rate (%) - personal", "num", "", null, "mtrBox"],
+    ["recoverAnnual", "HoldCo: recover nRDTOH", "sel", "", [["yes", "Annually (via dividends)"], ["no", "At exit only"]], "recBox"],
+    ["years", "Projection horizon (1-30 yrs)", "num"], ["appr", "Annual property appreciation (%)", "num"],
+    ["sellCost", "Selling costs (% of sale price)", "num"] ],
+    note: "Personal: tax = marginal rate x net rental income (NOI less mortgage interest, no CCA) and on the taxable share of the gain. HoldCo: 50.67% on net rental income with 30.67% added to nRDTOH, refunded at $0.3833 per $1 of taxable dividends paid; a sale taxes the taxable half of the gain at 50.67% and credits the other half to the CDA (tax-free to shareholders). Shareholder-level dividend tax is not modelled. Principal residence: income and gain treated as fully exempt. Losses are not carried forward." },
+];
+const NUMKEYS = ["price","closing","capex","pttManual","dpPct","dpAmt","rate","amort","term","stress","rent","other","vac","rentGrowth","ptax","strata","ins","util","maintPct","maintAmt","mgmt","expInfl","cgIncl","mtr","years","appr","sellCost"];
+
+// ---------- engine ----------
+function pmt(B, i, n) { return n <= 0 ? B : (i === 0 ? B / n : B * i / (1 - Math.pow(1 + i, -n))); }
+const mRate = r => Math.pow(1 + r / 200, 1 / 6) - 1;   // r in %, semi-annual compounding
+function irr(cfs) {
+  const npv = r => cfs.reduce((s, c, t) => s + c / Math.pow(1 + r, t), 0);
+  let lo = -0.95, hi = 5; if (npv(lo) * npv(hi) > 0) return NaN;
+  for (let k = 0; k < 120; k++) { const m = (lo + hi) / 2; (npv(lo) * npv(m) <= 0) ? hi = m : lo = m; }
+  return (lo + hi) / 2;
+}
+function model(I) {
+  const N = Math.min(30, Math.max(1, Math.round(I.years) || 1)), price = I.price;
+  const ptt = I.pttMode === "exempt" ? 0 : I.pttMode === "manual" ? I.pttManual : calcPTT(price);
+  const down = Math.min(price, Math.max(0, I.dpMode === "pct" ? price * I.dpPct / 100 : I.dpAmt));
+  const loan = price - down, amortM = Math.max(1, Math.round(I.amort * 12)), termM = Math.max(1, Math.round(I.term * 12));
+  const cash0 = down + I.closing + I.capex + ptt, acb = price + I.closing + I.capex + ptt;
+  const own = I.own, corp = own === "holdco", pr = own === "pr";
+  const incl = I.cgIncl / 100, mtr = I.mtr / 100;
+  // mortgage, monthly
+  const mort = []; let bal = loan, payM = pmt(loan, mRate(I.rate), amortM), m = 0, balAtTerm = loan, stressPay = 0;
+  for (let y = 1; y <= N; y++) {
+    let int = 0, prin = 0, paid = 0;
+    for (let k = 0; k < 12; k++, m++) {
+      if (bal <= 0.005) { bal = 0; continue; }
+      const r = m < termM ? I.rate : I.stress, i = mRate(r);
+      if (m === termM) { payM = pmt(bal, i, amortM - m); }
+      const it = bal * i, p = Math.min(bal, Math.max(0, payM - it));
+      int += it; prin += p; paid += it + p; bal -= p;
+    }
+    mort.push({ int, prin, paid, bal });
+  }
+  { // balance at the end of the first term, for the renewal stress view
+    let b = loan; const i1 = mRate(I.rate), p1 = pmt(loan, i1, amortM);
+    for (let k = 0; k < Math.min(termM, amortM); k++) b = Math.max(0, b * (1 + i1) - p1);
+    balAtTerm = b; stressPay = pmt(b, mRate(I.stress), Math.max(1, amortM - termM)) * 12;
+  }
+  const stressDay1 = pmt(loan, mRate(I.stress), amortM) * 12;
+  // operations
+  const rows = []; let pool = 0, cum = 0, cumRefund = 0;
+  for (let y = 1; y <= N; y++) {
+    const gr = Math.pow(1 + I.rentGrowth / 100, y - 1), ei = Math.pow(1 + I.expInfl / 100, y - 1);
+    const gpi = (I.rent + I.other) * 12 * gr, vac = gpi * I.vac / 100, egi = gpi - vac;
+    const ptax = I.ptax * ei, strata = I.strata * 12 * ei, ins = I.ins * ei, util = I.util * ei;
+    const maint = I.maintMode === "pct" ? egi * I.maintPct / 100 : I.maintAmt * ei, mg = egi * I.mgmt / 100;
+    const opex = ptax + strata + ins + util + maint + mg, noi = egi - opex, mt = mort[y - 1];
+    const pre = noi - mt.paid, taxable = noi - mt.int;
+    let tax = 0, refund = 0;
+    if (!pr && taxable > 0) {
+      if (corp) { tax = taxable * CORP_RATE; pool += taxable * NRDTOH_RATE; } else tax = taxable * mtr;
+    }
+    if (corp && I.recoverAnnual === "yes" && pool > 0) { refund = pool; cumRefund += refund; pool = 0; }
+    const after = pre - tax + refund; cum += after;
+    const value = price * Math.pow(1 + I.appr / 100, y);
+    rows.push({ y, gpi, vac, egi, opex, noi, int: mt.int, prin: mt.prin, ds: mt.paid, bal: mt.bal, pre, tax, refund, after, cum, value, equity: value - mt.bal, pool,
+      parts: { ptax, strata, ins, util, maint, mg } });
+  }
+  // exit
+  const L = rows[N - 1], sale = L.value, selling = sale * I.sellCost / 100, gain = sale - selling - acb;
+  let cgTax = 0, cda = 0, exitRefund = 0;
+  if (!pr && gain > 0) {
+    const tg = gain * incl;
+    if (corp) { cgTax = tg * CORP_RATE; cda = gain * (1 - incl); pool += tg * NRDTOH_RATE; } else cgTax = tg * mtr;
+  }
+  if (corp) { exitRefund = pool; pool = 0; }
+  const netProceeds = sale - selling - L.bal - cgTax + exitRefund, netProceedsPre = sale - selling - L.bal;
+  const cfsAT = [-cash0], cfsPre = [-cash0];
+  rows.forEach((r, k) => { cfsAT.push(r.after + (k === N - 1 ? netProceeds : 0)); cfsPre.push(r.pre + (k === N - 1 ? netProceedsPre : 0)); });
+  const sumAfter = L.cum, totalReturn = sumAfter + netProceeds, y1 = rows[0];
+  const gpi1 = y1.gpi;
+  return { N, ptt, down, loan, cash0, acb, rows, sale, selling, gain, cgTax, cda, exitRefund, netProceeds, balEnd: L.bal,
+    irrAT: irr(cfsAT), irrPre: irr(cfsPre), multiple: cash0 > 0 ? totalReturn / cash0 : NaN, totalReturn,
+    cap: price > 0 ? y1.noi / price : NaN, coc: cash0 > 0 ? y1.after / cash0 : NaN, dscr: y1.ds > 0 ? y1.noi / y1.ds : NaN,
+    dscrStress: stressDay1 > 0 ? y1.noi / stressDay1 : NaN, cfStress: y1.noi - stressDay1, balAtTerm, stressPay,
+    grm: gpi1 > 0 ? price / gpi1 : NaN, beOcc: gpi1 > 0 ? (y1.opex + y1.ds) / gpi1 : NaN, payM: y1.ds / 12, loanY1: loan, cumRefund, cda, pool };
+}
+
+// ---------- state ----------
+let S = Object.assign({}, DEFAULTS);
+try { const sv = JSON.parse(localStorage.getItem(LS_KEY)); if (sv && typeof sv === "object") S = Object.assign({}, DEFAULTS, sv); } catch { /* ignore */ }
+function persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch { /* storage blocked */ } }
+function normalize() { NUMKEYS.forEach(k => { const v = +S[k]; S[k] = isFinite(v) ? v : DEFAULTS[k]; }); }
+
+// ---------- build inputs ----------
+function buildInputs() {
+  $("inputs").innerHTML = CARDS.map(c => `<details class="card" id="card_${c.id}" ${c.open ? "open" : ""}><summary>${c.title}</summary><div class="body"><div class="grid2">` +
+    c.fields.map(([k, label, type, cls, opts, box]) => {
+      const id = "f_" + k, wrap = `class="fld ${cls || ""}" ${box ? `id="${box}"` : ""}`;
+      if (type === "seg") return `<div ${wrap}><label>${label}</label><div class="seg" data-seg="${k}">${opts.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>`;
+      if (type === "sel") return `<div ${wrap}><label for="${id}">${label}</label><select id="${id}" data-k="${k}">${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></div>`;
+      if (type === "ro") return `<div ${wrap}><label for="${id}">${label}</label><input id="${id}" readonly></div>`;
+      return `<div ${wrap}><label for="${id}">${label}</label><input id="${id}" data-k="${k}" type="${type === "text" ? "text" : "number"}" step="any"></div>`;
+    }).join("") + `</div>${c.note ? `<p class="note">${c.note}</p>` : ""}</div></details>`).join("");
+  document.querySelectorAll("#inputs [data-k]").forEach(el => el.addEventListener("input", () => {
+    S[el.dataset.k] = el.type === "number" ? (el.value === "" ? 0 : +el.value) : el.value; update();
+  }));
+  document.querySelectorAll("#inputs [data-seg]").forEach(g => g.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return; S[g.dataset.seg] = b.dataset.v; update();
+  }));
+}
+function syncInputs() {
+  document.querySelectorAll("#inputs [data-k]").forEach(el => { if (document.activeElement !== el) el.value = S[el.dataset.k]; });
+  document.querySelectorAll("#inputs [data-seg]").forEach(g => g.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === S[g.dataset.seg])));
+  $("pttManualBox").classList.toggle("hid", S.pttMode !== "manual");
+  $("dpPctBox").classList.toggle("hid", S.dpMode !== "pct"); $("dpAmtBox").classList.toggle("hid", S.dpMode !== "amt");
+  $("maintPctBox").classList.toggle("hid", S.maintMode !== "pct"); $("maintAmtBox").classList.toggle("hid", S.maintMode !== "amt");
+  $("mtrBox").classList.toggle("hid", S.own !== "personal"); $("recBox").classList.toggle("hid", S.own !== "holdco");
+}
+
+// ---------- charts ----------
+let charts = {};
+function mk(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), cfg); }
+function drawCharts(M) {
+  if (typeof Chart === "undefined") return;
+  const tc = css("--text-secondary"), gc = css("--grid"), tp = css("--text-primary");
+  const labels = M.rows.map(r => "Yr " + r.y);
+  const ax = () => ({ ticks: { color: tc, callback: v => "$" + fmtK(v) }, grid: { color: gc } });
+  const ax0 = () => ({ ticks: { color: tc, maxRotation: 0, autoSkip: true }, grid: { display: false } });
+  const base = { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+    plugins: { legend: { position: "bottom", labels: { usePointStyle: true, boxHeight: 6, color: tp } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt$(c.parsed.y)}` } } } };
+  mk("chCF", { data: { labels, datasets: [
+    { type: "bar", label: "Pre-tax cash flow", data: M.rows.map(r => r.pre), backgroundColor: css("--s1"), borderRadius: 3 },
+    { type: "bar", label: "After-tax cash flow", data: M.rows.map(r => r.after), backgroundColor: css("--s3"), borderRadius: 3 },
+    { type: "line", label: "Cumulative after-tax", data: M.rows.map(r => r.cum), borderColor: css("--s2"), backgroundColor: css("--s2"), pointRadius: 2, tension: .2 }] },
+    options: { ...base, scales: { x: ax0(), y: ax() } } });
+  mk("chEq", { type: "line", data: { labels, datasets: [
+    { label: "Property value", data: M.rows.map(r => r.value), borderColor: css("--s1"), pointRadius: 0 },
+    { label: "Mortgage balance", data: M.rows.map(r => r.bal), borderColor: css("--s8"), pointRadius: 0, borderDash: [5, 4] },
+    { label: "Equity", data: M.rows.map(r => r.equity), borderColor: css("--s3"), backgroundColor: css("--s3") + "33", fill: true, pointRadius: 0 }] },
+    options: { ...base, scales: { x: ax0(), y: ax() } } });
+  mk("chMtg", { type: "bar", data: { labels, datasets: [
+    { label: "Interest", data: M.rows.map(r => r.int), backgroundColor: css("--s2") },
+    { label: "Principal", data: M.rows.map(r => r.prin), backgroundColor: css("--s1") }] },
+    options: { ...base, scales: { x: { ...ax0(), stacked: true }, y: { ...ax(), stacked: true } } } });
+}
+
+// ---------- rendering ----------
+const kpi = (l, v, s, neg) => `<div class="kpi"><div class="l">${l}</div><div class="v ${neg ? "neg" : ""}">${v}</div><div class="s">${s || ""}</div></div>`;
+let render = function (M) {
+  const y1 = M.rows[0];
+  $("f_pttAuto").value = fmt$(M.ptt);
+  $("kpis").innerHTML = [
+    kpi("Cash invested", fmt$(M.cash0), `Down ${fmt$(M.down)} + PTT ${fmt$(M.ptt)} + costs`),
+    kpi("Year-1 after-tax cash flow", fmt$(y1.after), fmt$(y1.after / 12) + " / month", y1.after < 0),
+    kpi("Cap rate (Yr 1)", fmtP(M.cap, 2), "NOI " + fmt$(y1.noi)),
+    kpi("Cash-on-cash (after tax)", fmtP(M.coc, 2), "Yr-1 after-tax CF / cash in", M.coc < 0),
+    kpi("DSCR (Yr 1)", isFinite(M.dscr) ? M.dscr.toFixed(2) + "x" : "n/a", `Stressed @ ${S.stress}%: ${isFinite(M.dscrStress) ? M.dscrStress.toFixed(2) + "x" : "n/a"}`, M.dscr < 1.1),
+    kpi(`After-tax IRR (${M.N} yr)`, fmtP(M.irrAT), "Pre-tax " + fmtP(M.irrPre), M.irrAT < 0),
+    kpi("Equity multiple", isFinite(M.multiple) ? M.multiple.toFixed(2) + "x" : "n/a", "Total after-tax return " + fmt$(M.totalReturn)),
+    kpi("Net sale proceeds", fmt$(M.netProceeds), `After ${fmt$(M.cgTax)} tax on gain`),
+    kpi("Monthly mortgage (Yr 1)", fmt$(y1.ds / 12), `Loan ${fmt$(M.loan)}`),
+    kpi("Break-even occupancy", fmtP(M.beOcc, 1), "(opex + debt service) / potential income", M.beOcc > 0.95),
+    kpi("GRM", isFinite(M.grm) ? M.grm.toFixed(1) : "n/a", "Price / gross annual income"),
+    kpi("Renewal stress", fmt$(M.stressPay / 12) + "/mo", `Balance at renewal ${fmt$(M.balAtTerm)}; Yr-1 CF at ${S.stress}%: ${fmt$(M.cfStress)}`),
+  ].join("");
+  const ex = [["Sale price (year " + M.N + ")", M.sale], ["Selling costs", -M.selling], ["Mortgage payout", -M.balEnd],
+    ["Adjusted cost base (price + PTT + costs + capex)", M.acb, 1], ["Capital gain (after selling costs)", M.gain, 1],
+    [S.own === "pr" ? "Tax on gain (principal residence: exempt)" : "Tax on capital gain", -M.cgTax]];
+  if (S.own === "holdco") ex.push(["nRDTOH refunded at exit", M.exitRefund], ["CDA credit (tax-free to shareholders)", M.cda, 1]);
+  ex.push(["Net after-tax proceeds", M.netProceeds, 2]);
+  $("exitTbl").innerHTML = `<table class="mini"><tbody>${ex.map(([l, v, t]) => `<tr class="${t === 2 ? "exit" : ""}"><td>${l}</td><td class="${v < 0 && t !== 1 ? "neg" : ""}">${fmt$(v)}</td></tr>`).join("")}</tbody></table>` +
+    (S.own === "holdco" ? `<p class="note">nRDTOH refunded over the hold: ${fmt$(M.cumRefund)}. Refund requires paying taxable dividends of about ${fmt$((M.cumRefund + M.exitRefund) / REFUND_PER_DIV)}.</p>` : "");
+  const cols = [["Yr", r => r.y], ["Gross income", r => fmt$(r.gpi)], ["Vacancy", r => fmt$(-r.vac)], ["Opex", r => fmt$(-r.opex)], ["NOI", r => fmt$(r.noi)],
+    ["Interest", r => fmt$(r.int)], ["Principal", r => fmt$(r.prin)], ["Pre-tax CF", r => fmt$(r.pre)], ["Tax", r => fmt$(-r.tax)]];
+  if (S.own === "holdco") cols.push(["nRDTOH refund", r => fmt$(r.refund)], ["nRDTOH pool", r => fmt$(r.pool)]);
+  cols.push(["After-tax CF", r => fmt$(r.after)], ["Cumulative", r => fmt$(r.cum)], ["Value", r => fmt$(r.value)], ["Mortgage bal.", r => fmt$(r.bal)], ["Equity", r => fmt$(r.equity)]);
+  $("sched").innerHTML = `<thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${M.rows.map(r => `<tr>${cols.map((c, i) => {
+    const t = c[1](r); return `<td ${/^-\$/.test(t) && i > 0 && c[0] !== "Vacancy" && c[0] !== "Opex" && c[0] !== "Tax" ? 'class="neg"' : ""}>${t}</td>`; }).join("")}</tr>`).join("")}</tbody>`;
+  // sensitivity
+  const aps = [0, 1.5, 3, 4.5, 6].map(v => +v), rts = [-1, 0, 1, 2].map(d => +(S.rate + d).toFixed(2));
+  let h = `<table class="sens"><thead><tr><th>Appreciation \\ Rate</th>${rts.map(r => `<th>${r}%</th>`).join("")}</tr></thead><tbody>`;
+  aps.forEach(a => { h += `<tr><td>${a}%</td>` + rts.map(r => {
+    const v = model({ ...S, appr: a, rate: r }).irrAT, isBase = Math.abs(a - S.appr) < 1e-9 && Math.abs(r - S.rate) < 1e-9;
+    return `<td class="${isBase ? "base" : ""} ${v < 0 ? "neg" : ""}">${fmtP(v)}</td>`; }).join("") + "</tr>"; });
+  $("sens").innerHTML = h + "</tbody></table>";
+  drawCharts(M);
+}
+function update() { normalize(); persist(); syncInputs(); render(model(S)); }
+
+// ---------- presets, io, theme ----------
+function buildPresets() {
+  $("presets").innerHTML = Object.keys(PRESETS).map(n => `<button type="button" class="chip" data-p="${n}">${n}</button>`).join("");
+  $("presets").addEventListener("click", e => { const b = e.target.closest("[data-p]"); if (!b) return;
+    S = Object.assign({}, DEFAULTS, PRESETS[b.dataset.p]); $("msg").textContent = "Loaded preset: " + b.dataset.p + " (illustrative figures: replace with the actual listing)."; update(); });
+}
+function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+$("exportBtn").addEventListener("click", () => download("re-analyzer-" + (S.name || "scenario").replace(/[^\w-]+/g, "_") + ".json", JSON.stringify({ schema: "bcRealEstateAnalyzer.v1", inputs: S }, null, 2)));
+$("importFile").addEventListener("change", e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
+  rd.onload = () => { try { const j = JSON.parse(rd.result), src = j.inputs || j; S = Object.assign({}, DEFAULTS, src); $("msg").textContent = "Imported " + f.name; update(); }
+    catch { $("msg").textContent = "Could not read that file as JSON."; } e.target.value = ""; };
+  rd.readAsText(f); });
+// Property card in the retirement calculator's holdings format (state.Props / state.CProps; appr is a fraction, net = pre-tax rental cash flow $/yr)
+$("rcBtn").addEventListener("click", () => {
+  const M = model(S), y1 = M.rows[0], corp = S.own === "holdco";
+  const card = { name: S.name || "Property", pre: S.own === "pr", val: Math.round(S.price), acb: Math.round(M.acb), mort: Math.round(M.loan), heloc: 0, hRate: "", appr: +(S.appr / 100).toFixed(4), hUse: "personal", net: Math.round(y1.pre), saleAge: 0 };
+  const out = JSON.stringify({ [corp ? "CProps" : "Props"]: [card] }, null, 2);
+  (navigator.clipboard ? navigator.clipboard.writeText(out) : Promise.reject()).then(() => { $("msg").textContent = `Copied a ${corp ? "CProps" : "Props"} card to the clipboard. Add it to the matching list in the Retirement Calculator holdings (set the sale age there).`; },
+    () => download("retirement-calc-property.json", out));
+});
+function applyTheme(t) { document.documentElement.dataset.theme = t; $("themeBtn").textContent = t === "dark" ? "Light mode" : "Dark mode"; }
+$("themeBtn").addEventListener("click", () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* blocked */ } applyTheme(t); if (window.__M) drawCharts(window.__M); });
+(function () { let t = null; try { t = localStorage.getItem(THEME_KEY); } catch { /* blocked */ }
+  applyTheme(t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")); })();
+
+const _render = render; render = function (M) { window.__M = M; _render(M); };
+buildInputs(); buildPresets(); update();
+</script>
+</body>
+</html>
