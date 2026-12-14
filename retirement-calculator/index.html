@@ -109,7 +109,25 @@
       <button id="resetAll" type="button" class="btn text-xs" title="Clear saved state in this browser (keeps scenarios and your Google Client ID) and reload the defaults">Reset Defaults / Clear Saved State</button>
       <button id="gdSetBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Google Drive Settings</button>
       <a href="./corporate-tax-guide.html" target="_blank" rel="noopener" class="btn text-xs no-underline">Corporate Tax Guide (PDF)</a>
+      <button id="bugBtn" type="button" class="btn text-xs" aria-haspopup="dialog">Bug Log <span id="bugBadge" class="inline-block min-w-[1.25rem] px-1 rounded-full bg-slate-300 text-slate-700 text-[11px] text-center">0</span></button>
     </div>
+    <div id="bugDrawer" class="fixed inset-0 z-50 hidden bg-black/40" role="dialog" aria-modal="true" aria-labelledby="bugTitleH"><div class="absolute right-0 top-0 h-full w-[34rem] max-w-full bg-white shadow-xl overflow-auto p-4 space-y-3 text-xs text-slate-700">
+      <div class="flex items-center justify-between"><h2 id="bugTitleH" class="font-semibold text-slate-800 text-sm">Bug Log</h2><button id="bugClose" type="button" class="btn text-xs">Close</button></div>
+      <form id="bugForm" class="space-y-2 border rounded-lg p-2 bg-slate-50">
+        <div><label for="bugTitle">Title / short summary</label><input id="bugTitle" type="text" required maxlength="160" class="!text-left"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label for="bugArea">Area / Tab</label><select id="bugArea"><option>PDF Statement Importer</option><option>Corporate Tax / CDA / RDTOH</option><option>Real Estate</option><option>Drawdown Schedule</option><option>Monte Carlo</option><option>UI / Other</option></select></div>
+          <div><label for="bugSev">Severity</label><select id="bugSev"><option>High</option><option selected>Medium</option><option>Low</option></select></div>
+        </div>
+        <div><label for="bugDet">Details (expected vs. actual)</label><textarea id="bugDet" rows="4" class="w-full border rounded p-1 !text-left" placeholder="Expected: &#10;Actual: &#10;Steps: "></textarea></div>
+        <label class="flex items-center gap-2"><input id="bugAttach" type="checkbox" class="accent-[#1f3864]"> Attach current reconciliation / console warnings</label>
+        <div class="flex gap-2"><button id="bugSave" type="submit" class="btn text-xs">Add bug</button><button id="bugCancel" type="button" class="btn text-xs hidden">Cancel edit</button></div>
+      </form>
+      <div class="flex flex-wrap items-center gap-2"><span class="font-semibold">Show:</span>
+        <select id="bugFilter" class="!w-auto text-xs" aria-label="Filter bugs"><option value="open">Open</option><option value="resolved">Resolved</option><option value="all">All</option></select>
+        <button id="bugCopy" type="button" class="btn text-xs">Copy Open Bugs as Claude Prompt</button><button id="bugDl" type="button" class="btn text-xs">Download bugs.md</button></div>
+      <ul id="bugList" class="space-y-2"></ul>
+    </div></div>
     <div id="gdSet" class="fixed inset-0 z-50 hidden bg-black/40" role="dialog" aria-modal="true" aria-labelledby="gdSetTitle"><div class="flex justify-center pt-16 px-2"><div class="bg-white rounded-xl shadow-xl w-[30rem] max-w-full max-h-[85vh] overflow-auto p-4 space-y-2 text-xs text-slate-700">
       <div class="flex items-center justify-between"><h2 id="gdSetTitle" class="font-semibold text-slate-800 text-sm">Google Drive Settings</h2><button id="gdSetClose" type="button" class="btn text-xs">Close</button></div>
       <label for="gdClient" class="font-semibold">Google OAuth Client ID</label>
@@ -3840,6 +3858,94 @@ mcInit();
 setupCollapsible();
 setupTabs();
 render();
+
+// ---------- Bug Log (own localStorage key; never touched by Clear client fields / Reset) ----------
+const BUG_KEY = "rc_bug_log_v1";
+const consoleBuf = [];
+for (const lvl of ["warn", "error"]) { const o = console[lvl].bind(console); console[lvl] = (...a) => { try { consoleBuf.push(`[${lvl}] ` + a.map(x => typeof x === "string" ? x : (x && x.message) || JSON.stringify(x)).join(" ").slice(0, 300)); if (consoleBuf.length > 20) consoleBuf.shift(); } catch { /* ignore */ } o(...a); }; }
+window.addEventListener("error", e => { consoleBuf.push("[uncaught] " + e.message); if (consoleBuf.length > 20) consoleBuf.shift(); });
+let bugs = [], bugEditId = null;
+function bugLoad() { try { const v = JSON.parse(localStorage.getItem(BUG_KEY) || "[]"); bugs = Array.isArray(v) ? v : []; } catch { bugs = []; } }
+function bugPersist() { try { localStorage.setItem(BUG_KEY, JSON.stringify(bugs)); } catch { gdToast("Could not save the bug log (browser storage blocked)"); } bugBadge(); }
+function bugBadge() { const n = bugs.filter(b => b.status === "open").length; const e = $("bugBadge"); e.textContent = n; e.className = "inline-block min-w-[1.25rem] px-1 rounded-full text-[11px] text-center " + (n ? "bg-red-600 text-white" : "bg-slate-300 text-slate-700"); }
+function bugActiveTabLabel() { const b = document.querySelector("#tabs .tab.on"); return b ? b.textContent.trim() : ""; }
+function bugGuessArea() {
+  const t = document.body.dataset.tab, l = bugActiveTabLabel().toLowerCase();
+  if (t === "mc") return "Monte Carlo";
+  if (/statement|import|holding|account/.test(l)) return "PDF Statement Importer";
+  if (/corp|cda|rdtoh|passive|grip|tax/.test(l)) return "Corporate Tax / CDA / RDTOH";
+  if (/propert|real estate|rental|estate/.test(l)) return "Real Estate";
+  if (/schedule|drawdown|projection|withdraw/.test(l)) return "Drawdown Schedule";
+  return "UI / Other";
+}
+function bugWarnings() {
+  const out = new Set();
+  document.querySelectorAll('[role="alert"], .text-amber-700, .text-red-700, .text-amber-800').forEach(el => {
+    if (el.closest(".hidden") || el.closest("#bugDrawer") || el.closest("button") || !el.offsetParent) return;
+    const t = el.textContent.replace(/\s+/g, " ").replace(/\s*(Dismiss|Re-check.*)$/, "").trim();
+    if (t && t.length < 400) out.add(t);
+  });
+  const lines = [...out].map(t => "- " + t);
+  consoleBuf.slice(-10).forEach(t => lines.push("- console " + t));
+  return lines.length ? lines.join("\n") : "- (no active warnings on screen)";
+}
+function bugRender() {
+  const f = $("bugFilter").value, list = bugs.filter(b => f === "all" || b.status === f).sort((a, b) => b.created - a.created);
+  $("bugList").innerHTML = list.length ? list.map(b => `<li class="border rounded-lg p-2 ${b.status === "resolved" ? "bg-slate-50 opacity-70" : "bg-white"}" data-id="${b.id}">
+    <div class="flex items-start gap-2"><input type="checkbox" data-bact="toggle" ${b.status === "resolved" ? "checked" : ""} class="mt-0.5 accent-[#1f3864]" aria-label="Resolved">
+      <div class="flex-1"><div class="font-semibold text-slate-800 ${b.status === "resolved" ? "line-through" : ""}">${esc(b.title)}</div>
+      <div class="text-slate-500">${esc(b.severity)} · ${esc(b.area)}${b.tab ? " · tab: " + esc(b.tab) : ""} · ${new Date(b.created).toLocaleDateString()}</div>
+      ${b.details ? `<pre class="whitespace-pre-wrap font-sans mt-1">${esc(b.details)}</pre>` : ""}</div>
+      <div class="flex gap-1"><button type="button" class="btn !px-2" data-bact="edit">Edit</button><button type="button" class="btn !px-2" data-bact="del">Delete</button></div></div></li>`).join("")
+    : '<li class="text-slate-500">No bugs here.</li>';
+}
+function bugMd(open) {
+  const items = open ? bugs.filter(b => b.status === "open") : bugs;
+  if (!items.length) return "";
+  const head = open ? "Please investigate and fix the following open bugs in `retirement-calculator/index.html` (and `import_csv_portfolio.py` if a parsing rule changes). Make surgical edits only, and tell me which bug number each change addresses.\n\n" : "# Bugs\n\n";
+  return head + items.map((b, i) => `${i + 1}. **${b.title}** (${b.severity}, ${b.area}${b.tab ? "; tab: " + b.tab : ""})${b.status === "resolved" ? " [resolved]" : ""}\n${(b.details || "(no details)").split("\n").map(l => "   " + l).join("\n")}`).join("\n\n") + "\n";
+}
+function bugReset() { bugEditId = null; $("bugForm").reset(); $("bugSave").textContent = "Add bug"; $("bugCancel").classList.add("hidden"); $("bugArea").value = bugGuessArea(); }
+function bugOpen() { bugLoad(); if (bugEditId === null) $("bugArea").value = bugGuessArea(); bugRender(); $("bugDrawer").classList.remove("hidden"); $("bugTitle").focus(); }
+$("bugBtn").addEventListener("click", bugOpen);
+$("bugClose").addEventListener("click", () => $("bugDrawer").classList.add("hidden"));
+$("bugDrawer").addEventListener("click", e => { if (e.target === $("bugDrawer")) $("bugDrawer").classList.add("hidden"); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("bugDrawer").classList.contains("hidden")) $("bugDrawer").classList.add("hidden"); });
+$("bugFilter").addEventListener("change", bugRender);
+$("bugCancel").addEventListener("click", bugReset);
+$("bugForm").addEventListener("submit", e => {
+  e.preventDefault(); bugLoad();
+  let details = $("bugDet").value.trim();
+  if ($("bugAttach").checked) details += (details ? "\n\n" : "") + "Warnings on screen:\n" + bugWarnings();
+  const rec = { title: $("bugTitle").value.trim(), area: $("bugArea").value, severity: $("bugSev").value, details, tab: bugActiveTabLabel() };
+  if (!rec.title) return;
+  const ex = bugEditId && bugs.find(b => b.id === bugEditId);
+  if (ex) { Object.assign(ex, rec, { tab: ex.tab || rec.tab, updated: Date.now() }); }
+  else bugs.push({ id: "b" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "open", created: Date.now(), updated: Date.now(), ...rec });
+  bugPersist(); bugReset(); bugRender();
+});
+$("bugList").addEventListener("click", e => {
+  const a = e.target.closest("[data-bact]"); if (!a) return; if (a.dataset.bact === "toggle") return;
+  const id = a.closest("li").dataset.id; bugLoad(); const b = bugs.find(x => x.id === id); if (!b) return;
+  if (a.dataset.bact === "del") { if (!confirm(`Delete bug "${b.title}"?`)) return; bugs = bugs.filter(x => x.id !== id); if (bugEditId === id) bugReset(); bugPersist(); bugRender(); }
+  else if (a.dataset.bact === "edit") { bugEditId = id; $("bugTitle").value = b.title; $("bugArea").value = b.area; $("bugSev").value = b.severity; $("bugDet").value = b.details || ""; $("bugAttach").checked = false; $("bugSave").textContent = "Save changes"; $("bugCancel").classList.remove("hidden"); $("bugTitle").focus(); }
+});
+$("bugList").addEventListener("change", e => {
+  const a = e.target.closest('[data-bact="toggle"]'); if (!a) return;
+  bugLoad(); const b = bugs.find(x => x.id === a.closest("li").dataset.id); if (!b) return;
+  b.status = a.checked ? "resolved" : "open"; b.updated = Date.now(); bugPersist(); bugRender();
+});
+$("bugCopy").addEventListener("click", async () => {
+  bugLoad(); const md = bugMd(true); if (!md) { gdToast("No open bugs to copy"); return; }
+  try { await navigator.clipboard.writeText(md); gdToast("Copied open bugs as a Claude Code prompt"); }
+  catch { const t = document.createElement("textarea"); t.value = md; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); gdToast("Copied open bugs as a Claude Code prompt"); } catch { gdToast("Copy failed, use Download bugs.md"); } t.remove(); }
+});
+$("bugDl").addEventListener("click", () => {
+  bugLoad(); const md = bugMd(false); if (!md) { gdToast("No bugs to download"); return; }
+  const u = URL.createObjectURL(new Blob([md], { type: "text/markdown" })), a = document.createElement("a");
+  a.href = u; a.download = "bugs.md"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000);
+});
+bugLoad(); bugBadge();
 }
 </script>
 </body>
