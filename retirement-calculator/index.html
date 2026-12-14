@@ -489,6 +489,26 @@
       <section data-card="taxopt" data-title="Tax &amp; OAS Optimization" class="bg-white rounded-xl shadow-sm p-5 space-y-4 border-l-4 border-amber-600"><h2 class="font-semibold text-slate-800">Tax &amp; OAS Optimization</h2>
         <p class="text-xs text-slate-500">Live readouts from the active plan (2026 federal + BC rules, strategy shown below). Controls here are the same saved inputs used everywhere else; nothing is duplicated.</p>
         <div id="taxOptLive" class="space-y-3 text-sm"></div>
+        <details id="dqCard" class="border rounded-lg p-2">
+          <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Corporate Dividend Quick-Calculator</summary>
+          <div class="space-y-2 mt-2">
+            <p class="text-xs text-slate-500">Test a single-year payout without the 40-year schedule. Uses the 2026 federal + BC brackets, dividend tax credits and OAS threshold above. Standalone: it does not change any saved input.</p>
+            <div class="flex flex-wrap items-center gap-2"><button id="dqLoad" type="button" class="btn text-xs">Load from Year 1 / Current Inputs</button><span id="dqLoadNote" class="text-xs text-slate-500"></span></div>
+            <div class="cgrid">
+              <div><label for="dq_other">Other personal taxable income ($)</label><input id="dq_other" type="number" step="1000" value="0"></div>
+              <div><label for="dq_mode">Payout mode</label><select id="dq_mode"><option value="gross">Gross Dividend Paid ($)</option><option value="net">Target Net After-Tax Cash ($)</option></select></div>
+              <div><label for="dq_amt" id="dq_amtL">Amount ($)</label><input id="dq_amt" type="number" step="1000" value="100000"></div>
+              <div><label for="dq_type">Dividend type</label><select id="dq_type"><option value="N">Non-Eligible (15% gross-up)</option><option value="E">Eligible (38% gross-up)</option><option value="C">Capital Dividend - CDA (0% tax)</option><option value="A">Auto-Optimal Waterfall (CDA &rarr; Eligible/eRDTOH &rarr; Non-Eligible/nRDTOH)</option></select></div>
+              <div><label for="dq_cda">CDA balance ($)</label><input id="dq_cda" type="number" step="1000" value="0"></div>
+              <div><label for="dq_grip">GRIP balance ($)</label><input id="dq_grip" type="number" step="1000" value="0"></div>
+              <div><label for="dq_erd">eRDTOH ($)</label><input id="dq_erd" type="number" step="1000" value="0"></div>
+              <div><label for="dq_nrd">nRDTOH ($)</label><input id="dq_nrd" type="number" step="1000" value="0"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs"><label class="flex items-center gap-1"><input id="dq_oas" type="checkbox"> Age 65+ receiving OAS</label>
+              <span>OAS clawback threshold: <b id="dq_thr"></b></span><label class="flex items-center gap-1">OAS received ($/yr, caps the clawback) <input id="dq_oasAmt" type="number" step="100" value="8900" class="!w-24"></label></div>
+            <div id="dqOut" class="space-y-2"></div>
+          </div>
+        </details>
         <details id="optCard" class="border rounded-lg p-2" open>
           <summary class="font-semibold text-sm text-slate-800 cursor-pointer">Tax-Minimizing Compensation &amp; Drawdown Optimizer</summary>
           <div class="space-y-2 mt-2">
@@ -4459,6 +4479,95 @@ $("bugDl").addEventListener("click", () => {
   a.href = u; a.download = "bugs.md"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000);
 });
 bugLoad(); bugBadge();
+// ---------- Corporate Dividend Quick-Calculator (standalone single-year what-if; reads the engine's tax functions, changes no saved input) ----------
+(function () {
+  if (!$("dqCard")) return;
+  const g = id => num($(id).value), RF = TAX.RDTOH_Refund;
+  function persTax(other, E, N, S, age) {   // E / N = cash dividends, S = salary; federal + BC at 2026 brackets
+    const ti = other + S + E * (1 + TAX.GU_E) + N * (1 + TAX.GU_N);
+    const fed = fedTax(ti, E, N, 0, age, 1), bc = bcTax(ti, E, N, 0, age, 1);
+    return { ti, fed, bc };
+  }
+  function evalMix(m, c) {   // m = {cda, E, N, S}; c = context. Returns incremental personal tax, OAS recovery, corporate refund / deduction
+    const age = c.oas ? 66 : 50, gross = m.cda + m.E + m.N + m.S;
+    const a = persTax(c.other, 0, 0, 0, age), b = persTax(c.other, m.E, m.N, m.S, age);
+    const fed = b.fed - a.fed, bc = b.bc - a.bc;
+    const clawAt = ti => c.oas ? Math.min(c.oasAmt, TAX.OAS_Rate * Math.max(0, ti - c.thr)) : 0;
+    const claw = clawAt(b.ti) - clawAt(a.ti);
+    const needE = RF * m.E, takeE = Math.min(c.erd, needE), takeN = Math.min(c.nrd, needE - takeE + RF * m.N);
+    const refund = takeE + takeN, deduct = m.S * TAX.SBR;
+    const tax = fed + bc + claw, net = gross - tax;
+    return { gross, gu: m.E * TAX.GU_E + m.N * TAX.GU_N, taxable: b.ti - a.ti, fed, bc, claw, tax, net, refund, deduct, saved: refund + deduct, cost: tax - refund - deduct, m };
+  }
+  const mixFor = (kind, d, c) => {
+    if (kind === "C") return { cda: d, E: 0, N: 0, S: 0 };
+    if (kind === "E") return { cda: 0, E: d, N: 0, S: 0 };
+    if (kind === "N") return { cda: 0, E: 0, N: d, S: 0 };
+    if (kind === "S") return { cda: 0, E: 0, N: 0, S: d };
+    const cda = Math.min(d, c.cdaBal), e = Math.min(d - cda, c.grip);   // waterfall: CDA, then eligible (GRIP), then non-eligible
+    return { cda, E: e, N: d - cda - e, S: 0 };
+  };
+  function solve(kind, c) {   // returns the evaluation for the entered gross amount, or the gross that nets the target
+    if (c.mode === "gross") return evalMix(mixFor(kind, c.amt, c), c);
+    let lo = 0, hi = Math.max(1, c.amt * 3); while (evalMix(mixFor(kind, hi, c), c).net < c.amt && hi < 1e9) hi *= 2;
+    for (let k = 0; k < 50; k++) { const mid = (lo + hi) / 2; if (evalMix(mixFor(kind, mid, c), c).net >= c.amt) hi = mid; else lo = mid; }
+    return evalMix(mixFor(kind, hi, c), c);
+  }
+  function calc() {
+    const c = { other: g("dq_other"), mode: $("dq_mode").value, amt: Math.max(0, g("dq_amt")), oas: $("dq_oas").checked, oasAmt: Math.max(0, g("dq_oasAmt")), thr: TAX.OAS_Thr,
+      cdaBal: Math.max(0, g("dq_cda")), grip: Math.max(0, g("dq_grip")), erd: Math.max(0, g("dq_erd")), nrd: Math.max(0, g("dq_nrd")) };
+    const sel = $("dq_type").value;
+    $("dq_amtL").textContent = c.mode === "net" ? "Target net after-tax cash ($)" : "Gross dividend paid ($)";
+    $("dq_thr").textContent = fmt$(c.thr) + " (2026)";
+    const cols = [["C", "Capital (CDA)"], ["E", "Eligible"], ["N", "Non-Eligible"], ["S", "Salary / Bonus"]].map(([k, t]) => ({ k, t, r: solve(k, c) }));
+    const R = solve(sel, c), warn = [];
+    const f = fmt$, P = x => (x * 100).toFixed(1) + "%";
+    const sc = R.m.cda > c.cdaBal + 0.5 ? `CDA dividend ${f(R.m.cda)} exceeds the CDA balance ${f(c.cdaBal)} (excess is subject to Part III.1 tax).` : "";
+    if (sc) warn.push(sc);
+    if (R.m.E > c.grip + 0.5 && sel !== "A") warn.push(`Eligible dividend ${f(R.m.E)} exceeds GRIP ${f(c.grip)}: the excess would be an excessive eligible dividend.`);
+    const mixTxt = sel === "A" ? ` Waterfall: CDA ${f(R.m.cda)} + eligible ${f(R.m.E)} + non-eligible ${f(R.m.N)}.` : "";
+    const row = (l, v, cls) => `<div class="flex justify-between gap-3"><span>${l}</span><b class="${cls || ""}">${v}</b></div>`;
+    const detail = `<div class="border rounded-lg p-2 bg-slate-50 text-xs space-y-0.5">
+      <div class="font-semibold text-slate-800">Selected: ${$("dq_type").selectedOptions[0].textContent}</div>
+      ${row("Gross dividend paid" + (c.mode === "net" ? " (solved for the target net)" : ""), f(R.gross))}
+      ${row("Taxable gross-up added to income (" + f(R.gu) + " on top of the dividend)", f(R.taxable))}
+      ${row("Incremental federal tax (after dividend tax credit)", f(R.fed))}
+      ${row("Incremental BC tax (after dividend tax credit)", f(R.bc))}
+      ${row("Incremental OAS recovery tax (15% above " + f(c.thr) + ")", f(R.claw), R.claw > 0 ? "text-red-600" : "")}
+      ${row("Net after-tax cash kept", f(R.net), "text-emerald-700")}
+      ${row("Corporate RDTOH refund unlocked (38.33% of taxable dividend, capped by balances)", f(R.refund))}
+      ${row("Effective personal rate on the payout", R.gross > 0 ? P(R.tax / R.gross) : "n/a")}
+      ${mixTxt ? `<div class="text-slate-600">${mixTxt}</div>` : ""}
+      ${warn.map(w => `<div class="text-red-600">${w}</div>`).join("")}</div>`;
+    const line = (lab, fn, cls) => `<tr><th class="text-left font-normal !whitespace-normal">${lab}</th>${cols.map(x => `<td class="${x.k === sel ? "bg-amber-50 " : ""}${cls || ""}">${fn(x.r, x)}</td>`).join("")}</tr>`;
+    const strip = `<div class="overflow-x-auto"><table class="mini num w-full"><thead><tr><th></th>${cols.map(x => `<th class="${x.k === sel ? "bg-amber-50" : ""}">${x.t}</th>`).join("")}</tr></thead><tbody>
+      ${line("Gross payout", r => f(r.gross))}
+      ${line("Personal tax + OAS clawback", r => f(r.tax))}
+      ${line("Net after-tax cash kept", r => f(r.net), "text-emerald-700 font-semibold")}
+      ${line("Corporate tax refund / deduction saved", r => f(r.saved))}
+      ${line("Net combined family tax cost", r => f(r.cost), "font-semibold")}
+      ${line("Combined cost as % of gross", r => r.gross > 0 ? P(r.cost / r.gross) : "n/a")}
+    </tbody></table></div>
+    <p class="text-xs text-slate-500">Net combined cost = personal tax + OAS clawback &minus; corporate refund / deduction saved. The same ${c.mode === "net" ? "target net cash" : "dollar amount"} is used in every column. CDA is tax-free. Eligible dividends refund eRDTOH first, then nRDTOH; non-eligible refund nRDTOH only. Salary is deductible at the ${P(TAX.SBR)} small-business rate (employer CPP and the personal CPP deduction are not modelled). Shaded column = selected type${sel === "A" ? " (the waterfall mixes the columns)" : ""}.</p>`;
+    $("dqOut").innerHTML = detail + strip;
+  }
+  $("dqCard").addEventListener("input", calc); $("dqCard").addEventListener("change", calc);
+  $("dqLoad").addEventListener("click", () => {
+    const S = stratIdx(), r = last && last.rows && last.rows[S - 1] && last.rows[S - 1][0], I = state;
+    if (r) {
+      $("dq_other").value = Math.round(Math.max(0, r.niTest - (r.oasParts ? r.oasParts.div : 0)));
+      $("dq_cda").value = Math.round(r.cdaBal != null ? r.cdaBal + r.cdaDraw : num(I.Corp_CDA)); $("dq_grip").value = Math.round(num(I.Corp_GRIP));
+      $("dq_erd").value = Math.round(num(I.Corp_ERDTOH)); $("dq_nrd").value = Math.round(num(I.Corp_RDTOH));
+      $("dq_oas").checked = r.age >= 65 && r.oas > 0; $("dq_thr").textContent = fmt$(r.oasThr);
+      $("dqLoadNote").textContent = `Loaded Year 1 (${r.year}, age ${r.age}): other income = net income (OAS test) less grossed-up dividends; balances are opening balances.`;
+    } else {
+      $("dq_cda").value = num(I.Corp_CDA); $("dq_grip").value = num(I.Corp_GRIP); $("dq_erd").value = num(I.Corp_ERDTOH); $("dq_nrd").value = num(I.Corp_RDTOH);
+      $("dqLoadNote").textContent = "Loaded current inputs (no projection yet).";
+    }
+    calc();
+  });
+  calc();
+})();
 }
 </script>
 </body>
