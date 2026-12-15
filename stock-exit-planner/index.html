@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Entry/Exit &amp; Macro Planner (2026 BC tax rules)</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+  :root {
+    --surface: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e6e6e6; --navy: #1f3864; --navy2: #2f5597;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f8fafc; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text-primary); font-size: 14px; }
+  a { color: var(--navy2); }
+  .wrap { max-width: 80rem; margin: 0 auto; padding: 16px; }
+  .topnav { background: var(--navy); color: #fff; }
+  .topnav .in { max-width: 80rem; margin: 0 auto; padding: 8px 16px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .topnav b { margin-right: 12px; }
+  .topnav a { color: #dbe4f0; text-decoration: none; padding: 5px 10px; border-radius: 6px; font-weight: 600; font-size: 13px; }
+  .topnav a:hover { background: var(--navy2); color: #fff; } .topnav a.on { background: #fff; color: var(--navy); }
+  h1 { font-size: 24px; margin: 0 0 4px; color: var(--navy); } h2 { font-size: 16px; margin: 0; color: var(--navy); } h3 { font-size: 13px; margin: 10px 0 4px; color: var(--navy); }
+  .muted { color: #64748b; font-size: 12px; } .num { font-variant-numeric: tabular-nums; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-top: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .card > .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } .card > .hd .sp { flex: 1; }
+  .grid { display: grid; gap: 10px; } .g2 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } .g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .fld label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 2px; }
+  .fld input, .fld select, .fld textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; font-size: 13px; color: #0000ff; background: #fffbe6; font-family: inherit; }
+  .fld input[type=number] { text-align: right; } .fld textarea { resize: vertical; min-height: 54px; } .fld input[type=checkbox] { width: auto; }
+  .fld input:disabled { background: #eef2f7; color: #475569; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 9999px; background: #dbe4f0; outline: none; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--navy); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--navy); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+  .btn { border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: #f1f5f9; } .btn-primary { background: var(--navy); color: #fff; border-color: var(--navy); } .btn-primary:hover { background: var(--navy2); }
+  .btn-sm { padding: 3px 8px; font-size: 12px; }
+  .drop { border: 2px dashed #94a3b8; border-radius: 12px; padding: 18px; text-align: center; background: #f8fafc; color: #475569; cursor: pointer; }
+  .drop.over { border-color: var(--navy2); background: #eaf2ff; }
+  table { border-collapse: collapse; width: 100%; } th { background: var(--navy); color: #fff; font-weight: 600; text-align: right; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; } td { padding: 4px 8px; text-align: right; font-size: 12.5px; border-top: 1px solid #eef2f7; white-space: nowrap; }
+  tr:nth-child(even) td { background: #f5f7fa; } .tscroll { overflow-x: auto; }
+  td input, td select { border: 1px solid #cbd5e1; border-radius: 6px; padding: 2px 6px; font-size: 12.5px; color: #0000ff; background: #fffbe6; font-family: inherit; }
+  td input[type=number] { width: 7rem; text-align: right; }
+  .pos-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .pos { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; background: #fff; border-left: 5px solid #94a3b8; }
+  .pos.l0 { border-left-color: var(--s6); } .pos.l1 { border-left-color: var(--s4); } .pos.l2 { border-left-color: var(--s2); } .pos.l3 { border-left-color: var(--s7); } .pos.l4 { border-left-color: var(--s8); }
+  .pos .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .pos .tk { font-weight: 700; font-size: 16px; color: var(--navy); }
+  .badge { display: inline-block; border-radius: 9999px; padding: 2px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .b0 { background: #dcfce7; color: #166534; } .b1 { background: #fef3c7; color: #92400e; } .b2 { background: #ffedd5; color: #9a3412; } .b3 { background: #ede9fe; color: #5b21b6; } .b4 { background: #fee2e2; color: #991b1b; }
+  .acct { background: #eaf2ff; color: var(--navy); } .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin: 8px 0; font-size: 12px; } .kv span { color: #64748b; display: block; font-size: 11px; } .kv b { font-variant-numeric: tabular-nums; }
+  .gauge { position: relative; height: 14px; border-radius: 7px; background: #e2e8f0; margin: 18px 4px 22px; }
+  .gauge .z { position: absolute; top: 0; bottom: 0; } .gauge .mk { position: absolute; top: -5px; width: 3px; height: 24px; background: #334155; border-radius: 2px; transform: translateX(-1px); }
+  .gauge .mk::after { content: attr(data-l); position: absolute; top: 25px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #475569; white-space: nowrap; font-style: normal; }
+  .gauge .mk.px { background: #000; width: 5px; height: 28px; top: -7px; border-radius: 3px; } .gauge .mk.px::after { top: -17px; font-weight: 700; color: #000; }
+  .why { font-size: 11.5px; color: #475569; margin: 4px 0 0; padding-left: 16px; } .why li.l1 { color: #92400e; } .why li.l2 { color: #9a3412; } .why li.l3 { color: #5b21b6; } .why li.l4 { color: #991b1b; }
+  .kpis { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 8px 0; } .kpi { background: #f1f5f9; border-radius: 8px; padding: 8px 10px; } .kpi span { font-size: 11px; color: #64748b; display: block; } .kpi b { font-size: 16px; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .kpi.warn { background: #fee2e2; } .kpi.warn b { color: #991b1b; } .kpi.good { background: #dcfce7; } .kpi.good b { color: #166534; }
+  .note { font-size: 12px; background: #fffbe6; border: 1px solid #fde68a; border-radius: 8px; padding: 6px 10px; margin: 6px 0; } .note.red { background: #fee2e2; border-color: #fca5a5; }
+  .chartbox { position: relative; height: 380px; } dialog { border: 0; border-radius: 14px; padding: 0; width: min(900px, 96vw); box-shadow: 0 10px 40px rgba(0,0,0,.35); } dialog::backdrop { background: rgba(15,23,42,.45); }
+  dialog form { padding: 16px; max-height: 92vh; overflow: auto; } .sec { border-top: 1px solid #e2e8f0; margin-top: 12px; padding-top: 4px; }
+  .rule { display: grid; grid-template-columns: 2fr 0.8fr 1fr 1fr; gap: 6px; margin-bottom: 6px; } .row-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #toast { position: fixed; bottom: 16px; right: 16px; background: var(--navy); color: #fff; padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 28rem; z-index: 50; } #toast.on { opacity: 1; }
+  @media print { .topnav, .btn, .drop { display: none; } }
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="Apps"><div class="in"><b>BC Planning Suite</b>
+  <a href="../retirement-calculator/index.html">Retirement &amp; Estate Calculator</a>
+  <a href="./index.html" class="on" aria-current="page">Stock Entry/Exit &amp; Macro Planner</a>
+  <a href="../retirement-calculator/corporate-tax-guide.html">Corporate Tax Guide</a></div></nav>
+<div class="wrap">
+  <header>
+    <h1>Stock Entry/Exit &amp; Macro Planner</h1>
+    <p class="muted" style="max-width:60rem">Tiered price targets, macro triggers and 2026 federal + BC after-tax exit math for Personal Non-Reg, TFSA, RRSP and corporate (CCPC) accounts. CSV files are read in your browser and never uploaded; positions live in this browser's localStorage (<code>bc_stock_exit_planner_v1</code>). Sample data is made up. Planning estimates only, not tax or investment advice.</p>
+  </header>
+
+  <section class="card" id="setCard"><div class="hd"><h2>Global assumptions</h2><span class="sp"></span><span class="muted">Yellow cells are inputs</span></div>
+    <div class="grid g4 fld">
+      <div><label for="fx">USD/CAD exchange rate (1 USD = ? CAD)</label><input id="fx" type="number" step="0.0001" min="0.5"></div>
+      <div><label for="bcRate">Personal marginal rate on gains, BC (<span id="bcRateTxt"></span>%)</label><input id="bcRate" type="range" min="20" max="53.5" step="0.01"><input id="bcRateN" type="number" step="0.01" style="margin-top:4px"></div>
+      <div><label for="rrspRate">Expected RRSP/RRIF withdrawal marginal rate (%)</label><input id="rrspRate" type="number" step="0.01"></div>
+      <div><label for="tlh">Tax-Loss Harvesting offset</label><select id="tlh"><option value="1">On: pair losers with realized winners</option><option value="0">Off</option></select></div>
+    </div>
+    <h3>Corporate pools (CCPC, associated group: Lexan Holdings Inc. / Dr. Wayne A. Dong Inc.)</h3>
+    <div class="grid g4 fld">
+      <div><label for="cCda">Existing CDA balance ($)</label><input id="cCda" type="number" step="1000"></div>
+      <div><label for="cNerd">Existing NERDTOH balance ($)</label><input id="cNerd" type="number" step="1000"></div>
+      <div><label for="cAaii">Other AAII this fiscal year ($)</label><input id="cAaii" type="number" step="1000"></div>
+      <div><label for="cAbi">Active business income, for SBD ($)</label><input id="cAbi" type="number" step="10000"></div>
+    </div>
+    <p class="muted">AAII = interest, foreign dividends, rent and other passive income plus the taxable half of net capital gains. Enter everything except the planned exits below. The retirement app's pools (Corp_CDA / Corp_RDTOH) can be copied here.</p>
+  </section>
+
+  <section class="card" id="impCard"><div class="hd"><h2>1. Import brokerage CSV (Wealthsimple · TD Direct Investing · Interactive Brokers)</h2></div>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop CSV files or click to choose">Drag &amp; drop holdings or trade-history CSVs here, or click to choose files<input id="file" type="file" accept=".csv,text/csv,.txt" multiple hidden></div>
+    <div class="grid g4 fld" style="margin-top:8px">
+      <div><label for="impAcct">Account type when the file does not say</label><select id="impAcct"><option value="NONREG">Personal Non-Reg</option><option value="TFSA">TFSA</option><option value="RRSP">RRSP</option><option value="CORP">Corporate HoldCo</option></select></div>
+      <div><label for="impCcy">Currency when the file does not say</label><select id="impCcy"><option>CAD</option><option>USD</option></select></div>
+      <div><label>Try a made-up sample file</label><div class="row-actions"><button class="btn btn-sm" data-sample="ws">Wealthsimple</button><button class="btn btn-sm" data-sample="wsact">WS activity</button><button class="btn btn-sm" data-sample="td">TD holdings</button><button class="btn btn-sm" data-sample="tdtx">TD trades</button><button class="btn btn-sm" data-sample="ibkr">IBKR statement</button><button class="btn btn-sm" data-sample="flex">IBKR Flex</button></div></div>
+    </div>
+    <p class="muted">Auto-detects holdings and trade-history exports. Trade history is folded into quantity and weighted-average ACB (commissions added to cost; last trade price used as the market price, so update it). USD ACB uses your global rate unless you set a historical FX on the position. Every import is previewed before it changes anything.</p>
+    <div id="impOut"></div>
+  </section>
+
+  <section class="card"><div class="hd"><h2>2. Positions, trade plans &amp; macro triggers</h2><span class="sp"></span>
+    <button class="btn btn-primary" id="addPos">+ Add / Edit Position</button><button class="btn" id="loadSample">Load sample presets</button><button class="btn" id="autoSim">Simulate all active signals</button><button class="btn" id="clearSim">Clear simulated exits</button></div>
+    <div id="posGrid" class="pos-grid"></div>
+    <h3 style="margin-top:14px">Macro indicators (current values drive the triggers)</h3>
+    <div class="tscroll"><table id="macroTbl"></table></div>
+    <div class="row-actions fld" style="margin-top:6px"><input id="mName" placeholder="Custom indicator name" style="width:14rem"><input id="mUnit" placeholder="unit" style="width:6rem"><input id="mVal" type="number" placeholder="value" style="width:7rem"><button class="btn btn-sm" id="mAdd">Add custom indicator</button></div>
+    <p class="muted">Shock β: share of the Macro Shock % that moves the indicator (and the stock via its own β on the position). USD/CAD is linked to the global rate. Illustrative starting values: replace them with live data.</p>
+  </section>
+
+  <section class="card"><div class="hd"><h2>3. 2026 BC after-tax exit calculator</h2></div>
+    <div id="exitOut"></div>
+  </section>
+
+  <section class="card"><div class="hd"><h2>Chart 1 · Position target ladder &amp; risk/reward</h2><span class="sp"></span><button class="btn btn-sm" data-pop="ladder">Pop Out Chart in New Window</button></div>
+    <div class="chartbox"><canvas id="chLadder"></canvas></div><p class="muted">Each row is scaled to 100% = entry ACB (native currency) so holdings compare. Diamond = current price.</p></section>
+
+  <section class="card"><div class="hd"><h2>Chart 2 · Gross vs after-tax exit proceeds</h2><span class="sp"></span>
+    <span class="fld"><select id="c2group" aria-label="Group chart 2 by"><option value="pos">By position</option><option value="acct">By account</option></select></span><button class="btn btn-sm" data-pop="proceeds">Pop Out Chart in New Window</button></div>
+    <div class="chartbox"><canvas id="chProceeds"></canvas></div><p class="muted">Bars total the gross CAD proceeds of the planned exits. Corporate bars: 50% of the gain to CDA, 15.335% of the gain refundable via NERDTOH, 10% permanent drag.</p></section>
+
+  <section class="card"><div class="hd"><h2>Chart 3 · Macro &amp; FX sensitivity simulator</h2><span class="sp"></span><button class="btn btn-sm" data-pop="sim">Pop Out Chart in New Window</button></div>
+    <div class="grid g2 fld"><div><label for="simFx">USD/CAD: <b id="simFxT"></b></label><input id="simFx" type="range" min="1.1" max="1.7" step="0.005"></div>
+      <div><label for="simShock">Macro shock: <b id="simShockT"></b></label><input id="simShock" type="range" min="-40" max="40" step="1" value="0"></div></div>
+    <div class="kpis" id="simKpi"></div><div class="chartbox"><canvas id="chSim"></canvas></div>
+    <p class="muted">Shock moves each stock by its β and each macro indicator by its shock β, then re-runs every trigger and the "auto" exits (signal positions sold at the shocked price). Dots mark the slider position.</p></section>
+
+  <section class="card"><div class="hd"><h2>4. Backup &amp; Retirement Calculator integration</h2></div>
+    <div class="row-actions"><button class="btn" id="bkExport">Export JSON backup</button><button class="btn" id="bkImport">Restore JSON backup</button><input id="bkFile" type="file" accept=".json,application/json" hidden>
+      <button class="btn btn-primary" id="exRet">Export Post-Exit Balances to Retirement App</button><button class="btn" id="exRetLs">Add to Retirement App scenarios (this browser)</button><button class="btn" id="resetAll">Reset planner</button></div>
+    <div id="exOut"></div>
+    <p class="muted">The export replaces the RRSP, TFSA, Non-Reg and Corporate portfolio balances with the planner's remaining positions plus net cash proceeds, and updates CDA, NERDTOH and prior-year AAII. It covers only the accounts held in this planner; cash and other holdings kept elsewhere in the retirement app are not included. Because the retirement app resets every field a scenario omits when it is loaded, use "Add to Retirement App scenarios" to overlay these balances on a scenario you already saved there.</p>
+  </section>
+</div>
+
+<dialog id="dlg"><form id="posForm" method="dialog"><div class="hd" style="display:flex;align-items:center"><h2 id="dlgTitle">Position</h2><span style="flex:1"></span><button type="button" class="btn btn-sm" id="dlgX">Close</button></div>
+  <div class="grid g4 fld">
+    <div><label for="f_ticker">Ticker</label><input id="f_ticker" required></div><div style="grid-column:span 2"><label for="f_name">Security name</label><input id="f_name"></div>
+    <div><label for="f_account">Account type</label><select id="f_account"><option value="NONREG">Personal Non-Reg</option><option value="TFSA">TFSA</option><option value="RRSP">RRSP</option><option value="CORP">Corporate HoldCo</option></select></div>
+    <div id="f_entW"><label for="f_entity">Corporation</label><select id="f_entity"><option>Lexan Holdings Inc.</option><option>Dr. Wayne A. Dong Inc.</option></select></div>
+    <div><label for="f_ccy">Currency</label><select id="f_ccy"><option>CAD</option><option>USD</option></select></div>
+    <div><label for="f_qty">Quantity</label><input id="f_qty" type="number" step="any" min="0"></div>
+    <div><label for="f_price">Current market price</label><input id="f_price" type="number" step="any" min="0"></div>
+    <div><label for="f_acb">Average cost base / share (ACB)</label><input id="f_acb" type="number" step="any" min="0"></div>
+    <div><label for="f_acbCcy">ACB currency</label><select id="f_acbCcy"><option>CAD</option><option>USD</option></select></div>
+    <div><label for="f_acbFx">Historical USD/CAD at purchase (optional)</label><input id="f_acbFx" type="number" step="0.0001" placeholder="blank = today's rate"></div>
+    <div><label for="f_beta">Macro shock β (stock)</label><input id="f_beta" type="number" step="0.1"></div>
+  </div>
+  <p class="muted">CRA reports gains in CAD: USD proceeds convert at today's rate, USD ACB at the historical rate you enter (else today's), so FX moves are part of the gain.</p>
+  <div class="sec"><h3>Thesis &amp; catalyst log</h3><div class="grid g2 fld">
+    <div><label for="f_thesis">Entry thesis (why I bought)</label><textarea id="f_thesis"></textarea></div>
+    <div><label for="f_cat">Upcoming catalysts / dates</label><textarea id="f_cat"></textarea></div>
+    <div><label for="f_inv">Thesis invalidation rules</label><textarea id="f_inv"></textarea></div>
+    <div><label for="f_invd">Invalidation rule has been triggered</label><select id="f_invd"><option value="0">No: thesis intact</option><option value="1">Yes: forces EXIT SIGNAL</option></select></div></div></div>
+  <div class="sec"><h3>Tiered price targets &amp; sizing (position currency)</h3><div class="grid g4 fld">
+    <div><label for="f_stop">Stop-loss / floor price</label><input id="f_stop" type="number" step="any" min="0"></div>
+    <div><label for="f_t1">Target 1: partial trim price</label><input id="f_t1" type="number" step="any" min="0"></div>
+    <div><label for="f_trim">Trim % of position</label><input id="f_trim" type="number" step="1" min="0" max="100"></div>
+    <div><label for="f_t2">Target 2: base full exit</label><input id="f_t2" type="number" step="any" min="0"></div>
+    <div><label for="f_t3">Target 3: bull stretch</label><input id="f_t3" type="number" step="any" min="0"></div>
+    <div><label for="f_sim">Exit to simulate</label><select id="f_sim"><option value="auto">Auto: follow status signal</option><option value="none">None</option><option value="trim">Trim at Target 1</option><option value="exit2">Full exit at Target 2</option><option value="exit3">Full exit at Target 3</option><option value="stop">Full exit at stop-loss</option><option value="market">Full exit at market</option></select></div></div>
+    <div id="f_risk" class="muted" style="margin-top:4px"></div></div>
+  <div class="sec"><h3>Macro driver rules (up to 3)</h3><div id="f_rules"></div></div>
+  <div class="row-actions" style="margin-top:12px"><button type="submit" class="btn btn-primary" id="dlgSave">Save position</button><button type="button" class="btn" id="dlgCancel">Cancel</button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+// ============================ LOGIC-START ============================
+// Pure functions (no DOM): CSV parsing, importers, status engine, 2026 BC tax engine. Parsing rules are a port of retirement-calculator/index.html (IMPORT-START).
+const ACCT_LABEL = { NONREG: "Personal Non-Reg", TFSA: "TFSA", RRSP: "RRSP", CORP: "Corporate HoldCo" };
+const ENTITIES = ["Lexan Holdings Inc.", "Dr. Wayne A. Dong Inc."];
+const T26 = { CG_INCL: 0.5, CORP_PASS: 0.5067, NERD_ADD: 0.3067, AAII_THR: 50000, AAII_END: 150000, SBD_LIMIT: 500000, GRIND: 5, SBR: 0.11, GENR: 0.27, TOP: 0.535 };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const nz = (v, d = 0) => (Number.isFinite(+v) && v !== "" && v !== null ? +v : d);
+
+function parseCSV(text) {
+  text = String(text).replace(/^﻿/, ""); const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(f); f = ""; rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ""));
+}
+function parseNum(v) {      // '$1,234.50' -> 1234.5, '(12.00)' -> -12, '1.5E+03' -> 1500
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return isNaN(v) ? null : v;
+  let s = String(v).trim().replace(/−/g, "-");
+  if (["", "-", "--", "n/a", "N/A", "NA"].includes(s)) return null;
+  const neg = s.startsWith("(") && s.endsWith(")");
+  s = s.replace(/[\s$,()]/g, "").replace(/(CAD|USD)$/i, "");
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return null;
+  const x = Number(s); return neg ? -Math.abs(x) : x;
+}
+function currency(v, def = "CAD") {
+  const s = String(v || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!s) return def; if (["USD", "US", "USDOLLAR"].includes(s)) return "USD"; if (["CAD", "CA", "C"].includes(s)) return "CAD"; return s;
+}
+function findCol(low, names, excl = [], used = []) {
+  for (const n of names) { const i = low.findIndex((h, j) => h === n && !used.includes(j)); if (i >= 0) return i; }
+  for (const n of names) { if (n.length < 5) continue;
+    const i = low.findIndex((h, j) => h.includes(n) && !used.includes(j) && !excl.some(w => h.includes(w))); if (i >= 0) return i; }
+  return null;
+}
+const colRx = (low, rx, excl) => { const i = low.findIndex(h => rx.test(h) && !(excl && excl.test(h))); return i >= 0 ? i : null; };
+const cell = (r, i) => (i !== null && i !== undefined && i < r.length ? String(r[i] ?? "").trim() : "");
+function findHeader(rows, pred, limit = 80) {
+  for (let i = 0; i < Math.min(limit, rows.length); i++) {
+    const low = rows[i].map(c => String(c ?? "").trim().toLowerCase());
+    if (low.some(Boolean) && pred(low)) return [i, low];
+  }
+  return [null, null];
+}
+function classifyAcct(text) {       // account text -> NONREG | TFSA | RRSP | CORP | null
+  const t = String(text || "").replace(/[_/]+/g, " ").toLowerCase();
+  if (/\btfsa\b|tax[- ]?free savings|\bceli\b/.test(t)) return "TFSA";
+  if (/\brrsp\b|\brrif\b|\blira\b|\blif\b|\blrsp\b|\bprif\b|\bspousal\b|registered retirement|\breer\b|\bferr\b/.test(t)) return "RRSP";
+  if (/\bcorp\b|corporat|holdco|hold co\b|\binc\b|\bltd\b|\bholdings?\b|professional|business/.test(t)) return "CORP";
+  if (/non[- ]?reg(istered)?|margin|individual|joint|\bcash\b|personal|taxable|unregistered|brokerage/.test(t)) return "NONREG";
+  return null;
+}
+const guessEntity = t => /\bdong\b|\bwayne\b|operating|medical|professional/i.test(t || "") ? ENTITIES[1] : ENTITIES[0];
+const isCashSym = s => /^(cash|cad|usd|\$cash|cad cash|usd cash|cash cad|cash usd)$/i.test(String(s).trim());
+
+function mkPos(o, d) {
+  const acct = o.acctText ? classifyAcct(o.acctText) : null;
+  return { ticker: String(o.ticker || "").trim(), name: String(o.name || "").trim(), account: acct || d.account, guessed: !acct,
+    entity: guessEntity(o.acctText + " " + (d.fileName || "")), ccy: o.ccy || d.ccy, qty: o.qty, acb: o.acb, acbCcy: o.acbCcy || o.ccy || d.ccy, price: o.price,
+    source: o.source, acctText: o.acctText || "", note: o.note || "" };
+}
+// Trade history -> positions: chronological weighted-average cost. Buys add qty*price+fee; sells remove qty at the running average.
+function foldTrades(trades, d, source) {
+  const map = new Map(), order = trades.map((t, i) => ({ t, i }));
+  const dk = s => String(s || "").replace(/\D/g, "").slice(0, 14).padEnd(14, "0");
+  order.sort((a, b) => dk(a.t.date).localeCompare(dk(b.t.date)) || a.i - b.i);
+  for (const { t } of order) {
+    const k = [t.acctText, t.ticker, t.ccy].join("|"); let p = map.get(k);
+    if (!p) { p = { ...t, qty: 0, cost: 0 }; map.set(k, p); }
+    if (t.name && !p.name) p.name = t.name;
+    if (t.side === "buy") { p.qty += t.qty; p.cost += t.qty * t.price + Math.abs(t.fee || 0); }
+    else { const avg = p.qty > 0 ? p.cost / p.qty : 0, q = Math.min(t.qty, p.qty); p.cost -= avg * q; p.qty -= q; }
+    p.last = t.price;
+  }
+  const out = [];
+  for (const p of map.values()) if (p.qty > 1e-6) out.push(mkPos({ ticker: p.ticker, name: p.name, acctText: p.acctText, ccy: p.ccy, qty: +p.qty.toFixed(6), acb: +(p.cost / p.qty).toFixed(4), acbCcy: p.ccy, price: p.last, source,
+    note: "Built from trade history; price = last trade" }, d));
+  return out;
+}
+const sideOf = s => { const t = String(s || "").toLowerCase(); if (/\b(buy|bought|purchase)\b|^buy|^b$/.test(t)) return "buy"; if (/\b(sell|sold|sale)\b|^sell|^s$/.test(t)) return "sell"; return null; };
+
+function parseHoldings(rows, hi, low, source, d) {
+  const ci = { acct: findCol(low, ["account type", "account classification", "account name", "account"]), sym: findCol(low, ["symbol", "ticker"]),
+    name: findCol(low, ["name", "security name", "description", "security"]), qty: findCol(low, ["quantity", "shares", "units"]),
+    px: findCol(low, ["market price", "last price", "price"], ["currency", "average", "avg"]),
+    mv: findCol(low, ["market value", "total market value", "current value", "value"], ["currency", "unrealized", "%", "change"]),
+    cur: findCol(low, ["market price currency", "market value currency", "currency", "curr", "ccy"]),
+    bvMkt: colRx(low, /book (value|cost).*\((market|mkt)( currency)?\)/), bvCad: colRx(low, /book (value|cost).*cad/),
+    bv: colRx(low, /book (value|cost)|cost basis|adjusted cost|^acb$|total cost/, /per share|average|avg|currency|cad|\((market|mkt)/) };
+  const pre = rows.slice(0, hi).map(r => r.join(" ")).join(" "), preCur = /\busd\b|u\.s\. dollar/i.test(pre) ? "USD" : d.ccy, out = [];
+  for (const r of rows.slice(hi + 1)) {
+    const symbol = cell(r, ci.sym), desc = cell(r, ci.name);
+    if (!symbol || /^\s*(grand\s+)?total/i.test(`${symbol} ${desc}`) || isCashSym(symbol)) continue;
+    const qty = parseNum(cell(r, ci.qty)); if (!qty || qty <= 0) continue;
+    const mv = parseNum(cell(r, ci.mv)); let px = parseNum(cell(r, ci.px)); if (px === null && mv !== null) px = mv / qty;
+    if (px === null) continue;
+    const ccy = currency(cell(r, ci.cur), preCur); let acb = null, acbCcy = ccy;
+    const bm = parseNum(cell(r, ci.bvMkt)), bc = parseNum(cell(r, ci.bvCad)), bg = parseNum(cell(r, ci.bv));
+    if (bm !== null) acb = bm / qty; else if (bc !== null) { acb = bc / qty; acbCcy = "CAD"; } else if (bg !== null) acb = bg / qty;
+    const note = acb === null ? "No book value in file: ACB set to price, edit it" : "";
+    out.push(mkPos({ ticker: symbol, name: desc, acctText: [cell(r, ci.acct), pre.length < 400 ? pre : ""].join(" "), ccy, qty, acb: acb ?? px, acbCcy, price: px, source, note }, d));
+  }
+  return out;
+}
+function parseTrades(rows, hi, low, source, d) {
+  const ci = { date: findCol(low, ["transaction_date", "transaction date", "trade date", "date"]), acct: findCol(low, ["account_type", "account type", "account"]),
+    act: findCol(low, ["activity_sub_type", "action", "activity", "type", "direction", "buy/sell"]), act2: findCol(low, ["activity_type", "direction"]),
+    sym: findCol(low, ["symbol", "ticker"]), name: findCol(low, ["name", "description"]), qty: findCol(low, ["quantity", "shares"]),
+    px: findCol(low, ["unit_price", "price", "tradeprice", "t. price"]), fee: findCol(low, ["commission", "fee", "ibcommission", "comm/fee"]), cur: findCol(low, ["currency", "curr"]) };
+  const pre = rows.slice(0, hi).map(r => r.join(" ")).join(" "), trades = [];
+  for (const r of rows.slice(hi + 1)) {
+    const side = sideOf(cell(r, ci.act)) || sideOf(cell(r, ci.act2)); if (!side) continue;
+    const ticker = cell(r, ci.sym), qty = Math.abs(parseNum(cell(r, ci.qty)) || 0), price = parseNum(cell(r, ci.px)); if (!ticker || !qty || price === null) continue;
+    trades.push({ date: cell(r, ci.date), ticker, name: cell(r, ci.name), side, qty, price, fee: parseNum(cell(r, ci.fee)) || 0, ccy: currency(cell(r, ci.cur), d.ccy), acctText: (cell(r, ci.acct) + " " + pre).trim() });
+  }
+  return foldTrades(trades, d, source);
+}
+function parseIbkrActivity(rows, d) {
+  const secs = {}; let info = "";
+  for (const r of rows) {
+    const sec = String(r[0] || "").trim(), kind = String(r[1] || "").trim().toLowerCase(); if (!sec) continue;
+    secs[sec] = secs[sec] || [];
+    if (kind === "header") secs[sec].push({ h: r.slice(2).map(x => String(x).trim().toLowerCase()), data: [] });
+    else if (kind === "data" && secs[sec].length) secs[sec][secs[sec].length - 1].data.push(r.slice(2).map(x => String(x).trim()));
+  }
+  for (const b of secs["Account Information"] || []) for (const x of b.data) if (/^(account alias|name|account)$/i.test(x[0]) && x[1]) info += " " + x[1];
+  const stock = v => /stock|etf|equit/i.test(v || ""), out = [];
+  for (const b of secs["Open Positions"] || []) {
+    const g = n => findCol(b.h, [n]); const di = g("datadiscriminator"), ac = g("asset category"), cu = g("currency"), sy = g("symbol"), q = g("quantity"), cp = g("cost price"), cb = g("cost basis"), cl = g("close price");
+    for (const x of b.data) {
+      if (di !== null && x[di] && !/summary/i.test(x[di])) continue; if (ac !== null && !stock(x[ac])) continue;
+      const qty = parseNum(x[q]), px = parseNum(x[cl]); if (!qty || px === null) continue;
+      const acb = parseNum(x[cp]) ?? (parseNum(x[cb]) !== null ? parseNum(x[cb]) / qty : px);
+      out.push(mkPos({ ticker: x[sy], name: x[sy], acctText: info, ccy: currency(x[cu], d.ccy), qty, acb, price: px, source: "Interactive Brokers" }, d));
+    }
+  }
+  if (out.length) return out;
+  const trades = [];
+  for (const b of secs["Trades"] || []) {
+    const g = n => findCol(b.h, [n]); const di = g("datadiscriminator"), ac = g("asset category"), cu = g("currency"), sy = g("symbol"), dt = g("date/time"), q = g("quantity"), tp = g("t. price"), fe = g("comm/fee");
+    for (const x of b.data) {
+      if (di !== null && x[di] && !/order|trade/i.test(x[di])) continue; if (ac !== null && !stock(x[ac])) continue;
+      const qn = parseNum(x[q]), px = parseNum(x[tp]); if (!qn || px === null || !x[sy]) continue;
+      trades.push({ date: x[dt], ticker: x[sy], name: x[sy], side: qn > 0 ? "buy" : "sell", qty: Math.abs(qn), price: px, fee: parseNum(x[fe]) || 0, ccy: currency(x[cu], d.ccy), acctText: info });
+    }
+  }
+  return foldTrades(trades, d, "Interactive Brokers");
+}
+function parseIbkrFlex(rows, hi, low, d) {
+  const g = n => findCol(low, [n]), id = g("clientaccountid"), al = g("accountalias"), sy = g("symbol"), ds = g("description"), ac = g("assetclass"), cu = g("currencyprimary") ?? g("currency");
+  const pos = g("position") ?? g("quantity"), mk = g("markprice"), cbp = g("costbasisprice"), cbm = g("costbasismoney"), tp = g("tradeprice"), bs = g("buy/sell"), dt = g("tradedate") ?? g("datetime"), qty = g("quantity"), fee = g("ibcommission");
+  const out = [], trades = [];
+  for (const r of rows.slice(hi + 1)) {
+    if (cell(r, sy) === "" || cell(r, sy).toLowerCase() === "symbol") continue;
+    const acctText = (cell(r, al) + " " + (cell(r, id) ? "" : "")).trim() || d.account, ccy = currency(cell(r, cu), d.ccy);
+    if (/^cash$/i.test(cell(r, ac)) || (ac !== null && cell(r, ac) && !/stk|stock|etf|equit/i.test(cell(r, ac)))) continue;
+    if (tp !== null && bs !== null) { const side = sideOf(cell(r, bs)), q = Math.abs(parseNum(cell(r, qty)) || 0), px = parseNum(cell(r, tp)); if (side && q && px !== null) trades.push({ date: cell(r, dt), ticker: cell(r, sy), name: cell(r, ds), side, qty: q, price: px, fee: parseNum(cell(r, fee)) || 0, ccy, acctText: cell(r, al) || "" }); continue; }
+    const q = parseNum(cell(r, pos)), px = parseNum(cell(r, mk)); if (!q || q <= 0 || px === null) continue;
+    let acb = parseNum(cell(r, cbp)); if (acb === null && parseNum(cell(r, cbm)) !== null) acb = parseNum(cell(r, cbm)) / q;
+    out.push(mkPos({ ticker: cell(r, sy), name: cell(r, ds), acctText: cell(r, al), ccy, qty: q, acb: acb ?? px, price: px, source: "Interactive Brokers" }, d));
+  }
+  return out.concat(foldTrades(trades, d, "Interactive Brokers"));
+}
+// Detect broker + file kind, then parse. d = {account, ccy, fileName}. Returns {broker, kind, positions, warning}.
+function parseBrokerCsv(text, d) {
+  const rows = parseCSV(text), fn = d.fileName || "";
+  if (!rows.length) return { broker: "?", kind: "empty", positions: [], warning: "Empty file" };
+  if (rows.slice(0, 80).some(r => /^(Statement|Open Positions|Trades|Account Information|Positions and Mark-to-Market)$/i.test(String(r[0]).trim()) && /^(Header|Data|MetaInfo)$/i.test(String(r[1]).trim())))
+    return { broker: "Interactive Brokers", kind: "Activity Statement", positions: parseIbkrActivity(rows, d) };
+  let [hi, low] = findHeader(rows, l => l.includes("clientaccountid") || (l.includes("symbol") && (l.includes("markprice") || l.includes("costbasisprice") || l.includes("tradeprice"))));
+  if (hi !== null) return { broker: "Interactive Brokers", kind: "Flex Query", positions: parseIbkrFlex(rows, hi, low, d) };
+  [hi, low] = findHeader(rows, l => l.includes("activity_type") || l.includes("net_cash_amount") || (l.includes("transaction_date") && l.includes("unit_price")));
+  if (hi !== null) return { broker: "Wealthsimple", kind: "Activity (trades)", positions: parseTrades(rows, hi, low, "Wealthsimple", d) };
+  [hi, low] = findHeader(rows, l => (l.includes("transaction date") || l.includes("trade date")) && l.includes("quantity") && l.includes("price") && l.some(h => /^(action|activity|type|buy\/sell)$/.test(h)));
+  if (hi !== null) return { broker: "TD Direct Investing", kind: "WebBroker transactions", positions: parseTrades(rows, hi, low, "TD Direct Investing", d) };
+  [hi, low] = findHeader(rows, l => l.some(h => h === "symbol" || h === "ticker") && l.some(h => /quantity|shares|units/.test(h)));
+  if (hi !== null) {
+    const ws = low.some(h => /book value \(cad\)|market price currency|^mic$|position direction|security type/.test(h)) || /wealthsimple|^ws[_ -]/i.test(fn);
+    const src = ws ? "Wealthsimple" : "TD Direct Investing";
+    return { broker: src, kind: "Holdings", positions: parseHoldings(rows, hi, low, src, d) };
+  }
+  return { broker: "?", kind: "unknown", positions: [], warning: "Could not recognise this file: expected Wealthsimple, TD or IBKR holdings / trades." };
+}
+
+// ---- status engine ----
+const STATUS_LABEL = ["HOLD — Thesis Intact", "WATCH — Approaching Macro/Price Trigger", "TRIM SIGNAL", "EXIT SIGNAL", "STOP BREACHED"];
+const RATE = (ccy, fx) => (ccy === "USD" ? fx : 1);
+const effPrice = (p, shock) => Math.max(0, p.price * (1 + (shock / 100) * nz(p.beta, 1)));
+function macroValues(S, fx, shock) {
+  const m = {}; for (const x of S.macros) m[x.id] = x.id === "usdcad" ? fx : x.value * (1 + (shock / 100) * nz(x.beta, 0)); return m;
+}
+function statusOf(p, price, mv) {
+  let lvl = 0; const why = []; const up = (l, t) => { if (l > lvl) lvl = l; why.push({ l, t }); };
+  const stop = nz(p.stop), t1 = nz(p.t1), t2 = nz(p.t2);
+  if (stop > 0 && price <= stop) up(4, `Price ${price.toFixed(2)} at or below stop ${stop}`);
+  else if (stop > 0 && price <= stop * 1.05) up(1, `Within 5% of stop ${stop}`);
+  if (+p.invalidated) up(3, "Thesis invalidation rule triggered");
+  if (t2 > 0 && price >= t2) up(3, `Price at or above full-exit target ${t2}`);
+  else if (t1 > 0 && price >= t1) up(2, `Price at or above trim target ${t1}`);
+  else if (t1 > 0 && price >= t1 * 0.95) up(1, `Within 5% of trim target ${t1}`);
+  for (const r of p.rules || []) {
+    const v = mv[r.macro]; if (v === undefined || r.thr === "" || r.thr === null) continue;
+    const thr = +r.thr, trig = r.op === ">=" ? v >= thr : v <= thr, name = (r.name || r.macro) + " " + r.op + " " + thr;
+    if (trig) up({ watch: 1, trim: 2, exit: 3 }[r.action] || 1, `Macro trigger hit: ${name} (now ${+v.toFixed(3)}) → ${r.action}`);
+    else if (thr !== 0 && Math.abs(v - thr) / Math.abs(thr) <= 0.05) up(1, `Macro within 5% of trigger: ${name} (now ${+v.toFixed(3)})`);
+  }
+  return { lvl, why };
+}
+const acbCadTotal = (p, fx) => p.qty * p.acb * (p.acbCcy === "USD" ? (p.acbFx > 0 ? p.acbFx : fx) : 1);
+const acbNativePS = (p, fx) => (p.acbCcy === p.ccy ? p.acb : p.acbCcy === "CAD" && p.ccy === "USD" ? p.acb / fx : p.acbCcy === "USD" && p.ccy === "CAD" ? p.acb * (p.acbFx > 0 ? p.acbFx : fx) : p.acb);
+function resolveSim(p, st, price) {
+  const s = p.sim || "auto", trimF = clamp(nz(p.trimPct), 0, 100) / 100; let r = null;
+  if (s === "auto") { if (st.lvl === 2) r = { kind: "trim", px: price, frac: trimF, label: `Trim ${Math.round(trimF * 100)}% at market (signal)` };
+    else if (st.lvl >= 3) r = { kind: "exit", px: price, frac: 1, label: st.lvl === 4 ? "Exit at market (stop breached)" : "Exit at market (signal)" }; }
+  else if (s === "trim" && p.t1 > 0) r = { kind: "trim", px: +p.t1, frac: trimF, label: `Trim ${Math.round(trimF * 100)}% at Target 1` };
+  else if (s === "exit2" && p.t2 > 0) r = { kind: "exit", px: +p.t2, frac: 1, label: "Full exit at Target 2" };
+  else if (s === "exit3" && p.t3 > 0) r = { kind: "exit", px: +p.t3, frac: 1, label: "Full exit at Target 3" };
+  else if (s === "stop" && p.stop > 0) r = { kind: "exit", px: +p.stop, frac: 1, label: "Full exit at stop-loss" };
+  else if (s === "market") r = { kind: "exit", px: price, frac: 1, label: "Full exit at market" };
+  return r && r.frac > 0 && r.px > 0 ? r : null;
+}
+const taxOn = (S, type, g, o = {}) => (g <= 0 ? 0 : type === "NONREG" ? g * T26.CG_INCL * (nz(o.bcRate, S.bcRate) / 100) : type === "CORP" ? g * T26.CG_INCL * T26.CORP_PASS : 0);
+const withholding = amt => (amt <= 5000 ? 0.10 : amt <= 15000 ? 0.20 : 0.30);   // federal RRSP lump-sum withholding outside Quebec
+function corpAaii(S, aaiiAdd) {   // AAII grind: $5 of the $500,000 SBD limit lost per $1 of prior-year AAII over $50,000, nil at $150,000
+  const other = nz(S.corp.otherAAII), total = other + aaiiAdd, red = x => T26.GRIND * clamp(x - T26.AAII_THR, 0, T26.AAII_END - T26.AAII_THR);
+  const baseLimit = T26.SBD_LIMIT - red(other), limit = T26.SBD_LIMIT - red(total), abi = nz(S.corp.abi);
+  return { other, add: aaiiAdd, total, baseLimit, limit, reduction: baseLimit - limit, extraTax: (Math.min(abi, baseLimit) - Math.min(abi, limit)) * (T26.GENR - T26.SBR),
+    roomBeforeGrind: Math.max(0, (T26.AAII_THR - other) / T26.CG_INCL), roomToWipeSbd: Math.max(0, (T26.AAII_END - other) / T26.CG_INCL) };
+}
+function evaluate(S, o = {}) {
+  const fx = o.fx ?? S.fx, shock = o.shock ?? 0, tlh = o.tlh ?? !!+S.tlh, mv = macroValues(S, fx, shock);
+  const rows = S.positions.map(p => {
+    const price = effPrice(p, shock), st = statusOf(p, price, mv), r = RATE(p.ccy, fx), mvCad = p.qty * price * r, acbAll = acbCadTotal(p, fx), sim = resolveSim(p, st, price);
+    let ex = null;
+    if (sim) { const proceeds = p.qty * sim.frac * sim.px * r, acb = acbAll * sim.frac; ex = { ...sim, qty: p.qty * sim.frac, proceeds, acb, gain: proceeds - acb, tax: 0, eff: 0, net: proceeds }; }
+    return { p, price, st, mvCad, acbAll, ex, harvest: null };
+  });
+  const accts = {};
+  for (const T of Object.keys(ACCT_LABEL)) {
+    const mine = rows.filter(x => x.p.account === T), exs = mine.filter(x => x.ex), a = { type: T, n: exs.length };
+    a.proceeds = exs.reduce((t, x) => t + x.ex.proceeds, 0); a.acbSold = exs.reduce((t, x) => t + x.ex.acb, 0); a.R = a.proceeds - a.acbSold;
+    a.W = Math.max(0, a.R); a.L = 0; a.H = 0; a.harvestProceeds = 0;
+    if (T === "NONREG" || T === "CORP") {
+      const cands = mine.filter(x => !x.ex && x.mvCad < x.acbAll - 0.005); a.L = cands.reduce((t, x) => t + (x.acbAll - x.mvCad), 0);
+      a.H = tlh ? Math.min(a.L, a.W) : 0; const f = a.L > 0 ? a.H / a.L : 0;
+      for (const x of cands) if (f > 0) { x.harvest = { frac: f, proceeds: f * x.mvCad, acb: f * x.acbAll, loss: f * (x.acbAll - x.mvCad) }; a.harvestProceeds += x.harvest.proceeds; }
+    }
+    a.N = a.W - a.H; a.taxNoTlh = taxOn(S, T, a.W); a.tax = taxOn(S, T, a.N); a.taxSaved = a.taxNoTlh - a.tax;
+    a.cda = T === "CORP" ? a.N * (1 - T26.CG_INCL) : 0; a.nerd = T === "CORP" ? a.N * T26.CG_INCL * T26.NERD_ADD : 0; a.aaiiAdd = T === "CORP" ? a.N * T26.CG_INCL : 0;
+    a.netCash = a.proceeds + a.harvestProceeds - a.tax;
+    const pos = exs.reduce((t, x) => t + Math.max(0, x.ex.gain), 0);
+    for (const x of exs) { const sh = pos > 0 ? Math.max(0, x.ex.gain) / pos : 0; x.ex.tax = a.tax * sh; x.ex.eff = a.N * sh; x.ex.net = x.ex.proceeds - x.ex.tax; }
+    if (T === "RRSP") { a.deferredTax = a.proceeds * (nz(S.rrspRate) / 100); a.withholdRate = withholding(a.proceeds); a.withhold = a.proceeds * a.withholdRate; }
+    if (T === "CORP") { a.pools = { cdaBefore: nz(S.corp.cda), cdaAfter: nz(S.corp.cda) + a.cda, nerdBefore: nz(S.corp.nerdtoh), nerdAfter: nz(S.corp.nerdtoh) + a.nerd, divToRefund: a.nerd / 0.3833 }; a.aaii = corpAaii(S, a.aaiiAdd); a.corpTaxDrag = a.tax - a.nerd; }
+    accts[T] = a;
+  }
+  const A = Object.values(accts), counts = [0, 0, 0, 0, 0]; rows.forEach(x => counts[x.st.lvl]++);
+  return { fx, shock, rows, accts, counts, portfolio: rows.reduce((t, x) => t + x.mvCad, 0), proceeds: A.reduce((t, a) => t + a.proceeds + a.harvestProceeds, 0), tax: A.reduce((t, a) => t + a.tax, 0),
+    netCash: A.reduce((t, a) => t + a.netCash, 0), taxSaved: A.reduce((t, a) => t + a.taxSaved, 0), signals: counts[2] + counts[3] + counts[4] };
+}
+// Post-exit balances in the retirement calculator's input names (RRSP_Bal, TFSA_Bal, NR_MV, NR_ACB, Corp_Bal, Corp_ACB, Corp_CDA, Corp_RDTOH, Corp_AAII0).
+function buildExport(S) {
+  const ev = evaluate(S, { shock: 0 }), bal = {}; const r2 = v => Math.round(v * 100) / 100;
+  for (const T of Object.keys(ACCT_LABEL)) {
+    let mvv = 0, acb = 0; for (const x of ev.rows.filter(x => x.p.account === T)) { const sold = (x.ex ? x.ex.frac : 0) + (x.harvest ? x.harvest.frac : 0), keep = Math.max(0, 1 - sold); mvv += x.mvCad * keep; acb += x.acbAll * keep; }
+    const cash = ev.accts[T].netCash; bal[T] = { mv: r2(mvv + cash), acb: r2(acb + cash), cash: r2(cash) };
+  }
+  const c = ev.accts.CORP;
+  return { inputs: { RRSP_Bal: bal.RRSP.mv, TFSA_Bal: bal.TFSA.mv, NR_MV: bal.NONREG.mv, NR_ACB: bal.NONREG.acb, Corp_Bal: bal.CORP.mv, Corp_ACB: bal.CORP.acb,
+    Corp_CDA: r2(c.pools.cdaAfter), Corp_RDTOH: r2(c.pools.nerdAfter), Corp_AAII0: r2(c.aaii.total) },
+    summary: { fx: S.fx, grossProceeds: r2(ev.proceeds), taxNow: r2(ev.tax), netCash: r2(ev.netCash), rrspDeferredTax: r2(ev.accts.RRSP.deferredTax || 0), sbdReductionNextYear: r2(c.aaii.reduction), extraCorpTaxFromGrind: r2(c.aaii.extraTax) } };
+}
+function scenarioFile(S, baseInputs, name) {
+  const x = buildExport(S);
+  return { app: "bc-retirement-calculator", version: 1, source: "bc_stock_exit_planner_v1", scenarios: [{ name, savedAt: new Date().toISOString(), inputs: Object.assign({}, baseInputs || {}, x.inputs), plannerSummary: x.summary }] };
+}
+
+const SAMPLE_CSV = {   // made-up data for tests / demos
+  ws: `Account Name,Account Type,Account Number,Symbol,Exchange,MIC,Name,Security Type,Quantity,Position Direction,Market Price,Market Price Currency,Book Value (CAD),Book Value (Market),Market Value,Market Value Currency
+Sample TFSA,TFSA,HQ11112222,XEQT,TSX,XTSE,iShares Core Equity ETF Portfolio,Exchange Traded Fund (ETF),1200,LONG,36.40,CAD,38400.00,38400.00,43680.00,CAD
+Sample Non-Reg,Non-registered,HQ33334444,FCX,NYSE,XNYS,Freeport-McMoRan Inc.,Equity,500,LONG,46.10,USD,27300.00,19600.00,23050.00,USD
+Sample RRSP,RRSP,HQ55556666,ABX,TSX,XTSE,Barrick Mining Corp,Equity,400,LONG,33.20,CAD,9800.00,9800.00,13280.00,CAD
+Total,,,,,,,,,,,,,,,`,
+  wsact: `transaction_date,settlement_date,account_id,account_type,activity_type,activity_sub_type,direction,symbol,name,currency,quantity,unit_price,commission,net_cash_amount
+2025-02-03,2025-02-05,HQ1,NON_REGISTERED,Trade,BUY,LONG,CRSP,CRISPR Therapeutics,USD,100,50.00,0,-5000.00
+2025-06-10,2025-06-12,HQ1,NON_REGISTERED,Trade,BUY,LONG,CRSP,CRISPR Therapeutics,USD,100,70.00,0,-7000.00
+2025-09-01,2025-09-03,HQ1,NON_REGISTERED,Trade,SELL,SHORT,CRSP,CRISPR Therapeutics,USD,50,80.00,0,4000.00
+2025-09-02,2025-09-04,HQ1,NON_REGISTERED,Dividend,,,XEQT,iShares Core Equity,CAD,0,0,0,25.00`,
+  td: `Account Holder,Sample
+Account,TFSA 12345678
+Symbol,Description,Quantity,Book Cost,Market Price,Market Value,Currency
+VFV,Vanguard S&P 500 Index ETF,300,"$28,500.00",$140.20,"$42,060.00",CAD
+Total,,,,,,`,
+  tdtx: `Transaction Date,Settlement Date,Activity,Description,Symbol,Quantity,Price,Commission,Net Amount,Currency
+2025-03-10,2025-03-12,Buy,NEM NEWMONT CORP,NEM,200,41.00,9.99,-8209.99,USD
+2025-07-15,2025-07-17,Buy,NEM NEWMONT CORP,NEM,100,52.00,9.99,-5209.99,USD
+2025-11-02,2025-11-04,Sell,NEM NEWMONT CORP,NEM,-100,60.00,9.99,5990.01,USD`,
+  ibkr: `Statement,Header,Field Name,Field Value
+Statement,Data,BrokerName,Interactive Brokers
+Account Information,Header,Field Name,Field Value
+Account Information,Data,Name,Lexan Holdings Inc.
+Account Information,Data,Account,U1234567
+Account Information,Data,Account Alias,Lexan Holdings Inc. Corporate
+Open Positions,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,Mult,Cost Price,Cost Basis,Close Price,Value,Unrealized P/L,Code
+Open Positions,Data,Summary,Stocks,USD,CRSP,300,1,48.00,14400.00,63.50,19050.00,4650.00,
+Open Positions,Data,Summary,Stocks,USD,SBIO,1000,1,9.00,9000.00,5.50,5500.00,-3500.00,
+Open Positions,Data,Lot,Stocks,USD,CRSP,100,1,48.00,4800.00,63.50,6350.00,1550.00,`,
+  flex: `"ClientAccountID","AccountAlias","CurrencyPrimary","AssetClass","Symbol","Description","Position","MarkPrice","PositionValue","CostBasisPrice","CostBasisMoney","FXRateToBase"
+"U7654321","Dong Inc. Corporate","USD","STK","NEM","NEWMONT CORP","250","62.20","15550","41.50","10375","1.37"
+"U7654321","Dong Inc. Corporate","CAD","STK","XIU","ISHARES S&P/TSX 60","500","36.10","18050","31.00","15500","1"
+"U7654321","Dong Inc. Corporate","USD","CASH","USD","","","","1200","","","1.37"`,
+};
+// ============================= LOGIC-END =============================
+</script>
+<script>
+// ============================ UI-START ============================
+const KEY = "bc_stock_exit_planner_v1", $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt$ = v => (v < 0 ? "-$" : "$") + Math.abs(Math.round(v)).toLocaleString("en-CA");
+const fmtN = (v, d = 2) => Number(v).toLocaleString("en-CA", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pc = (v, d = 1) => (v * 100).toFixed(d) + "%";
+let S, ev, editId = null, pend = [], charts = {};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const uid = () => "p" + Math.random().toString(36).slice(2, 9);
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
+
+const defaultMacros = () => [
+  { id: "copper", name: "Spot Copper", unit: "$/lb", value: 4.6, beta: 1 }, { id: "gold", name: "Spot Gold", unit: "$/oz", value: 2650, beta: 0.5 },
+  { id: "usdcad", name: "USD/CAD FX", unit: "CAD per USD", value: 1.37, beta: 0 }, { id: "us10y", name: "US 10Y Treasury Yield", unit: "%", value: 4.3, beta: 0 },
+  { id: "xbi", name: "Biotech Index XBI", unit: "pts", value: 98, beta: 1 }, { id: "spfpe", name: "S&P 500 Forward P/E", unit: "x", value: 21.5, beta: 1 } ];
+function newPos(o = {}) {
+  const price = nz(o.price), acb = nz(o.acb, price);
+  return Object.assign({ id: uid(), ticker: "", name: "", account: "NONREG", entity: ENTITIES[0], ccy: "CAD", qty: 0, price, acb, acbCcy: o.ccy || "CAD", acbFx: "", beta: 1,
+    thesis: "", catalysts: "", invalidation: "", invalidated: 0, stop: +(price * 0.85).toFixed(2), t1: +(price * 1.25).toFixed(2), trimPct: 33, t2: +(price * 1.5).toFixed(2), t3: +(price * 2).toFixed(2), sim: "auto", rules: [] }, o);
+}
+function samplePositions() { return [
+  newPos({ ticker: "XEQT", name: "iShares Core Equity ETF Portfolio (sample)", account: "TFSA", ccy: "CAD", qty: 1200, acb: 32, price: 36.4, stop: 30, t1: 41, trimPct: 25, t2: 46, t3: 52, beta: 1,
+    thesis: "Core global equity compounding inside the TFSA.", catalysts: "Annual rebalance; contribution room resets Jan 1.", invalidation: "Replace if MER or structure changes materially.",
+    rules: [{ macro: "spfpe", op: ">=", thr: 24, action: "trim", name: "S&P 500 Forward P/E" }] }),
+  newPos({ ticker: "FCX", name: "Freeport-McMoRan (sample commodity producer)", account: "NONREG", ccy: "USD", qty: 500, acb: 39.2, acbCcy: "USD", acbFx: 1.29, price: 49.6, stop: 38, t1: 52, trimPct: 33, t2: 62, t3: 75, beta: 1.4,
+    thesis: "Copper supply deficit and electrification demand; low-cost expansions lift volumes.", catalysts: "Quarterly earnings; Grasberg ramp-up updates; China stimulus.", invalidation: "Copper below $3.80/lb for a quarter, or Indonesia export-rule change.",
+    rules: [{ macro: "copper", op: ">=", thr: 5.2, action: "trim", name: "Spot Copper" }, { macro: "copper", op: "<=", thr: 3.8, action: "exit", name: "Spot Copper" }, { macro: "usdcad", op: "<=", thr: 1.3, action: "watch", name: "USD/CAD FX" }] }),
+  newPos({ ticker: "ABX", name: "Barrick Mining (sample gold producer)", account: "RRSP", ccy: "CAD", qty: 400, acb: 24.5, price: 33.2, stop: 27, t1: 38, trimPct: 50, t2: 44, t3: 55, beta: 1.5,
+    thesis: "Gold above $2,500/oz widens margins; balance sheet de-risked.", catalysts: "Reko Diq permitting; Q4 results.", invalidation: "Gold below $2,200/oz or real yields spike.",
+    rules: [{ macro: "gold", op: ">=", thr: 3000, action: "exit", name: "Spot Gold" }, { macro: "us10y", op: ">=", thr: 5, action: "watch", name: "US 10Y Treasury Yield" }] }),
+  newPos({ ticker: "CRSP", name: "CRISPR Therapeutics (sample clinical-stage biotech)", account: "CORP", entity: ENTITIES[0], ccy: "USD", qty: 1500, acb: 36, acbCcy: "USD", acbFx: 1.33, price: 66.2, stop: 42, t1: 65, trimPct: 50, t2: 85, t3: 120, beta: 1.8,
+    thesis: "Gene-editing platform with multiple clinical readouts; de-risk principal on strength.", catalysts: "Phase 2 data readout Q1 2027; FDA label expansion decision.", invalidation: "Clinical hold, safety signal or cash runway under 18 months.",
+    rules: [{ macro: "xbi", op: ">=", thr: 110, action: "trim", name: "Biotech Index XBI" }, { macro: "xbi", op: "<=", thr: 80, action: "exit", name: "Biotech Index XBI" }] }),
+  newPos({ ticker: "SBIO", name: "Sample Biotech Corp (made-up loser, for loss harvesting)", account: "CORP", entity: ENTITIES[0], ccy: "USD", qty: 1000, acb: 9, acbCcy: "USD", acbFx: 1.35, price: 4.7, stop: 4.5, t1: 8, trimPct: 50, t2: 11, t3: 16, beta: 2,
+    thesis: "Pipeline option value; position sized small.", catalysts: "Interim data mid-2027.", invalidation: "Trial failure or financing below $4.",
+    rules: [{ macro: "xbi", op: "<=", thr: 85, action: "watch", name: "Biotech Index XBI" }] }) ]; }
+function defaults() {
+  return { version: 1, fx: 1.37, bcRate: 53.5, rrspRate: 38.29, tlh: 1, corp: { cda: 25000, nerdtoh: 12000, otherAAII: 30000, abi: 500000 }, macros: defaultMacros(), positions: samplePositions() };
+}
+function save() { try { S.savedAt = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Could not save: browser storage is blocked or full."); } }
+function normalize(o) {
+  const d = defaults(), s = Object.assign({}, d, o || {});
+  s.corp = Object.assign({}, d.corp, o && o.corp); s.fx = nz(s.fx, 1.37); s.bcRate = nz(s.bcRate, 53.5); s.rrspRate = nz(s.rrspRate, 38.29);
+  s.macros = (Array.isArray(s.macros) && s.macros.length ? s.macros : d.macros).filter(Boolean).map(m => ({ id: String(m.id), name: String(m.name || m.id), unit: String(m.unit || ""), value: nz(m.value), beta: nz(m.beta) }));
+  if (!s.macros.some(m => m.id === "usdcad")) s.macros.push(d.macros[2]);
+  s.positions = (Array.isArray(s.positions) ? s.positions : []).filter(p => p && p.ticker).map(p => Object.assign(newPos({ ccy: p.ccy }), p, { rules: Array.isArray(p.rules) ? p.rules.slice(0, 3) : [] }));
+  return s;
+}
+function load() { let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY) || "null"); } catch { /* ignore */ } S = raw ? normalize(raw) : defaults(); if (!raw) save(); }
+
+// ---------- rendering ----------
+const stCls = l => "b" + l;
+function gaugeHTML(r) {
+  const p = r.p, acbN = acbNativePS(p, S.fx), pts = [p.stop, acbN, r.price, p.t1, p.t2, p.t3].map(Number).filter(v => v > 0); if (pts.length < 2) return "";
+  const lo = Math.min(...pts) * 0.96, hi = Math.max(...pts) * 1.03, X = v => clamp((v - lo) / (hi - lo) * 100, 0, 100), z = (a, b, c) => a > 0 && b > 0 ? `<div class="z" style="left:${X(Math.min(a, b))}%;width:${Math.abs(X(b) - X(a))}%;background:${c}"></div>` : "";
+  const mk = (v, l, cls = "") => v > 0 ? `<i class="mk ${cls}" style="left:${X(v)}%" data-l="${l}"></i>` : "";
+  return `<div class="gauge" title="Stop ${p.stop} · ACB ${fmtN(acbN)} · Price ${fmtN(r.price)} · Trim ${p.t1} · Exit ${p.t2} · Bull ${p.t3}">${z(p.stop, acbN, "#fecaca")}${z(acbN, p.t1, "#fde68a")}${z(p.t1, p.t2, "#bbf7d0")}${z(p.t2, p.t3, "#99f6e4")}${mk(p.stop, "Stop")}${mk(acbN, "ACB")}${mk(p.t1, "Trim")}${mk(p.t2, "Exit")}${mk(p.t3, "Bull")}${mk(r.price, fmtN(r.price), "px")}</div>`;
+}
+function renderPositions() {
+  if (!ev.rows.length) { $("posGrid").innerHTML = `<p class="muted">No positions yet. Import a CSV, click "+ Add / Edit Position" or load the sample presets.</p>`; return; }
+  $("posGrid").innerHTML = ev.rows.map(r => { const p = r.p, acbN = acbNativePS(p, S.fx), gl = r.mvCad - r.acbAll, down = p.stop > 0 ? (p.stop / r.price - 1) : null, risk = p.stop > 0 ? Math.max(0, r.price - p.stop) * p.qty * RATE(p.ccy, S.fx) : null;
+    return `<div class="pos l${r.st.lvl}" data-id="${p.id}"><div class="top"><span class="tk">${esc(p.ticker)}</span><span class="badge acct">${ACCT_LABEL[p.account]}${p.account === "CORP" ? " · " + esc(p.entity) : ""}</span><span class="badge ${stCls(r.st.lvl)}">${STATUS_LABEL[r.st.lvl]}</span></div>
+    <div class="muted">${esc(p.name)} · ${p.ccy}</div>${gaugeHTML(r)}
+    <div class="kv"><div><span>Qty</span><b>${fmtN(p.qty, p.qty % 1 ? 4 : 0)}</b></div><div><span>Price / ACB (${p.ccy})</span><b>${fmtN(r.price)} / ${fmtN(acbN)}</b></div><div><span>Value (CAD)</span><b>${fmt$(r.mvCad)}</b></div>
+      <div><span>Unrealized (CAD)</span><b style="color:${gl >= 0 ? "#166534" : "#991b1b"}">${fmt$(gl)}</b></div><div><span>Stop-loss ${down !== null ? "(" + pc(down) + ")" : ""}</span><b>${p.stop || "-"}</b></div><div><span>$ at risk to stop (CAD)</span><b>${risk !== null ? fmt$(risk) : "-"}</b></div>
+      <div><span>Trim ${p.trimPct}% @</span><b>${p.t1 || "-"}</b></div><div><span>Full exit @</span><b>${p.t2 || "-"}</b></div><div><span>Bull @</span><b>${p.t3 || "-"}</b></div></div>
+    ${r.st.why.length ? `<ul class="why">${r.st.why.map(w => `<li class="l${w.l}">${esc(w.t)}</li>`).join("")}</ul>` : ""}
+    ${p.thesis ? `<p class="muted"><b>Thesis:</b> ${esc(p.thesis)}</p>` : ""}${p.catalysts ? `<p class="muted"><b>Catalysts:</b> ${esc(p.catalysts)}</p>` : ""}${p.invalidation ? `<p class="muted"><b>Invalidation:</b> ${esc(p.invalidation)}</p>` : ""}
+    <div class="row-actions fld"><select data-sim="${p.id}" aria-label="Exit to simulate for ${esc(p.ticker)}"><option value="auto">Sim: auto (signal)</option><option value="none">Sim: none</option><option value="trim">Sim: trim @ T1</option><option value="exit2">Sim: exit @ T2</option><option value="exit3">Sim: exit @ T3</option><option value="stop">Sim: exit @ stop</option><option value="market">Sim: exit @ market</option></select>
+      <button class="btn btn-sm" data-edit="${p.id}">Edit</button><button class="btn btn-sm" data-del="${p.id}">Delete</button></div></div>`; }).join("");
+  for (const s of document.querySelectorAll("select[data-sim]")) s.value = S.positions.find(p => p.id === s.dataset.sim).sim || "auto";
+}
+function renderMacros() {
+  $("macroTbl").innerHTML = `<thead><tr><th>Indicator</th><th>Unit</th><th>Current value</th><th>Shock β</th><th>Used by</th><th></th></tr></thead><tbody>${S.macros.map(m => { const used = S.positions.filter(p => (p.rules || []).some(r => r.macro === m.id)).map(p => p.ticker).join(", ");
+    return `<tr><td>${esc(m.name)}</td><td>${esc(m.unit)}</td><td>${m.id === "usdcad" ? `<span class="num">${fmtN(S.fx, 4)}</span> <span class="muted">(global rate)</span>` : `<input type="number" step="any" data-mv="${m.id}" value="${m.value}">`}</td>
+      <td><input type="number" step="0.1" style="width:5rem" data-mb="${m.id}" value="${m.beta}" ${m.id === "usdcad" ? "disabled" : ""}></td><td>${esc(used) || "-"}</td><td>${["copper", "gold", "usdcad", "us10y", "xbi", "spfpe"].includes(m.id) ? "" : `<button class="btn btn-sm" data-mdel="${m.id}">Delete</button>`}</td></tr>`; }).join("")}</tbody>`;
+}
+const stat = (l, v, c = "") => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b></div>`;
+function renderExit() {
+  const exits = ev.rows.filter(r => r.ex || r.harvest);
+  let h = `<div class="kpis">${stat("Gross proceeds (CAD)", fmt$(ev.proceeds))}${stat("Tax payable now", fmt$(ev.tax), ev.tax > 0 ? "warn" : "good")}${stat("Net cash after tax", fmt$(ev.netCash), "good")}${stat("Tax saved by loss harvesting", fmt$(ev.taxSaved))}${stat("Positions with signals", `${ev.signals} of ${ev.rows.length}`)}</div>`;
+  if (!exits.length) return $("exitOut").innerHTML = h + `<p class="muted">No exits simulated. Use "Simulate all active signals" or pick an exit on a position card.</p>`;
+  h += `<div class="tscroll"><table><thead><tr><th>Position</th><th>Account</th><th>Simulated exit</th><th>Qty sold</th><th>Sell price</th><th>Proceeds (CAD)</th><th>ACB (CAD)</th><th>Gain (CAD)</th><th>Tax</th><th>After-tax cash</th></tr></thead><tbody>`;
+  for (const r of exits) { if (r.ex) { const e = r.ex; h += `<tr><td>${esc(r.p.ticker)}</td><td>${ACCT_LABEL[r.p.account]}</td><td>${esc(e.label)}</td><td>${fmtN(e.qty, e.qty % 1 ? 2 : 0)}</td><td>${fmtN(e.px)} ${r.p.ccy}</td><td>${fmt$(e.proceeds)}</td><td>${fmt$(e.acb)}</td><td style="color:${e.gain >= 0 ? "#166534" : "#991b1b"}">${fmt$(e.gain)}</td><td>${fmt$(e.tax)}</td><td><b>${fmt$(e.net)}</b></td></tr>`; }
+    if (r.harvest) { const e = r.harvest; h += `<tr><td>${esc(r.p.ticker)}</td><td>${ACCT_LABEL[r.p.account]}</td><td>Harvest ${pc(e.frac, 0)} of loss position</td><td>${fmtN(r.p.qty * e.frac, 2)}</td><td>${fmtN(r.price)} ${r.p.ccy}</td><td>${fmt$(e.proceeds)}</td><td>${fmt$(e.acb)}</td><td style="color:#991b1b">${fmt$(-e.loss)}</td><td>-</td><td>${fmt$(e.proceeds)}</td></tr>`; } }
+  h += `</tbody></table></div>`;
+  for (const T of ["NONREG", "TFSA", "RRSP", "CORP"]) { const a = ev.accts[T]; if (!a.n && !a.harvestProceeds) continue;
+    h += `<h3>${ACCT_LABEL[T]}: net realized gain ${fmt$(a.R)}${a.H ? `, harvested losses ${fmt$(-a.H)} → taxable gain ${fmt$(a.N)}` : ""}</h3>`;
+    if (T === "TFSA") h += `<div class="note">TFSA: 0% tax on gains. All ${fmt$(a.proceeds)} stays tax-free inside the plan. Re-contribution room returns the next January 1 only.</div>`;
+    if (T === "RRSP") h += `<div class="note">RRSP: no tax on the sale inside the plan. The ${fmt$(a.proceeds)} of proceeds is fully taxable when withdrawn: about ${fmt$(a.deferredTax)} at your ${S.rrspRate}% expected marginal rate. A lump-sum withdrawal that large has ${pc(a.withholdRate, 0)} federal withholding (${fmt$(a.withhold)}); withholding is a prepayment, the marginal rate decides the final bill.</div>`;
+    if (T === "NONREG") h += `<div class="note">Non-Reg: ${fmt$(a.N)} gain × 50% inclusion × ${S.bcRate}% = <b>${fmt$(a.tax)}</b> (effective ${pc(T26.CG_INCL * S.bcRate / 100, 2)} of the gain). USD proceeds and ACB are converted to CAD as above.${a.taxSaved > 0 ? ` Harvesting saves ${fmt$(a.taxSaved)}.` : ""}</div>`;
+    if (T === "CORP") { const c = a.aaii, pl = a.pools; h += `<div class="note">CCPC passive rate: ${fmt$(a.N)} net gain × 50% taxable × 50.67% = <b>${fmt$(a.tax)}</b> (25.335% of the gain). Of that, <b>${fmt$(a.nerd)}</b> (15.335% of the gain) is refundable NERDTOH, recovered at $1 per $2.61 of taxable dividends paid (about ${fmt$(pl.divToRefund)} of dividends); the permanent drag is ${fmt$(a.corpTaxDrag)}.${a.taxSaved > 0 ? ` Harvesting saves ${fmt$(a.taxSaved)} of corporate tax.` : ""}</div>
+      <div class="kpis">${stat("CDA added (tax-free 50%)", fmt$(a.cda))}${stat("CDA balance after", fmt$(pl.cdaAfter), "good")}${stat("NERDTOH added", fmt$(a.nerd))}${stat("NERDTOH balance after", fmt$(pl.nerdAfter), "good")}</div>
+      <h3>AAII &amp; small business deduction grind (next tax year)</h3><div class="kpis">${stat("Other AAII", fmt$(c.other))}${stat("+ Taxable half of net gain", fmt$(c.add))}${stat("Total AAII", fmt$(c.total), c.total > T26.AAII_THR ? "warn" : "")}${stat("SBD limit next year", fmt$(c.limit))}${stat("SBD limit lost to these exits", fmt$(c.reduction), c.reduction > 0 ? "warn" : "good")}${stat("Extra corporate tax (16% on lost limit)", fmt$(c.extraTax), c.extraTax > 0 ? "warn" : "good")}</div>
+      ${c.total > T26.AAII_THR ? `<div class="note red">AAII exceeds $50,000: every extra $1 cuts next year's $500,000 SBD limit by $5. ${c.total >= T26.AAII_END ? "AAII is at or above $150,000, so the SBD limit is nil." : ""} ${c.reduction > 0 ? `These exits cost about ${fmt$(c.reduction)} of limit, or ${fmt$(c.extraTax)} extra tax if active income is ${fmt$(S.corp.abi)}. Consider spreading the gain over two fiscal years, harvesting losses or moving the sale after year-end.` : ""} Gain room before the grind starts: ${fmt$(c.roomBeforeGrind)}; before the SBD is nil: ${fmt$(c.roomToWipeSbd)}.</div>` : `<div class="note">AAII stays under $50,000: no SBD grind. Net gain room left before the grind starts: ${fmt$(c.roomBeforeGrind - a.N)}.</div>`}`; } }
+  $("exitOut").innerHTML = h;
+}
+
+// ---------- charts ----------
+function makeMarkerPlugin() { return { id: "markers", afterDatasetsDraw(chart) { const o = chart.options.plugins.markers; if (!o || !o.values) return; const { ctx, scales } = chart, x = scales.x, y = scales.y; ctx.save();
+  o.values.forEach((v, i) => { if (v === null || v === undefined) return; const cx = x.getPixelForValue(v), cy = y.getPixelForValue(i); ctx.translate(cx, cy); ctx.rotate(Math.PI / 4); ctx.fillStyle = "#000"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.fillRect(-6, -6, 12, 12); ctx.strokeRect(-6, -6, 12, 12); ctx.setTransform(1, 0, 0, 1, 0, 0); }); ctx.restore(); } }; }
+function finishCfg(cfg) {       // functions cannot travel as JSON, so they are attached here (also used inside the pop-out window)
+  const m = v => (v < 0 ? "-$" : "$") + Math.abs(Math.round(v)).toLocaleString("en-CA"); cfg.options = cfg.options || {}; const o = cfg.options; o.responsive = true; o.maintainAspectRatio = false;
+  o.plugins = o.plugins || {}; o.plugins.tooltip = o.plugins.tooltip || {}; o.plugins.tooltip.callbacks = {};
+  if (cfg.kind === "ladder") o.plugins.tooltip.callbacks.label = c => { const d = c.raw; return d ? `${c.dataset.label}: ${d[0].toFixed(0)}% to ${d[1].toFixed(0)}% of ACB` : ""; };
+  if (cfg.kind === "proceeds") { o.scales.y.ticks = { callback: v => m(v) }; o.plugins.tooltip.callbacks.label = c => `${c.dataset.label}: ${m(c.raw)}`; }
+  if (cfg.kind === "sim") { o.scales.y.ticks = { callback: v => m(v) }; o.plugins.tooltip.callbacks.label = c => c.dataset.yAxisID === "y1" ? `${c.dataset.label}: ${c.raw}` : `${c.dataset.label}: ${m(c.raw)}`; }
+  return cfg;
+}
+const chartSpecs = {
+  ladder() {
+    const rows = ev.rows.filter(r => acbNativePS(r.p, S.fx) > 0), pct = (v, r) => (v > 0 ? v / acbNativePS(r.p, S.fx) * 100 : null), pair = (a, b) => (a !== null && b !== null ? [Math.min(a, b), Math.max(a, b)] : null);
+    const lab = rows.map(r => `${r.p.ticker} (${r.p.account === "CORP" ? "Corp" : r.p.account})`);
+    return { type: "bar", kind: "ladder", data: { labels: lab, datasets: [
+      { label: "Stop-loss to ACB (downside)", data: rows.map(r => pair(pct(r.p.stop, r), 100)), backgroundColor: css("--s8") + "cc" },
+      { label: "ACB to Target 1 (trim)", data: rows.map(r => pair(100, pct(r.p.t1, r))), backgroundColor: css("--s4") + "cc" },
+      { label: "Target 1 to Target 2 (full exit)", data: rows.map(r => pair(pct(r.p.t1, r), pct(r.p.t2, r))), backgroundColor: css("--s3") + "cc" },
+      { label: "Target 2 to Target 3 (bull)", data: rows.map(r => pair(pct(r.p.t2, r), pct(r.p.t3, r))), backgroundColor: css("--s6") + "cc" }] },
+      options: { indexAxis: "y", scales: { x: { stacked: false, title: { display: true, text: "% of entry ACB (100% = cost). Black diamond = current price" } }, y: { stacked: true } }, plugins: { markers: { values: rows.map(r => pct(r.price, r)) }, legend: { position: "bottom" } }, datasets: { bar: { grouped: false, barPercentage: 0.7 } } } };
+  },
+  proceeds() {
+    const groups = new Map(), add = (k, c) => { const g = groups.get(k) || { cost: 0, profit: 0, free: 0, nerd: 0, drag: 0 }; for (const f in c) g[f] += c[f]; groups.set(k, g); };
+    for (const r of ev.rows) if (r.ex) { const e = r.ex, T = r.p.account, g = e.gain, k = $("c2group").value === "acct" ? ACCT_LABEL[T] : r.p.ticker;
+      const cost = Math.min(e.proceeds, e.acb); let c;
+      if (g <= 0) c = { cost: e.proceeds, profit: 0, free: 0, nerd: 0, drag: 0 };
+      else if (T === "TFSA") c = { cost, profit: 0, free: g, nerd: 0, drag: 0 };
+      else if (T === "RRSP") c = { cost, profit: g, free: 0, nerd: 0, drag: 0 };
+      else if (T === "NONREG") c = { cost, profit: g - e.tax, free: 0, nerd: 0, drag: e.tax };
+      else { const ef = e.eff, tax = e.tax, nerd = ef * T26.CG_INCL * T26.NERD_ADD, cda = ef * (1 - T26.CG_INCL); c = { cost, profit: g - cda - tax, free: cda, nerd, drag: tax - nerd }; }
+      add(k, c); }
+    const ks = [...groups.keys()], v = f => ks.map(k => Math.round(groups.get(k)[f]));
+    return { type: "bar", kind: "proceeds", data: { labels: ks, datasets: [{ label: "Cost basis recovery", data: v("cost"), backgroundColor: css("--s1") }, { label: "Net after-tax profit", data: v("profit"), backgroundColor: css("--s3") },
+      { label: "Tax-free CDA / TFSA portion", data: v("free"), backgroundColor: css("--s6") }, { label: "Corporate refundable NERDTOH", data: v("nerd"), backgroundColor: css("--s4") }, { label: "Permanent tax drag", data: v("drag"), backgroundColor: css("--s8") }] },
+      options: { scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: "CAD" } } }, plugins: { legend: { position: "bottom" }, title: { display: !ks.length, text: "No exits simulated" } } } };
+  },
+  sim() {
+    const fxv = +$("simFx").value, sh = +$("simShock").value, xs = [], pv = [], net = [], sg = []; let rad = [], best = 0, bi = Infinity;
+    for (let s = -40; s <= 40; s += 5) { const e = evaluate(S, { fx: fxv, shock: s }); xs.push((s > 0 ? "+" : "") + s + "%"); pv.push(Math.round(e.portfolio)); net.push(Math.round(e.netCash)); sg.push(e.signals); if (Math.abs(s - sh) < bi) { bi = Math.abs(s - sh); best = xs.length - 1; } }
+    rad = xs.map((_, i) => (i === best ? 7 : 2));
+    return { type: "bar", kind: "sim", data: { labels: xs, datasets: [{ type: "bar", label: "Positions with signals (right axis)", data: sg, backgroundColor: css("--s2") + "88", yAxisID: "y1", order: 3 },
+      { type: "line", label: "Portfolio value (CAD)", data: pv, borderColor: css("--s1"), backgroundColor: css("--s1"), pointRadius: rad, yAxisID: "y", order: 1 },
+      { type: "line", label: "After-tax cash from signal exits (CAD)", data: net, borderColor: css("--s3"), backgroundColor: css("--s3"), pointRadius: rad, yAxisID: "y", order: 2 }] },
+      options: { scales: { x: { title: { display: true, text: `Macro shock % (USD/CAD fixed at ${fxv.toFixed(3)})` } }, y: { position: "left", title: { display: true, text: "CAD" } }, y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { precision: 0 }, title: { display: true, text: "Signals" } } }, plugins: { legend: { position: "bottom" } } } };
+  } };
+const chartIds = { ladder: "chLadder", proceeds: "chProceeds", sim: "chSim" };
+function drawChart(name) {
+  if (typeof Chart === "undefined") return; if (charts[name]) charts[name].destroy();
+  const cfg = finishCfg(chartSpecs[name]()); if (name === "ladder") { Chart.registry.plugins.get("markers") || Chart.register(makeMarkerPlugin()); }
+  $(chartIds[name]).parentElement.style.height = name === "ladder" ? Math.max(260, 70 + ev.rows.length * 58) + "px" : "380px";
+  charts[name] = new Chart($(chartIds[name]), cfg);
+}
+function popOut(name) {
+  const spec = chartSpecs[name](), titles = { ladder: "Position Target Ladder & Risk/Reward", proceeds: "Gross vs After-Tax Exit Proceeds", sim: "Macro & FX Sensitivity" };
+  const w = window.open("", "_blank", "width=1100,height=700"); if (!w) { toast("Pop-up blocked: allow pop-ups for this page."); return; }
+  const json = JSON.stringify(spec).replace(/</g, "\\u003c");
+  w.document.write("<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + titles[name] + "</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f8fafc}h1{font-size:16px;color:#1f3864;margin:0;padding:10px 16px;background:#fff;border-bottom:1px solid #e2e8f0}#b{height:calc(100vh - 48px);padding:12px;box-sizing:border-box}</style></head><body><h1>" + titles[name] + " · " + new Date().toLocaleString() + " (snapshot)</h1><div id='b'><canvas id='c'></canvas></div>" +
+    "<script src='https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js'><\/script><script>" + makeMarkerPlugin.toString() + ";" + finishCfg.toString() + ";Chart.register(makeMarkerPlugin());new Chart(document.getElementById('c'),finishCfg(" + json + "));<\/script></body></html>");
+  w.document.close();
+}
+function renderSim() {
+  const fxv = +$("simFx").value, sh = +$("simShock").value; $("simFxT").textContent = fxv.toFixed(3) + (fxv === S.fx ? "" : ` (today ${S.fx})`); $("simShockT").textContent = (sh > 0 ? "+" : "") + sh + "%";
+  const e = evaluate(S, { fx: fxv, shock: sh }), base = evaluate(S, { fx: S.fx, shock: 0 });
+  const d = (a, b) => { const x = a - b; return x === 0 ? "" : ` <span class="muted">(${x > 0 ? "+" : ""}${fmt$(x)})</span>`; };
+  $("simKpi").innerHTML = `<div class="kpi"><span>Portfolio value (CAD)</span><b>${fmt$(e.portfolio)}</b>${d(e.portfolio, base.portfolio)}</div><div class="kpi ${e.signals > base.signals ? "warn" : ""}"><span>Positions with trim / exit / stop signals</span><b>${e.signals} of ${e.rows.length}</b> <span class="muted">(today ${base.signals})</span></div>
+    <div class="kpi"><span>Stop breached / Exit / Trim</span><b>${e.counts[4]} / ${e.counts[3]} / ${e.counts[2]}</b></div><div class="kpi good"><span>After-tax cash from auto exits (CAD)</span><b>${fmt$(Object.values(e.accts).reduce((t, a) => t + (a.netCash), 0))}</b></div><div class="kpi"><span>Tax payable on those exits</span><b>${fmt$(e.tax)}</b></div>`;
+  drawChart("sim");
+}
+function render() {
+  ev = evaluate(S); const sv = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; };   // never overwrite a field the user is typing in
+  sv("fx", S.fx); sv("bcRate", S.bcRate); sv("bcRateN", S.bcRate); $("bcRateTxt").textContent = (+S.bcRate).toFixed(2); sv("rrspRate", S.rrspRate); $("tlh").value = String(+S.tlh);
+  sv("cCda", S.corp.cda); sv("cNerd", S.corp.nerdtoh); sv("cAaii", S.corp.otherAAII); sv("cAbi", S.corp.abi);
+  renderPositions(); renderMacros(); renderExit(); drawChart("ladder"); drawChart("proceeds"); renderSim(); save();
+}
+
+// ---------- settings events ----------
+const numIn = (id, set) => $(id).addEventListener("input", e => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) { set(v); renderLive(e.target.id); } });
+function renderLive() { render(); }
+numIn("fx", v => { S.fx = v; $("simFx").value = v; }); numIn("bcRate", v => S.bcRate = v); numIn("bcRateN", v => S.bcRate = clamp(v, 0, 53.5)); numIn("rrspRate", v => S.rrspRate = v);
+numIn("cCda", v => S.corp.cda = v); numIn("cNerd", v => S.corp.nerdtoh = v); numIn("cAaii", v => S.corp.otherAAII = v); numIn("cAbi", v => S.corp.abi = v);
+$("tlh").addEventListener("change", e => { S.tlh = +e.target.value; render(); });
+$("simFx").addEventListener("input", renderSim); $("simShock").addEventListener("input", renderSim); $("c2group").addEventListener("change", () => drawChart("proceeds"));
+document.addEventListener("click", e => { const b = e.target.closest("[data-pop]"); if (b) popOut(b.dataset.pop); });
+
+// ---------- position grid, macros, modal ----------
+$("posGrid").addEventListener("click", e => { const t = e.target; if (t.dataset.edit) openDlg(t.dataset.edit); if (t.dataset.del && confirm("Delete this position?")) { S.positions = S.positions.filter(p => p.id !== t.dataset.del); render(); } });
+$("posGrid").addEventListener("change", e => { if (e.target.dataset.sim) { S.positions.find(p => p.id === e.target.dataset.sim).sim = e.target.value; render(); } });
+$("macroTbl").addEventListener("change", e => { const t = e.target; if (t.dataset.mv) { S.macros.find(m => m.id === t.dataset.mv).value = nz(t.value); render(); } if (t.dataset.mb) { S.macros.find(m => m.id === t.dataset.mb).beta = nz(t.value); render(); } });
+$("macroTbl").addEventListener("click", e => { const id = e.target.dataset.mdel; if (id) { S.macros = S.macros.filter(m => m.id !== id); S.positions.forEach(p => p.rules = p.rules.filter(r => r.macro !== id)); render(); } });
+$("mAdd").addEventListener("click", () => { const n = $("mName").value.trim(); if (!n) return toast("Name the indicator first."); S.macros.push({ id: "c" + Date.now().toString(36), name: n, unit: $("mUnit").value.trim(), value: nz($("mVal").value), beta: 0 }); $("mName").value = $("mUnit").value = $("mVal").value = ""; render(); });
+$("autoSim").addEventListener("click", () => { S.positions.forEach(p => p.sim = "auto"); render(); toast(`${ev.signals} position(s) carry an active signal.`); });
+$("clearSim").addEventListener("click", () => { S.positions.forEach(p => p.sim = "none"); render(); });
+$("loadSample").addEventListener("click", () => { if (!S.positions.length || confirm("Replace current positions with the sample presets? (Macro values and settings are kept.)")) { S.positions = samplePositions(); render(); } });
+
+const F = ["ticker", "name", "account", "entity", "ccy", "qty", "price", "acb", "acbCcy", "acbFx", "beta", "thesis", "cat", "inv", "invd", "stop", "t1", "trim", "t2", "t3", "sim"];
+function ruleRow(i, r = {}) { return `<div class="rule fld"><select data-r="macro" data-i="${i}" aria-label="Macro driver ${i + 1}"><option value="">(none)</option>${S.macros.map(m => `<option value="${m.id}" ${r.macro === m.id ? "selected" : ""}>${esc(m.name)} (${esc(m.unit)})</option>`).join("")}</select>
+  <select data-r="op" data-i="${i}" aria-label="Condition"><option ${r.op === ">=" ? "selected" : ""}>&gt;=</option><option ${r.op === "<=" ? "selected" : ""}>&lt;=</option></select><input type="number" step="any" data-r="thr" data-i="${i}" placeholder="threshold" value="${r.thr ?? ""}" aria-label="Threshold">
+  <select data-r="action" data-i="${i}" aria-label="Action"><option value="watch" ${r.action === "watch" ? "selected" : ""}>Watch</option><option value="trim" ${r.action === "trim" ? "selected" : ""}>Trim signal</option><option value="exit" ${r.action === "exit" ? "selected" : ""}>Exit signal</option></select></div>`; }
+function openDlg(id) {
+  editId = id || null; const p = id ? S.positions.find(x => x.id === id) : newPos({ price: 0, qty: 0, stop: 0, t1: 0, t2: 0, t3: 0 }); $("dlgTitle").textContent = id ? "Edit position: " + p.ticker : "Add position";
+  const v = { ticker: p.ticker, name: p.name, account: p.account, entity: p.entity, ccy: p.ccy, qty: p.qty, price: p.price, acb: p.acb, acbCcy: p.acbCcy, acbFx: p.acbFx, beta: p.beta, thesis: p.thesis, cat: p.catalysts, inv: p.invalidation, invd: +p.invalidated, stop: p.stop, t1: p.t1, trim: p.trimPct, t2: p.t2, t3: p.t3, sim: p.sim };
+  for (const k of F) $("f_" + k).value = v[k] ?? ""; $("f_rules").innerHTML = [0, 1, 2].map(i => ruleRow(i, (p.rules || [])[i])).join(""); dlgSync(); $("dlg").showModal();
+}
+function dlgSync() {
+  $("f_entW").style.display = $("f_account").value === "CORP" ? "" : "none"; const usd = $("f_acbCcy").value === "USD"; $("f_acbFx").disabled = !usd;
+  const px = nz($("f_price").value), qty = nz($("f_qty").value), stop = nz($("f_stop").value), t1 = nz($("f_t1").value), acb = nz($("f_acb").value);
+  $("f_risk").textContent = px && stop ? `Stop ${stop}: ${pc(stop / px - 1)} downside, ${fmtN(Math.max(0, px - stop) * qty)} ${$("f_ccy").value} at risk.${t1 && acb ? ` Trim target is ${pc(t1 / acb - 1)} above ACB.` : ""}${t1 && stop && px < t1 ? ` Reward/risk to Target 1: ${fmtN((t1 - px) / Math.max(0.0001, px - stop), 2)}x.` : ""}` : "";
+}
+$("posForm").addEventListener("input", dlgSync); $("dlgX").addEventListener("click", () => $("dlg").close()); $("dlgCancel").addEventListener("click", () => $("dlg").close()); $("addPos").addEventListener("click", () => openDlg(null));
+$("posForm").addEventListener("submit", e => {
+  e.preventDefault(); const g = k => $("f_" + k).value, n = k => nz(g(k)), rules = [];
+  for (let i = 0; i < 3; i++) { const q = a => document.querySelector(`[data-r="${a}"][data-i="${i}"]`).value, mid = q("macro"); if (mid && q("thr") !== "") rules.push({ macro: mid, op: q("op"), thr: +q("thr"), action: q("action"), name: (S.macros.find(m => m.id === mid) || {}).name }); }
+  const o = { ticker: g("ticker").trim().toUpperCase(), name: g("name").trim(), account: g("account"), entity: g("entity"), ccy: g("ccy"), qty: n("qty"), price: n("price"), acb: n("acb"), acbCcy: g("acbCcy"), acbFx: g("acbFx") === "" ? "" : n("acbFx"),
+    beta: nz(g("beta"), 1), thesis: g("thesis"), catalysts: g("cat"), invalidation: g("inv"), invalidated: +g("invd"), stop: n("stop"), t1: n("t1"), trimPct: clamp(n("trim"), 0, 100), t2: n("t2"), t3: n("t3"), sim: g("sim"), rules };
+  if (!o.ticker) return toast("Ticker is required."); if (o.qty <= 0 || o.price <= 0) return toast("Quantity and price must be positive.");
+  if (editId) Object.assign(S.positions.find(p => p.id === editId), o); else S.positions.push(newPos(o));
+  $("dlg").close(); render();
+});
+
+// ---------- importer ----------
+function showPreview() {
+  if (!pend.length) { $("impOut").innerHTML = ""; return; }
+  let h = ""; const files = [...new Set(pend.map(x => x.file))];
+  h += `<h3>Preview: ${pend.length} position(s) from ${files.length} file(s). Nothing is added until you confirm.</h3><div class="tscroll"><table><thead><tr><th></th><th>Ticker</th><th>Name</th><th>Broker / file</th><th>Account type</th><th>Ccy</th><th>Qty</th><th>ACB / share</th><th>ACB ccy</th><th>Price</th><th>Notes</th></tr></thead><tbody>`;
+  pend.forEach((x, i) => { h += `<tr><td><input type="checkbox" data-pk="${i}" ${x.on ? "checked" : ""} aria-label="Include ${esc(x.ticker)}"></td><td>${esc(x.ticker)}</td><td style="text-align:left">${esc(x.name).slice(0, 34)}</td><td style="text-align:left">${esc(x.source)} · ${esc(x.file)}</td>
+    <td><select data-pa="${i}">${Object.entries(ACCT_LABEL).map(([k, l]) => `<option value="${k}" ${x.account === k ? "selected" : ""}>${l}</option>`).join("")}</select>${x.guessed ? ` <span class="badge b1" title="Not in the file: using your default">guessed</span>` : ""}</td>
+    <td>${x.ccy}</td><td>${fmtN(x.qty, x.qty % 1 ? 4 : 0)}</td><td>${fmtN(x.acb, 4)}</td><td>${x.acbCcy}</td><td>${fmtN(x.price, 4)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
+  h += `</tbody></table></div><div class="row-actions" style="margin-top:8px"><button class="btn btn-primary" id="impAdd">Add / update selected positions</button><button class="btn" id="impRep">Replace all positions with selected</button><button class="btn" id="impCancel">Discard</button></div>`;
+  $("impOut").innerHTML = h;
+}
+function ingest(text, fileName) {
+  const r = parseBrokerCsv(text, { account: $("impAcct").value, ccy: $("impCcy").value, fileName });
+  if (!r.positions.length) { toast(`${fileName}: ${r.warning || "no positions found"} (${r.broker} ${r.kind})`); return; }
+  pend.push(...r.positions.map(p => Object.assign(p, { file: fileName, on: true }))); toast(`${fileName}: ${r.broker} ${r.kind}, ${r.positions.length} position(s)`); showPreview();
+}
+function applyPend(replace) {
+  const sel = pend.filter(x => x.on); if (!sel.length) return toast("Nothing selected.");
+  if (replace) S.positions = [];
+  for (const x of sel) {
+    const ex = S.positions.find(p => p.ticker.toUpperCase() === x.ticker.toUpperCase() && p.account === x.account && (x.account !== "CORP" || p.entity === x.entity));
+    const core = { ticker: x.ticker.toUpperCase(), name: x.name, account: x.account, entity: x.entity, ccy: x.ccy, qty: x.qty, price: x.price, acb: x.acb, acbCcy: x.acbCcy };
+    if (ex) Object.assign(ex, core, x.acbCcy !== "USD" ? { acbFx: "" } : {}); else S.positions.push(newPos(core));
+  }
+  pend = []; showPreview(); render(); toast(`${sel.length} position(s) saved. Set stop-loss and targets on each card.`);
+}
+$("impOut").addEventListener("click", e => { if (e.target.id === "impAdd") applyPend(false); if (e.target.id === "impRep" && confirm("Replace ALL current positions?")) applyPend(true); if (e.target.id === "impCancel") { pend = []; showPreview(); } });
+$("impOut").addEventListener("change", e => { const t = e.target; if (t.dataset.pk !== undefined) pend[+t.dataset.pk].on = t.checked; if (t.dataset.pa !== undefined) { pend[+t.dataset.pa].account = t.value; pend[+t.dataset.pa].guessed = false; showPreview(); } });
+async function readFiles(list) { for (const f of list) { try { ingest(await f.text(), f.name); } catch (err) { toast(`${f.name}: ${err.message}`); } } }
+const drop = $("drop"); drop.addEventListener("click", () => $("file").click()); drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+$("file").addEventListener("change", e => { readFiles(e.target.files); e.target.value = ""; });
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); })); ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => readFiles(e.dataTransfer.files));
+document.querySelectorAll("[data-sample]").forEach(b => b.addEventListener("click", () => ingest(SAMPLE_CSV[b.dataset.sample], "sample_" + b.dataset.sample + ".csv")));
+
+// ---------- backup & retirement-app export ----------
+function download(name, obj) { const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 500); }
+$("bkExport").addEventListener("click", () => download("stock-exit-planner-backup.json", { app: "bc-stock-exit-planner", key: KEY, version: 1, exportedAt: new Date().toISOString(), state: S }));
+$("bkImport").addEventListener("click", () => $("bkFile").click());
+$("bkFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()), st = d.state || d; if (!Array.isArray(st.positions)) throw new Error("no positions array"); S = normalize(st); render(); toast("Backup restored."); } catch (err) { toast("Could not restore: " + err.message); } e.target.value = ""; });
+$("resetAll").addEventListener("click", () => { if (confirm("Reset the planner to the sample presets and default settings? Positions and plans will be lost.")) { S = defaults(); render(); } });
+function exportSummary(x) { const i = x.inputs, s = x.summary; return `<div class="kpis">${stat("RRSP_Bal", fmt$(i.RRSP_Bal))}${stat("TFSA_Bal", fmt$(i.TFSA_Bal))}${stat("NR_MV / NR_ACB", fmt$(i.NR_MV) + " / " + fmt$(i.NR_ACB))}${stat("Corp_Bal / Corp_ACB", fmt$(i.Corp_Bal) + " / " + fmt$(i.Corp_ACB))}${stat("Corp_CDA", fmt$(i.Corp_CDA))}${stat("Corp_RDTOH (NERDTOH)", fmt$(i.Corp_RDTOH))}${stat("Corp_AAII0", fmt$(i.Corp_AAII0))}${stat("Tax paid on exits", fmt$(s.taxNow))}</div>`; }
+const scnName = () => "Post-exit (Stock Planner) " + new Date().toISOString().slice(0, 10);
+$("exRet").addEventListener("click", () => { download("post-exit-scenario.json", scenarioFile(S, null, scnName())); $("exOut").innerHTML = exportSummary(buildExport(S)) + `<div class="note">Downloaded. In the retirement app use Scenario Manager, Import. Fields not listed here reset to the app's defaults when this scenario is loaded.</div>`; });
+$("exRetLs").addEventListener("click", () => {
+  const LS = "bcRetirementCalc.scenarios.v1"; let list = []; try { list = JSON.parse(localStorage.getItem(LS) || "[]"); if (!Array.isArray(list)) list = []; } catch { list = []; }
+  let base = null; if (list.length) { const names = list.map((s, i) => `${i + 1}. ${s.name}`).join("\n"), pick = prompt(`Overlay the post-exit balances on which saved retirement scenario?\n${names}\n\nEnter a number, or leave blank for app defaults for everything else.`, ""); if (pick === null) return; const i = parseInt(pick, 10) - 1; if (list[i]) base = list[i].inputs; }
+  const f = scenarioFile(S, base, scnName()), sc = f.scenarios[0]; list = list.filter(s => s.name !== sc.name); list.push(sc);
+  try { localStorage.setItem(LS, JSON.stringify(list)); $("exOut").innerHTML = exportSummary(buildExport(S)) + `<div class="note">Saved as "${esc(sc.name)}" in this browser's retirement-app scenarios. Open the retirement calculator (same address) and press Load.${base ? " Other inputs came from the scenario you picked." : " No base scenario: other inputs will use the app defaults."}</div>`; }
+  catch { toast("Could not write to localStorage. Use the file export instead."); }
+});
+
+load(); $("simFx").value = S.fx; render();
+// ============================= UI-END =============================
+</script>
+</body>
+</html>
