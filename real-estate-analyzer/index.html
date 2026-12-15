@@ -175,6 +175,13 @@ const CARDS = [
 const NUMKEYS = ["price","closing","capex","pttManual","dpPct","dpAmt","rate","amort","term","stress","rent","other","vac","rentGrowth","ptax","strata","ins","util","maintPct","maintAmt","mgmt","expInfl","cgIncl","mtr","years","appr","sellCost"];
 
 // ---------- engine ----------
+// Year-1 monthly P&I, Canadian semi-annual compounding (r in %, N in months)
+function monthlyPI(P, rPct, N) {
+  if (!(P > 0) || !(N > 0)) return 0;
+  const r = rPct / 100; if (r === 0) return P / N;
+  const mr = Math.pow(1 + r / 2, 2 / 12) - 1, g = Math.pow(1 + mr, N);
+  return P * (mr * g) / (g - 1);
+}
 function pmt(B, i, n) { return n <= 0 ? B : (i === 0 ? B / n : B * i / (1 - Math.pow(1 + i, -n))); }
 const mRate = r => Math.pow(1 + r / 200, 1 / 6) - 1;   // r in %, semi-annual compounding
 function irr(cfs) {
@@ -309,11 +316,15 @@ function drawCharts(M) {
 }
 
 // ---------- rendering ----------
-const kpi = (l, v, s, neg) => `<div class="kpi"><div class="l">${l}</div><div class="v ${neg ? "neg" : ""}">${v}</div><div class="s">${s || ""}</div></div>`;
+const kpi = (l, v, s, neg, pos) => `<div class="kpi"><div class="l">${l}</div><div class="v ${neg ? "neg" : pos ? "pos" : ""}">${v}</div><div class="s">${s || ""}</div></div>`;
 let render = function (M) {
   const y1 = M.rows[0];
+  const pi = monthlyPI(M.loan, S.rate, Math.round(S.amort * 12)), effM = Math.pow(1 + S.rate / 200, 1 / 6) - 1;
+  const sgn = v => (v < 0 ? "-" : "+") + fmt$(Math.abs(v)).replace("-", "");
   $("f_pttAuto").value = fmt$(M.ptt);
   $("kpis").innerHTML = [
+    kpi("Monthly P&amp;I", fmt$(pi) + "/mo", `${fmt$(pi * 12)}/yr · ${(effM * 100).toFixed(4)}%/mo eff.`),
+    kpi("Monthly cash flow (pre-tax)", sgn(y1.pre / 12) + "/mo", `After-tax ${sgn(y1.after / 12)}/mo · Yr-1 pre-tax ${fmt$(y1.pre)}/yr`, y1.pre < 0, y1.pre >= 0),
     kpi("Cash invested", fmt$(M.cash0), `Down ${fmt$(M.down)} + PTT ${fmt$(M.ptt)} + costs`),
     kpi("Year-1 after-tax cash flow", fmt$(y1.after), fmt$(y1.after / 12) + " / month", y1.after < 0),
     kpi("Cap rate (Yr 1)", fmtP(M.cap, 2), "NOI " + fmt$(y1.noi)),
@@ -322,7 +333,6 @@ let render = function (M) {
     kpi(`After-tax IRR (${M.N} yr)`, fmtP(M.irrAT), "Pre-tax " + fmtP(M.irrPre), M.irrAT < 0),
     kpi("Equity multiple", isFinite(M.multiple) ? M.multiple.toFixed(2) + "x" : "n/a", "Total after-tax return " + fmt$(M.totalReturn)),
     kpi("Net sale proceeds", fmt$(M.netProceeds), `After ${fmt$(M.cgTax)} tax on gain`),
-    kpi("Monthly mortgage (Yr 1)", fmt$(y1.ds / 12), `Loan ${fmt$(M.loan)}`),
     kpi("Break-even occupancy", fmtP(M.beOcc, 1), "(opex + debt service) / potential income", M.beOcc > 0.95),
     kpi("GRM", isFinite(M.grm) ? M.grm.toFixed(1) : "n/a", "Price / gross annual income"),
     kpi("Renewal stress", fmt$(M.stressPay / 12) + "/mo", `Balance at renewal ${fmt$(M.balAtTerm)}; Yr-1 CF at ${S.stress}%: ${fmt$(M.cfStress)}`),
@@ -335,7 +345,7 @@ let render = function (M) {
   $("exitTbl").innerHTML = `<table class="mini"><tbody>${ex.map(([l, v, t]) => `<tr class="${t === 2 ? "exit" : ""}"><td>${l}</td><td class="${v < 0 && t !== 1 ? "neg" : ""}">${fmt$(v)}</td></tr>`).join("")}</tbody></table>` +
     (S.own === "holdco" ? `<p class="note">nRDTOH refunded over the hold: ${fmt$(M.cumRefund)}. Refund requires paying taxable dividends of about ${fmt$((M.cumRefund + M.exitRefund) / REFUND_PER_DIV)}.</p>` : "");
   const cols = [["Yr", r => r.y], ["Gross income", r => fmt$(r.gpi)], ["Vacancy", r => fmt$(-r.vac)], ["Opex", r => fmt$(-r.opex)], ["NOI", r => fmt$(r.noi)],
-    ["Interest", r => fmt$(r.int)], ["Principal", r => fmt$(r.prin)], ["Pre-tax CF", r => fmt$(r.pre)], ["Tax", r => fmt$(-r.tax)]];
+    ["Monthly P&I", r => fmt$((r.int + r.prin) / 12)], ["Interest", r => fmt$(r.int)], ["Principal", r => fmt$(r.prin)], ["Pre-tax CF", r => fmt$(r.pre)], ["Tax", r => fmt$(-r.tax)]];
   if (S.own === "holdco") cols.push(["nRDTOH refund", r => fmt$(r.refund)], ["nRDTOH pool", r => fmt$(r.pool)]);
   cols.push(["After-tax CF", r => fmt$(r.after)], ["Cumulative", r => fmt$(r.cum)], ["Value", r => fmt$(r.value)], ["Mortgage bal.", r => fmt$(r.bal)], ["Equity", r => fmt$(r.equity)]);
   $("sched").innerHTML = `<thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr></thead><tbody>${M.rows.map(r => `<tr>${cols.map((c, i) => {
