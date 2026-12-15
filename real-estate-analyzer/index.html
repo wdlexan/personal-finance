@@ -62,11 +62,20 @@
   tbody tr:nth-child(even) td { background: var(--stripe); } th:first-child, td:first-child { text-align: left; }
   tr.exit td { font-weight: 700; } .sens td { text-align: center; } .sens td.base { outline: 2px solid var(--navy); }
   table.mini th { position: static; } table.mini td:first-child { color: var(--text-secondary); }
+  .chead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; } .chead h2 { margin: 0 !important; }
+  /* pop-out view (?view=projection): only the projection table */
+  #popView { display: none; }
+  body.pop .wrap > :not(#popView) { display: none !important; }
+  body.pop .wrap { max-width: none; padding: 10px 12px; } body.pop #popView { display: block; }
+  body.pop .tw { max-height: calc(100vh - 70px); }
   .msg { font-size: 12px; color: var(--text-secondary); min-height: 16px; }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div id="popView"><div class="chead"><div><h1 style="font-size:18px">Year-by-year projection</h1><div class="sub" id="popSub">Loading&hellip;</div></div>
+    <button class="btn" id="popThemeBtn" type="button">Dark mode</button></div>
+    <div class="tw"><table id="popSched"></table></div></div>
   <header class="top">
     <div><h1>BC Real Estate Cash Flow &amp; Appreciation Analyzer</h1>
       <div class="sub">Canadian semi-annual mortgage compounding · BC Property Transfer Tax · 2026 capital-gains rules · figures update as you type. Estimates only, not tax advice.</div></div>
@@ -92,7 +101,7 @@
       </div>
       <div class="card2"><h2>Exit at end of projection (sale)</h2><div id="exitTbl"></div></div>
       <div class="card2"><h2>After-tax IRR sensitivity <span style="font-weight:400;color:var(--text-secondary)">(appreciation vs. mortgage rate)</span></h2><div id="sens" class="tw" style="max-height:none"></div></div>
-      <div class="card2"><h2>Year-by-year projection</h2><div class="tw"><table id="sched"></table></div></div>
+      <div class="card2"><div class="chead"><h2>Year-by-year projection</h2><button class="btn" id="popBtn" type="button">Pop Out Table &#8599;</button></div><div class="tw"><table id="sched"></table></div></div>
     </div>
   </div>
 </div>
@@ -368,8 +377,44 @@ $("themeBtn").addEventListener("click", () => { const t = document.documentEleme
 (function () { let t = null; try { t = localStorage.getItem(THEME_KEY); } catch { /* blocked */ }
   applyTheme(t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")); })();
 
-const _render = render; render = function (M) { window.__M = M; _render(M); };
-buildInputs(); buildPresets(); update();
+// ---------- pop-out table: live sync (BroadcastChannel, localStorage 'storage' event as fallback) ----------
+const POP_KEY = "bcRealEstateAnalyzer.projectionSnapshot", POP_CH = "re-analyzer-projection";
+const POP = new URLSearchParams(location.search).get("view") === "projection";
+let bc = null; try { if (typeof BroadcastChannel !== "undefined") bc = new BroadcastChannel(POP_CH); } catch { bc = null; }
+function snapshot() { return { html: $("sched").innerHTML, name: S.name, years: S.years, ts: Date.now() }; }
+function publish() {
+  const snap = snapshot();
+  try { localStorage.setItem(POP_KEY, JSON.stringify(snap)); } catch { /* storage blocked */ }   // initial load for a new pop-out + fallback channel
+  if (bc) try { bc.postMessage(snap); } catch { /* ignore */ }
+}
+function showSnap(sn) {
+  if (!sn || !sn.html) return;
+  $("popSched").innerHTML = sn.html; document.title = "Projection: " + (sn.name || "scenario");
+  $("popSub").textContent = `${sn.name || ""} - ${sn.years} yr hold - updated ${new Date(sn.ts).toLocaleTimeString()}`;
+}
+let popWin = null;
+$("popBtn").addEventListener("click", () => {
+  if (popWin && !popWin.closed) { popWin.focus(); return; }
+  publish();
+  const u = new URL(location.href); u.search = "?view=projection"; u.hash = "";
+  popWin = window.open(u.href, "reProjectionPopout", "width=1300,height=750,resizable=yes,scrollbars=yes");
+  if (popWin) popWin.focus(); else $("msg").textContent = "The browser blocked the pop-up. Allow pop-ups for this page and try again.";
+});
+window.addEventListener("storage", e => {
+  if (e.key === THEME_KEY && e.newValue) { applyTheme(e.newValue); if (window.__M) drawCharts(window.__M); }
+  if (POP && e.key === POP_KEY && e.newValue) { try { showSnap(JSON.parse(e.newValue)); } catch { /* ignore */ } }
+});
+const _render = render; render = function (M) { window.__M = M; _render(M); if (!POP) publish(); };
+if (POP) {
+  document.body.classList.add("pop");
+  $("popThemeBtn").textContent = $("themeBtn").textContent;
+  $("popThemeBtn").addEventListener("click", () => $("themeBtn").click());
+  new MutationObserver(() => { $("popThemeBtn").textContent = $("themeBtn").textContent; }).observe($("themeBtn"), { childList: true, characterData: true, subtree: true });
+  let sn = null; try { sn = JSON.parse(localStorage.getItem(POP_KEY)); } catch { /* ignore */ }
+  if (sn) showSnap(sn);
+  else { buildInputs(); update(); $("popSched").innerHTML = $("sched").innerHTML; }   // opened directly with no snapshot: compute from saved inputs
+  if (bc) bc.onmessage = e => showSnap(e.data);
+} else { buildInputs(); buildPresets(); update(); }
 </script>
 </body>
 </html>
