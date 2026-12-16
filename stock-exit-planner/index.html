@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock Entry/Exit &amp; Macro Planner (2026 BC tax rules)</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<script src="./js/pdf-import.js"></script>
 <script src="./js/price-feed.js"></script>
 <style>
   :root {
@@ -99,14 +100,14 @@
     <p class="muted">AAII = interest, foreign dividends, rent and other passive income plus the taxable half of net capital gains. Enter everything except the planned exits below. The retirement app's pools (Corp_CDA / Corp_RDTOH) can be copied here.</p>
   </section>
 
-  <section class="card" id="impCard"><div class="hd"><h2>1. Import brokerage CSV (Wealthsimple · TD Direct Investing · Interactive Brokers)</h2></div>
-    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop CSV files or click to choose">Drag &amp; drop holdings or trade-history CSVs here, or click to choose files<input id="file" type="file" accept=".csv,text/csv,.txt" multiple hidden></div>
+  <section class="card" id="impCard"><div class="hd"><h2>1. Import brokerage CSV or PDF statements (Wealthsimple · TD Direct Investing · Interactive Brokers)</h2></div>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Drop CSV or PDF files or click to choose">Drag &amp; drop holdings or trade-history <b>CSV or PDF</b> statements here, or click to choose files<br><span class="muted">Wealthsimple · TD Direct Investing · Interactive Brokers. PDFs are read in your browser (pdf.js loads only when you add one).</span><input id="file" type="file" accept=".csv,.pdf,text/csv,application/pdf,.txt" multiple hidden></div>
     <div class="grid g4 fld" style="margin-top:8px">
       <div><label for="impAcct">Account type when the file does not say</label><select id="impAcct"><option value="NONREG">Personal Non-Reg</option><option value="TFSA">TFSA</option><option value="RRSP">RRSP</option><option value="CORP">Corporate HoldCo</option></select></div>
       <div><label for="impCcy">Currency when the file does not say</label><select id="impCcy"><option>CAD</option><option>USD</option></select></div>
       <div><label>Try a made-up sample file</label><div class="row-actions"><button class="btn btn-sm" data-sample="ws">Wealthsimple</button><button class="btn btn-sm" data-sample="wsact">WS activity</button><button class="btn btn-sm" data-sample="td">TD holdings</button><button class="btn btn-sm" data-sample="tdtx">TD trades</button><button class="btn btn-sm" data-sample="ibkr">IBKR statement</button><button class="btn btn-sm" data-sample="flex">IBKR Flex</button></div></div>
     </div>
-    <p class="muted">Auto-detects holdings and trade-history exports. Trade history is folded into quantity and weighted-average ACB (commissions added to cost; last trade price used as the market price, so update it). USD ACB uses your global rate unless you set a historical FX on the position. Every import is previewed before it changes anything.</p>
+    <p class="muted">Auto-detects holdings and trade-history exports (CSV or PDF; scanned PDFs are not OCR'd). PDF account type and currency come from the statement headings when present, otherwise from the defaults above. Trade history is folded into quantity and weighted-average ACB (commissions added to cost; last trade price used as the market price, so update it). USD ACB uses your global rate unless you set a historical FX on the position. Every import is previewed before it changes anything.</p>
     <div id="impOut"></div>
   </section>
 
@@ -771,13 +772,15 @@ $("pfKey").addEventListener("change", e => { try { e.target.value.trim() ? local
 $("pfRefresh").addEventListener("click", pfRefresh);
 
 // ---------- importer ----------
+let pendWarn = [];   // [{ file, msgs[] }] from PDF imports
+function warnHTML() { return pendWarn.map(w => `<div class="note red" role="alert"><b>${esc(w.file)}</b>: ${w.msgs.map(esc).join(" ")}</div>`).join(""); }
 function showPreview() {
-  if (!pend.length) { $("impOut").innerHTML = ""; return; }
-  let h = ""; const files = [...new Set(pend.map(x => x.file))];
+  if (!pend.length) { $("impOut").innerHTML = warnHTML() + (pendWarn.length ? `<div class="row-actions"><button class="btn btn-sm" id="impCancel">Dismiss</button></div>` : ""); return; }
+  let h = warnHTML(); const files = [...new Set(pend.map(x => x.file))];
   h += `<h3>Preview: ${pend.length} position(s) from ${files.length} file(s). Nothing is added until you confirm.</h3><div class="tscroll"><table><thead><tr><th></th><th>Ticker</th><th>Name</th><th>Broker / file</th><th>Account type</th><th>Ccy</th><th>Qty</th><th>ACB / share</th><th>ACB ccy</th><th>Price</th><th>Notes</th></tr></thead><tbody>`;
   pend.forEach((x, i) => { h += `<tr><td><input type="checkbox" data-pk="${i}" ${x.on ? "checked" : ""} aria-label="Include ${esc(x.ticker)}"></td><td>${esc(x.ticker)}</td><td style="text-align:left">${esc(x.name).slice(0, 34)}</td><td style="text-align:left">${esc(x.source)} · ${esc(x.file)}</td>
     <td><select data-pa="${i}">${Object.entries(ACCT_LABEL).map(([k, l]) => `<option value="${k}" ${x.account === k ? "selected" : ""}>${l}</option>`).join("")}</select>${x.guessed ? ` <span class="badge b1" title="Not in the file: using your default">guessed</span>` : ""}</td>
-    <td>${x.ccy}</td><td>${fmtN(x.qty, x.qty % 1 ? 4 : 0)}</td><td>${fmtN(x.acb, 4)}</td><td>${x.acbCcy}</td><td>${fmtN(x.price, 4)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
+    <td>${x.ccy}${(x.flags || []).includes("ccy") ? ` <span class="badge b2" title="No currency on the statement: using your default">assumed</span>` : ""}</td><td>${fmtN(x.qty, x.qty % 1 ? 4 : 0)}</td><td>${fmtN(x.acb, 4)}${(x.flags || []).includes("acb") ? ` <span class="badge b2" title="No book cost on the statement: ACB set to price">check</span>` : ""}</td><td>${x.acbCcy}</td><td>${fmtN(x.price, 4)}</td><td style="text-align:left;white-space:normal">${esc(x.note)}</td></tr>`; });
   h += `</tbody></table></div><div class="row-actions" style="margin-top:8px"><button class="btn btn-primary" id="impAdd">Add / update selected positions</button><button class="btn" id="impRep">Replace all positions with selected</button><button class="btn" id="impCancel">Discard</button></div>`;
   $("impOut").innerHTML = h;
 }
@@ -794,11 +797,26 @@ function applyPend(replace) {
     const core = { ticker: x.ticker.toUpperCase(), name: x.name, account: x.account, entity: x.entity, ccy: x.ccy, qty: x.qty, price: x.price, acb: x.acb, acbCcy: x.acbCcy };
     if (ex) Object.assign(ex, core, x.acbCcy !== "USD" ? { acbFx: "" } : {}); else S.positions.push(newPos(core));
   }
-  pend = []; showPreview(); render(); toast(`${sel.length} position(s) saved. Set stop-loss and targets on each card.`);
+  pend = []; pendWarn = []; showPreview(); render(); toast(`${sel.length} position(s) saved. Set stop-loss and targets on each card.`);
 }
-$("impOut").addEventListener("click", e => { if (e.target.id === "impAdd") applyPend(false); if (e.target.id === "impRep" && confirm("Replace ALL current positions?")) applyPend(true); if (e.target.id === "impCancel") { pend = []; showPreview(); } });
+$("impOut").addEventListener("click", e => { if (e.target.id === "impAdd") applyPend(false); if (e.target.id === "impRep" && confirm("Replace ALL current positions?")) applyPend(true); if (e.target.id === "impCancel") { pend = []; pendWarn = []; showPreview(); } });
 $("impOut").addEventListener("change", e => { const t = e.target; if (t.dataset.pk !== undefined) pend[+t.dataset.pk].on = t.checked; if (t.dataset.pa !== undefined) { pend[+t.dataset.pa].account = t.value; pend[+t.dataset.pa].guessed = false; showPreview(); } });
-async function readFiles(list) { for (const f of list) { try { ingest(await f.text(), f.name); } catch (err) { toast(`${f.name}: ${err.message}`); } } }
+const isPdf = f => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+async function ingestPdf(f) {   // PDF -> same preview table as CSV; pdf.js is fetched on first use
+  toast(`Reading ${f.name}…`); const d = { account: $("impAcct").value, ccy: $("impCcy").value, fileName: f.name };
+  const r = await PdfImport.parse(f, d), msgs = r.warnings.slice();
+  let pos = r.positions.map(o => Object.assign(mkPos(o, d), { flags: o.flags || [], note: [o.note].filter(Boolean).join(". ") }));
+  if (r.trades.length) { const tr = r.trades; pos = foldTrades(tr, d, r.broker).map(p => { const t = tr.find(x => x.ticker === p.ticker) || {}; return Object.assign(p, { flags: (t.flags || []).filter(k => tr.some(x => x.ticker === p.ticker && (x.flags || []).includes(k))) }); }); }
+  const nAcb = pos.filter(p => p.flags.includes("acb")).length, nCcy = pos.filter(p => p.flags.includes("ccy")).length, nAcct = pos.filter(p => p.flags.includes("acct")).length;
+  if (nAcb) msgs.push(`${nAcb} row(s) have no book cost on the statement: ACB is set to the market price. Edit it before applying.`);
+  if (nCcy) msgs.push(`${nCcy} row(s) show no currency: using your default (${d.ccy}). Check the Ccy column.`);
+  if (nAcct) msgs.push(`${nAcct} row(s) show no account type: using your default (${ACCT_LABEL[d.account]}).`);
+  if (msgs.length) pendWarn.push({ file: f.name, msgs });
+  if (pos.length) { pend.push(...pos.map(p => Object.assign(p, { file: f.name, on: true }))); toast(`${f.name}: ${r.broker} ${r.kind}, ${pos.length} position(s)`); }
+  else toast(`${f.name}: no positions found (${r.broker})`);
+  showPreview();
+}
+async function readFiles(list) { for (const f of list) { try { if (isPdf(f)) await ingestPdf(f); else ingest(await f.text(), f.name); } catch (err) { if (isPdf(f)) { pendWarn.push({ file: f.name, msgs: [err.message] }); showPreview(); } toast(`${f.name}: ${err.message}`); } } }
 const drop = $("drop"); drop.addEventListener("click", () => $("file").click()); drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
 $("file").addEventListener("change", e => { readFiles(e.target.files); e.target.value = ""; });
 ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); })); ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
