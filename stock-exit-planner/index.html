@@ -42,7 +42,7 @@
   tr:nth-child(even) td { background: #f5f7fa; } .tscroll { overflow-x: auto; }
   td input, td select { border: 1px solid #cbd5e1; border-radius: 6px; padding: 2px 6px; font-size: 12.5px; color: #0000ff; background: #fffbe6; font-family: inherit; }
   td input[type=number] { width: 7rem; text-align: right; }
-  .pos-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  .pos-grid { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
   .pos { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; background: #fff; border-left: 5px solid #94a3b8; }
   .pos.l0 { border-left-color: var(--s6); } .pos.l1 { border-left-color: var(--s4); } .pos.l2 { border-left-color: var(--s2); } .pos.l3 { border-left-color: var(--s7); } .pos.l4 { border-left-color: var(--s8); }
   .pos .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .pos .tk { font-weight: 700; font-size: 16px; color: var(--navy); }
@@ -64,6 +64,10 @@
   .pfbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 8px; } .pfbar .keyw { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #475569; }
   .pfbar input[type=password] { width: 12rem; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 8px; font-size: 12.5px; font-family: inherit; }
   .pfbar .btn:disabled { opacity: .55; cursor: wait; } .pfbadge { font-size: 11.5px; background: #eaf2ff; color: var(--navy); border-radius: 9999px; padding: 2px 10px; font-weight: 600; } .pferr { color: #991b1b; font-size: 12px; font-weight: 600; }
+  .pos .phead { cursor: pointer; border-radius: 8px; } .pos .phead:focus-visible { outline: 2px solid var(--navy2); outline-offset: 2px; } .pos .top .chev { margin-left: auto; color: #64748b; font-size: 12px; align-self: center; user-select: none; }
+  .pos .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-top: 6px; font-size: 12px; } .pos .sum span { color: #64748b; display: block; font-size: 11px; } .pos .sum b { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .pos .pbody .gauge { margin-top: 30px; } .pos.collapsed .pbody { display: none; }
+  @media print { .pos.collapsed .pbody { display: block; } .pos .chev { display: none; } }
   @media print { .topnav, .btn, .drop { display: none; } }
 </style>
 </head>
@@ -110,7 +114,7 @@
     <div class="pfbar" id="pfBar"><button class="btn btn-sm" id="pfRefresh" type="button">Refresh Prices</button>
       <label class="keyw" for="pfKey">Market Data API Key <input id="pfKey" type="password" autocomplete="off" spellcheck="false" placeholder="Twelve Data key (optional)"></label>
       <span class="pfbadge" id="pfBadge" role="status" aria-live="polite">Prices: not loaded</span><span class="pferr" id="pfErr" role="alert"></span></div>
-    <button class="btn btn-primary" id="addPos">+ Add / Edit Position</button><button class="btn" id="loadSample">Load sample presets</button><button class="btn" id="autoSim">Simulate all active signals</button><button class="btn" id="clearSim">Clear simulated exits</button></div>
+    <button class="btn btn-primary" id="addPos">+ Add / Edit Position</button><button class="btn" id="expAll">Expand All</button><button class="btn" id="colAll">Collapse All</button><button class="btn" id="loadSample">Load sample presets</button><button class="btn" id="autoSim">Simulate all active signals</button><button class="btn" id="clearSim">Clear simulated exits</button></div>
     <div id="posGrid" class="pos-grid"></div>
     <h3 style="margin-top:14px">Macro indicators (current values drive the triggers)</h3>
     <div class="tscroll"><table id="macroTbl"></table></div>
@@ -550,6 +554,16 @@ function load() { let raw = null; try { raw = JSON.parse(localStorage.getItem(KE
 
 // ---------- rendering ----------
 const stCls = l => "b" + l;
+// Collapse state per position (ticker + account), kept in its own localStorage key. With no stored choice, calm HOLD cards start collapsed and any alert (WATCH / TRIM / EXIT / STOP) starts expanded.
+const COLLAPSE_KEY = "bc_stock_exit_planner_collapsed_v1";
+let colMap = {}; try { colMap = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}") || {}; } catch { colMap = {}; }
+const posKey = p => p.ticker + "|" + p.account + (p.account === "CORP" ? "|" + p.entity : "");
+const isCollapsed = (p, lvl) => { const v = colMap[posKey(p)]; return typeof v === "boolean" ? v : lvl === 0; };
+function setCollapsed(card, c, persist = true) {
+  card.classList.toggle("collapsed", c); const h = card.querySelector(".phead"); h.setAttribute("aria-expanded", String(!c)); h.querySelector(".chev").textContent = c ? "▶" : "▼";
+  if (persist) { colMap[card.dataset.ck] = c; try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(colMap)); } catch { /* storage blocked: state lasts for this visit only */ } }
+}
+function setAllCollapsed(c) { for (const card of document.querySelectorAll("#posGrid .pos")) setCollapsed(card, c); }
 function gaugeHTML(r) {
   const p = r.p, acbN = acbNativePS(p, S.fx), pts = [p.stop, acbN, r.price, p.t1, p.t2, p.t3].map(Number).filter(v => v > 0); if (pts.length < 2) return "";
   const lo = Math.min(...pts) * 0.96, hi = Math.max(...pts) * 1.03, X = v => clamp((v - lo) / (hi - lo) * 100, 0, 100), z = (a, b, c) => a > 0 && b > 0 ? `<div class="z" style="left:${X(Math.min(a, b))}%;width:${Math.abs(X(b) - X(a))}%;background:${c}"></div>` : "";
@@ -558,16 +572,18 @@ function gaugeHTML(r) {
 }
 function renderPositions() {
   if (!ev.rows.length) { $("posGrid").innerHTML = `<p class="muted">No positions yet. Import a CSV, click "+ Add / Edit Position" or load the sample presets.</p>`; return; }
-  $("posGrid").innerHTML = ev.rows.map(r => { const p = r.p, acbN = acbNativePS(p, S.fx), gl = r.mvCad - r.acbAll, down = p.stop > 0 ? (p.stop / r.price - 1) : null, risk = p.stop > 0 ? Math.max(0, r.price - p.stop) * p.qty * RATE(p.ccy, S.fx) : null;
-    return `<div class="pos l${r.st.lvl}" data-id="${p.id}"><div class="top"><span class="tk">${esc(p.ticker)}</span><span class="badge acct">${ACCT_LABEL[p.account]}${p.account === "CORP" ? " · " + esc(p.entity) : ""}</span><span class="badge ${stCls(r.st.lvl)}">${STATUS_LABEL[r.st.lvl]}</span></div>
+  $("posGrid").innerHTML = ev.rows.map(r => { const p = r.p, ck = posKey(p), col = isCollapsed(p, r.st.lvl), acbN = acbNativePS(p, S.fx), gl = r.mvCad - r.acbAll, down = p.stop > 0 ? (p.stop / r.price - 1) : null, risk = p.stop > 0 ? Math.max(0, r.price - p.stop) * p.qty * RATE(p.ccy, S.fx) : null;
+    return `<div class="pos l${r.st.lvl}${col ? " collapsed" : ""}" data-id="${p.id}" data-ck="${esc(ck)}"><div class="phead" data-tog tabindex="0" role="button" aria-expanded="${!col}" title="Click to expand / collapse"><div class="top"><span class="tk">${esc(p.ticker)}</span><span class="badge acct">${ACCT_LABEL[p.account]}${p.account === "CORP" ? " · " + esc(p.entity) : ""}</span><span class="badge ${stCls(r.st.lvl)}">${STATUS_LABEL[r.st.lvl]}</span><span class="chev" aria-hidden="true">${col ? "▶" : "▼"}</span></div>
     <div class="muted">${esc(p.name)} · ${p.ccy}${p.manualOverride ? " · price locked (manual)" : p.priceAsOf ? " · price: " + (p.priceSource === "live-api" ? "Live API" : "Repo JSON") + " " + esc(new Date(p.priceAsOf).toLocaleString("en-CA", { dateStyle: "short", timeStyle: "short" })) : ""}</div>${gaugeHTML(r)}
+    <div class="sum"><div><span>Price (${p.ccy})</span><b>${fmtN(r.price)}</b></div><div><span>Market value</span><b>${fmt$(r.mvCad)}</b></div><div><span>Unrealized</span><b style="color:${gl >= 0 ? "#166534" : "#991b1b"}">${gl >= 0 ? "+" : ""}${fmt$(gl)}</b></div></div></div>
+    <div class="pbody">${gaugeHTML(r)}
     <div class="kv"><div><span>Qty</span><b>${fmtN(p.qty, p.qty % 1 ? 4 : 0)}</b></div><div><span>Price / ACB (${p.ccy})</span><b>${fmtN(r.price)} / ${fmtN(acbN)}</b></div><div><span>Value (CAD)</span><b>${fmt$(r.mvCad)}</b></div>
       <div><span>Unrealized (CAD)</span><b style="color:${gl >= 0 ? "#166534" : "#991b1b"}">${fmt$(gl)}</b></div><div><span>Stop-loss ${down !== null ? "(" + pc(down) + ")" : ""}</span><b>${p.stop || "-"}</b></div><div><span>$ at risk to stop (CAD)</span><b>${risk !== null ? fmt$(risk) : "-"}</b></div>
       <div><span>Trim ${p.trimPct}% @</span><b>${p.t1 || "-"}</b></div><div><span>Full exit @</span><b>${p.t2 || "-"}</b></div><div><span>Bull @</span><b>${p.t3 || "-"}</b></div></div>
     ${r.st.why.length ? `<ul class="why">${r.st.why.map(w => `<li class="l${w.l}">${esc(w.t)}</li>`).join("")}</ul>` : ""}
     ${p.thesis ? `<p class="muted"><b>Thesis:</b> ${esc(p.thesis)}</p>` : ""}${p.catalysts ? `<p class="muted"><b>Catalysts:</b> ${esc(p.catalysts)}</p>` : ""}${p.invalidation ? `<p class="muted"><b>Invalidation:</b> ${esc(p.invalidation)}</p>` : ""}
     <div class="row-actions fld"><select data-sim="${p.id}" aria-label="Exit to simulate for ${esc(p.ticker)}"><option value="auto">Sim: auto (signal)</option><option value="none">Sim: none</option><option value="trim">Sim: trim @ T1</option><option value="exit2">Sim: exit @ T2</option><option value="exit3">Sim: exit @ T3</option><option value="stop">Sim: exit @ stop</option><option value="market">Sim: exit @ market</option></select>
-      <button class="btn btn-sm" data-edit="${p.id}">Edit</button><button class="btn btn-sm" data-del="${p.id}">Delete</button></div></div>`; }).join("");
+      <button class="btn btn-sm" data-edit="${p.id}">Edit</button><button class="btn btn-sm" data-del="${p.id}">Delete</button></div></div></div>`; }).join("");
   for (const s of document.querySelectorAll("select[data-sim]")) s.value = S.positions.find(p => p.id === s.dataset.sim).sim || "auto";
 }
 function renderMacros() {
@@ -683,6 +699,9 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-pop]
 
 // ---------- position grid, macros, modal ----------
 $("posGrid").addEventListener("click", e => { const t = e.target; if (t.dataset.edit) openDlg(t.dataset.edit); if (t.dataset.del && confirm("Delete this position?")) { S.positions = S.positions.filter(p => p.id !== t.dataset.del); render(); } });
+$("posGrid").addEventListener("click", e => { const h = e.target.closest("[data-tog]"); if (!h || e.target.closest("button, select, input, a, textarea")) return; setCollapsed(h.closest(".pos"), !h.closest(".pos").classList.contains("collapsed")); });
+$("posGrid").addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-tog]")) { e.preventDefault(); e.target.click(); } });
+$("expAll").addEventListener("click", () => setAllCollapsed(false)); $("colAll").addEventListener("click", () => setAllCollapsed(true));
 $("posGrid").addEventListener("change", e => { if (e.target.dataset.sim) { S.positions.find(p => p.id === e.target.dataset.sim).sim = e.target.value; render(); } });
 $("macroTbl").addEventListener("change", e => { const t = e.target; if (t.dataset.mv) { S.macros.find(m => m.id === t.dataset.mv).value = nz(t.value); render(); } if (t.dataset.mb) { S.macros.find(m => m.id === t.dataset.mb).beta = nz(t.value); render(); } });
 $("macroTbl").addEventListener("click", e => { const id = e.target.dataset.mdel; if (id) { S.macros = S.macros.filter(m => m.id !== id); S.positions.forEach(p => p.rules = p.rules.filter(r => r.macro !== id)); render(); } });
