@@ -1,6 +1,8 @@
 # Personal financial data never leaves this machine.
 statements/
-data/
+data/*
+!data/tickers.json
+!data/prices.json
 *.csv
 *.pdf
 scenarios.json
