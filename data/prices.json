@@ -1,53 +1,53 @@
 {
-  "updatedAt": "2026-12-19T00:48:58Z",
+  "updatedAt": "2026-12-21T23:12:05Z",
   "source": "yfinance",
   "quotes": {
     "HXT.TO": {
       "symbol": "HXT.TO",
-      "price": 93.91000366210938,
-      "previousClose": 93.19999694824219,
+      "price": 94.38999938964844,
+      "previousClose": 93.91000366210938,
       "currency": "CAD"
     },
     "HXS.TO": {
       "symbol": "HXS.TO",
-      "price": 109.33999633789062,
-      "previousClose": 107.62999725341797,
+      "price": 109.56999969482422,
+      "previousClose": 109.33999633789062,
       "currency": "CAD"
     },
     "GSY.TO": {
       "symbol": "GSY.TO",
-      "price": 38.7599983215332,
-      "previousClose": 38.439998626708984,
+      "price": 38.619998931884766,
+      "previousClose": 38.75,
       "currency": "CAD"
     },
     "XEI.TO": {
       "symbol": "XEI.TO",
-      "price": 39.564998626708984,
-      "previousClose": 39.09000015258789,
+      "price": 39.689998626708984,
+      "previousClose": 39.564998626708984,
       "currency": "CAD"
     },
     "VSC.TO": {
       "symbol": "VSC.TO",
-      "price": 23.895000457763672,
-      "previousClose": 23.905000686645508,
+      "price": 23.875,
+      "previousClose": 23.895000457763672,
       "currency": "CAD"
     },
     "T.TO": {
       "symbol": "T.TO",
-      "price": 14.109999656677246,
-      "previousClose": 13.890000343322754,
+      "price": 14.130000114440918,
+      "previousClose": 14.109999656677246,
       "currency": "CAD"
     },
     "AAPL": {
       "symbol": "AAPL",
-      "price": 337.760009765625,
-      "previousClose": 329.8603,
+      "price": 342.010009765625,
+      "previousClose": 338.1,
       "currency": "USD"
     },
     "MSFT": {
       "symbol": "MSFT",
-      "price": 452.1499938964844,
-      "previousClose": 440.8,
+      "price": 458.760009765625,
+      "previousClose": 453.5,
       "currency": "USD"
     }
   }
