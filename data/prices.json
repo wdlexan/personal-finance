@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-23T23:36:13Z",
+  "updatedAt": "2026-12-24T01:40:48Z",
   "source": "yfinance",
   "quotes": {
     "HXT.TO": {
@@ -40,13 +40,13 @@
     },
     "AAPL": {
       "symbol": "AAPL",
-      "price": 342.42999267578125,
+      "price": 342.43,
       "previousClose": 341.42,
       "currency": "USD"
     },
     "MSFT": {
       "symbol": "MSFT",
-      "price": 460.2099914550781,
+      "price": 460.21,
       "previousClose": 458.56,
       "currency": "USD"
     }
