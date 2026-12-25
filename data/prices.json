@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-25T01:32:18Z",
+  "updatedAt": "2026-12-25T21:26:23Z",
   "source": "yfinance",
   "quotes": {
     "HXT.TO": {
@@ -22,7 +22,7 @@
     },
     "XEI.TO": {
       "symbol": "XEI.TO",
-      "price": 40.30500030517578,
+      "price": 40.310001373291016,
       "previousClose": 40.150001525878906,
       "currency": "CAD"
     },
@@ -40,13 +40,13 @@
     },
     "AAPL": {
       "symbol": "AAPL",
-      "price": 345.67,
+      "price": 345.6700134277344,
       "previousClose": 342.59,
       "currency": "USD"
     },
     "MSFT": {
       "symbol": "MSFT",
-      "price": 466.63,
+      "price": 466.6300048828125,
       "previousClose": 461.3,
       "currency": "USD"
     }
